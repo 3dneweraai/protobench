@@ -229,6 +229,16 @@ int main(void) {
     avr_irq_t *comparator = avr_io_getirq(avr, AVR_IOCTL_ACOMP_GETIRQ, 0);
     /* simavr 1.6 has no comparator on an ATmega2560. */
     if (!converter) return 3;
+    /* simavr 1.6 has room for the voltages of eight inputs, and on a chip with
+     * sixteen reads those of the others from past the end of it. So all are
+     * kept here, and simavr has the eight that MUX5 picks, in ADCSRB, under
+     * the numbers of the first. */
+    uint32_t voltages[16] = {0};
+    int is_other = 0;
+    if (!strcmp(name, "atmega2560"))
+        for (avr_io_t *io = avr->io_port; io; io = io->next)
+            if (io->kind && !strcmp(io->kind, "adc"))
+                for (int n = 32; n < 40; n++) ((avr_adc_t *)io)->muxmode[n].src = n - 32;
 
     struct { uint64_t until; uint8_t pins[PORTS], comes, byte, analog, volts[2]; } request;
     struct { uint64_t cycle; uint8_t registers[2][PORTS], status, sent; } reply;
@@ -243,7 +253,9 @@ int main(void) {
         const uint32_t volts = request.volts[0] | (uint32_t)request.volts[1] << 8;
         if (request.analog >= 1 && request.analog <= 16) {
             /* The comparator can be told to look at an input of the converter. */
-            avr_raise_irq(converter + ADC_IRQ_ADC0 + request.analog - 1, volts);
+            const int input = request.analog - 1;
+            voltages[input] = volts;
+            if (input >> 3 == is_other) avr_raise_irq(converter + ADC_IRQ_ADC0 + (input & 7), volts);
             if (comparator) avr_raise_irq(comparator + ACOMP_IRQ_ADC0 + request.analog - 1, volts);
         }
         if (comparator && request.analog == 17) avr_raise_irq(comparator + ACOMP_IRQ_AIN0, volts);
@@ -261,6 +273,11 @@ int main(void) {
             for (int n = 0; n < PORTS; n++)
                 if (has[n]) data[places[n]] = pins[n];
             state = avr_run(avr);
+            if (has[9] && (data[0x7b] >> 3 & 1) != is_other) {
+                is_other ^= 1;
+                for (int n = 0; n < 8; n++)
+                    avr_raise_irq(converter + ADC_IRQ_ADC0 + n, voltages[8 * is_other + n]);
+            }
             for (int n = 0; n < PORTS; n++)
                 for (int m = 0; m < 2 && has[n]; m++) {
                     /* The bits of a pin the chip has not read as zero, whatever

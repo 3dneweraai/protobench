@@ -1,6 +1,6 @@
 //! Parts that move.
 
-use protobench_contracts::{Engine, Span, State, Unfit, state};
+use protobench_contracts::{Engine, EngineError, Span, State, Unfit, state};
 
 use super::{Moves, Setting, Works, at, contact};
 use crate::{BipolarStepper, Dial, GearedStepper, Knob, ServoEar, Shaft, StepDriver, Steps};
@@ -41,7 +41,12 @@ impl Works for Servo {
         true
     }
 
-    fn pass(&mut self, span: Span, volts: f64, now: &mut Vec<(usize, f64)>) {
+    fn pass(
+        &mut self,
+        span: Span,
+        volts: f64,
+        now: &mut Vec<(usize, f64)>,
+    ) -> Result<(), EngineError> {
         let seconds = span.as_secs_f64();
         let way = self.told.get() - self.angle;
         let is_moving = volts > 4.0 && way.abs() > 0.5;
@@ -49,6 +54,7 @@ impl Works for Servo {
             self.angle += way.clamp(-SLEW * seconds, SLEW * seconds);
         }
         now.push((0, if is_moving { SLEWING } else { HOLDING }));
+        Ok(())
     }
 
     fn moves(&self) -> Moves {
@@ -93,8 +99,14 @@ impl Works for Stepper {
         true
     }
 
-    fn pass(&mut self, _: Span, volts: f64, now: &mut Vec<(usize, f64)>) {
+    fn pass(
+        &mut self,
+        _: Span,
+        volts: f64,
+        now: &mut Vec<(usize, f64)>,
+    ) -> Result<(), EngineError> {
         self.ohms = taken(self.shaft.amperes(), volts, self.ohms, now);
+        Ok(())
     }
 
     fn moves(&self) -> Moves {
@@ -141,8 +153,14 @@ impl Works for Driver {
         true
     }
 
-    fn pass(&mut self, _: Span, volts: f64, now: &mut Vec<(usize, f64)>) {
+    fn pass(
+        &mut self,
+        _: Span,
+        volts: f64,
+        now: &mut Vec<(usize, f64)>,
+    ) -> Result<(), EngineError> {
         self.ohms = taken(self.takes.get(), volts, self.ohms, now);
+        Ok(())
     }
 }
 
@@ -193,7 +211,12 @@ impl Works for Motor {
         true
     }
 
-    fn pass(&mut self, span: Span, volts: f64, now: &mut Vec<(usize, f64)>) {
+    fn pass(
+        &mut self,
+        span: Span,
+        volts: f64,
+        now: &mut Vec<(usize, f64)>,
+    ) -> Result<(), EngineError> {
         let seconds = span.as_secs_f64();
         let goal = if volts.abs() > 0.3 { FULL_SPIN } else { 0.0 };
         let before = self.spin;
@@ -205,6 +228,7 @@ impl Works for Motor {
         if (spin - before).abs() >= 1e-4 {
             now.push((0, WINDING / (1.0 - spin)));
         }
+        Ok(())
     }
 
     fn moves(&self) -> Moves {
@@ -228,14 +252,20 @@ impl Works for Relay {
         true
     }
 
-    fn pass(&mut self, _: Span, volts: f64, now: &mut Vec<(usize, f64)>) {
+    fn pass(
+        &mut self,
+        _: Span,
+        volts: f64,
+        now: &mut Vec<(usize, f64)>,
+    ) -> Result<(), EngineError> {
         let is_pulled = volts.abs() > if self.is_pulled { LETS_GO } else { PULLS };
         if is_pulled == self.is_pulled {
-            return;
+            return Ok(());
         }
         self.is_pulled = is_pulled;
         now.push((1, contact(!is_pulled)));
         now.push((2, contact(is_pulled)));
+        Ok(())
     }
 
     fn moves(&self) -> Moves {
@@ -273,21 +303,23 @@ impl Encoder {
 }
 
 impl Works for Encoder {
-    fn set(&mut self, settings: &[Setting]) {
+    fn set(&mut self, settings: &[Setting]) -> Result<(), EngineError> {
         // A hand takes it there, click by click.
         self.0.turn_to(click(settings));
+        Ok(())
     }
 
     fn is_restless(&self) -> bool {
         true
     }
 
-    fn pass(&mut self, span: Span, _: f64, now: &mut Vec<(usize, f64)>) {
+    fn pass(&mut self, span: Span, _: f64, now: &mut Vec<(usize, f64)>) -> Result<(), EngineError> {
         if self.0.pass(span) {
             let [closes_a, closes_b] = self.0.contacts();
             now.push((2, contact(closes_a)));
             now.push((3, contact(closes_b)));
         }
+        Ok(())
     }
 
     fn moves(&self) -> Moves {
@@ -297,7 +329,7 @@ impl Works for Encoder {
         }
     }
 
-    fn knob(&self) -> Option<&Knob> {
-        Some(&self.0)
+    fn knob(&self) -> Option<Knob> {
+        Some(self.0)
     }
 }

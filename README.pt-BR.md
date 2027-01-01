@@ -140,7 +140,8 @@ Para começar:
 - [O kit em um clique](docs/buy-the-kit.pt-BR.md): uma loja abre com as peças do
   projeto no carrinho, nas quantidades certas, onde a loja permite.
 - [Em um Uno de verdade](docs/real-board.md), pelo cabo USB dele.
-- [Uma placa sua](docs/kicad.md), a partir do KiCad.
+- [Uma placa sua](docs/circuit-board.pt-BR.md) para pedir a uma fábrica, sem ninguém
+  desenhar nada, ou [a partir do KiCad](docs/kicad.md).
 - [Testar um projeto sozinho](docs/scenarios.md), em um terminal ou no GitHub.
 - [Peça qualquer coisa](docs/palette.md): um campo só, com Ctrl+K, para todo o
   resto.

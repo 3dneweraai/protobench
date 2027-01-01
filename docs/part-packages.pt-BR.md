@@ -26,7 +26,7 @@ consegue dizer é defeito do formato, e é o formato que muda.
 | O que há entre as pernas: resistência, capacitor, diodo, transistor, contato, por fórmulas dos ajustes | `part.json`, `branches` |
 | O máximo que aguenta, como se tira a média disso, o que acontece com ela além disso, e a maior tensão que um módulo aguenta | `part.json`, `limits` |
 | O que precisam o verificador, o "por que não funciona" e o teste de ligação: por onde conduz, que perna empurra, escuta, responde ou é de um barramento, e o que ela está ali para fazer | `part.json`, `legs`, `branches` e `deeds` |
-| O que faz no tempo | `behaviour.wasm`, e o que ela ouve em `part.json`, `hears` |
+| O que faz no tempo | `code.wasm`, e o que ela ouve e mostra em `part.json`, `code` |
 | O que um cenário enxerga dela: luz, cor, texto, pontos, ângulo, velocidade, nota, saídas | `part.json`, `shows` |
 | O que se lê dela com tudo andando, na janela e por um assistente | `guide.json`, `now` e `reading` |
 | Como ela é, o que se move, brilha ou se aperta | `drawing.json` |
@@ -61,18 +61,16 @@ que é o mesmo código na página e no computador.
 
 O módulo não importa nada. Um que peça qualquer coisa é recusado antes de rodar,
 então não existe chamada pela qual ele alcance um arquivo, a rede, um relógio ou
-outra peça. Ele tem uma memória, e exporta:
+outra peça. Ele tem uma memória, e exporta, além dela:
 
-| Exportação | Quando é chamada |
-| --- | --- |
-| `exchange() -> i32` | Uma vez: onde está o bloco pelo qual os dois lados conversam: ajustes, tensões, o que cada perna faz, o que se mostra. |
-| `start()` | Ao ligar, e quando tudo recomeça. |
-| `heard(at, leg)` | Aconteceu algo que ele pediu para ouvir. |
-| `wake(at)` | Chegou a hora que ele pediu. |
+- `protobench_1`, que diz onde está o bloco pelo qual os dois lados conversam:
+  ajustes, tensões, o que cada perna faz, o que se mostra. O número é a versão da
+  interface: um módulo feito para outra é recusado, pelo nome;
+- aquilo por que ele quer ser chamado, como `fed`, `heard`, `take`, `wake`, `pass`.
 
-`at` é em picossegundos. As duas últimas respondem quando ele quer ser acordado
-de novo. Ele escreve no bloco o que cada perna faz, e a bancada conta ao circuito
-só o que mudou.
+Os tempos são em picossegundos. Uma perna é puxada para outra perna, por tantos
+ohms, e a bancada conta ao circuito só o que mudou. Tudo isso está em
+[O código de uma peça](part-code.pt-BR.md).
 
 ### O que ele ouve
 
@@ -86,10 +84,10 @@ chama o módulo com algo inteiro:
 | `volts` | Toda mudança: o ouvido cru, para o que os outros não dizem |
 | `i2c` | Um byte de uma conversa no endereço dele, e o começo e o fim dela |
 | `pulses` | Todos os pulsos de uma rajada, quando o fio descansa |
-| `supply` | A energia chegou ou foi embora |
 
-Um protocolo novo é um ouvido novo, no programa. Enquanto não houver um, a peça
-pode acompanhar o fio borda a borda.
+Energia que chega ou vai embora é sempre avisada. Um protocolo novo é um ouvido
+novo, no programa. Enquanto não houver um, a peça pode acompanhar o fio borda a
+borda.
 
 ### O número da interface, e o que ele promete
 

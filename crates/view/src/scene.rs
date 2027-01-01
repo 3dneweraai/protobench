@@ -1,17 +1,21 @@
 //! From a project to things on a desk.
 
+use std::borrow::Borrow;
+
 use glam::{Quat, Vec2, Vec3};
-use protobench_project::{Kind, LedColor, Part, Paths, Project, Terminal, Wire};
+use protobench_library::PieceKind;
+use protobench_project::{Board, Kind, LedColor, Part, Paths, Project, Terminal, Wire};
 
 use crate::{
-    Ray,
+    Camera, Ray,
     board::SCREW,
     decal::{BREADBOARD_SHEET, TINY},
     desk::{self, Standing},
+    drawn::on_standing,
     mesh::{Mesh, Paint},
     place::{
         BOARD, BOARD_TOP, BREADBOARD, BREADBOARD_SIZE, BREADBOARD_TOP, HEADER_TOP, board,
-        board_pins, hole_at, terminal,
+        board_pins, hole_at, place_on, terminal, top_of,
     },
     route::{BARE, Ground, RADIUS, route},
 };
@@ -170,6 +174,8 @@ pub struct Scene {
     /// The ends of all loose legs: whose, which, and where.
     tips: Vec<Tip>,
     has_breadboard: bool,
+    /// The board the project is on.
+    board: Board,
     /// The space of each part of the project.
     pub bodies: Vec<Body>,
     /// The space of everything on the board.
@@ -357,9 +363,10 @@ impl Ghost {
     }
 
     /// Whether it would be inside one of these. Legs and skirts may touch.
-    pub fn is_inside<'a>(&self, others: impl IntoIterator<Item = &'a Body>) -> bool {
+    pub fn is_inside(&self, others: impl IntoIterator<Item = impl Borrow<Body>>) -> bool {
         let own = self.body;
         others.into_iter().any(|other| {
+            let other: &Body = other.borrow();
             let deep = own.max.min(other.max) - own.min.max(other.min);
             deep.x > 2.0 && deep.z > 2.0
         })
@@ -390,6 +397,7 @@ impl Scene {
             after_cable: 0,
             tips: Vec::new(),
             has_breadboard: true,
+            board: Board::default(),
             bodies: Vec::new(),
             fixed: fixed(),
             through: Vec::new(),
@@ -402,7 +410,14 @@ impl Scene {
     /// Lays out a project.
     pub fn new(project: &Project) -> Self {
         let mut scene = Self::bare();
-        scene.board();
+        scene.board = project.board;
+        if scene.is_alone() {
+            scene.seated(project.board);
+            scene.fixed.retain(|(thing, _)| *thing == Thing::Breadboard);
+            scene.fixed.extend(seated(project.board));
+        } else {
+            scene.board();
+        }
         scene.mesh.item = 1;
         scene.has_breadboard = project.breadboard;
         if project.breadboard {
@@ -424,6 +439,22 @@ impl Scene {
         let wires = wires.map(|wire| ([wire.from, wire.to], shown_color(wire, &paths)));
         scene.run(&wires.collect::<Vec<_>>());
         scene
+    }
+
+    /// Whether the board stands on the breadboard, which is then alone on the
+    /// desk.
+    pub(crate) fn is_alone(&self) -> bool {
+        self.board.is_on_breadboard()
+    }
+
+    /// The view that takes in the boards, for a picture `aspect` times as wide
+    /// as tall.
+    pub fn view(&self, aspect: f32) -> Camera {
+        if self.is_alone() {
+            Camera::on_breadboard(aspect)
+        } else {
+            Camera::whole(aspect)
+        }
     }
 
     /// Draws a part of a project where it is, or where it stands.
@@ -455,6 +486,7 @@ impl Scene {
         for (thing, body) in &self.fixed {
             match thing {
                 Thing::Breadboard => {}
+                Thing::Board if self.is_alone() => ground.cover(body, 0.6, 9.0),
                 Thing::Board => ground.cover(body, 0.6, 2.8),
                 Thing::Pin(_) | Thing::OtherPin(_) => ground.cover(body, 0.0, 16.0),
                 _ => ground.cover(body, 0.6, 9.0),
@@ -480,7 +512,7 @@ impl Scene {
         let end = |t: Terminal| match t {
             // It starts at the end of the leg, and not on a pin over a hole.
             Terminal::Loose(_) => self.place(t) - Vec3::Y * BARE,
-            _ => terminal(t),
+            _ => self.place(t),
         };
         let ends: Vec<_> = wires.iter().map(|([a, b], _)| (end(*a), end(*b))).collect();
         self.wires = route(&mut ground, &ends);
@@ -542,7 +574,7 @@ impl Scene {
         let hole = (thing == Thing::Breadboard && point.y > BREADBOARD_TOP - 0.1)
             .then(|| hole_at(point))
             .flatten();
-        let screw = (thing == Thing::Board)
+        let screw = (thing == Thing::Board && !self.is_alone())
             .then(|| {
                 let near = |(x, y): &(f32, f32)| board(*x, *y).distance(point) < SCREW;
                 SCREWS.iter().position(near)
@@ -597,7 +629,7 @@ impl Scene {
     /// The top of the hole or the pin a terminal is, or the end of a loose leg.
     pub fn place(&self, end: Terminal) -> Vec3 {
         let tip = self.tips.iter().find(|tip| tip.end == end);
-        tip.map_or_else(|| terminal(end), |tip| tip.at)
+        tip.map_or_else(|| place_on(self.board, end), |tip| tip.at)
     }
 
     /// Every loose leg, and where its end is.
@@ -620,11 +652,14 @@ impl Scene {
 
     /// What is always on the desk: the board, and the breadboard if any.
     fn base(&self) -> Vec<Body> {
-        let mut all = vec![Body {
-            // With its sockets, that stick out.
-            min: Vec3::new(-7.0, 0.0, 0.0),
-            max: Vec3::new(BOARD.0, 20.0, BOARD.1),
-        }];
+        let mut all = Vec::new();
+        if !self.is_alone() {
+            all.push(Body {
+                // With its sockets, that stick out.
+                min: Vec3::new(-7.0, 0.0, 0.0),
+                max: Vec3::new(BOARD.0, 20.0, BOARD.1),
+            });
+        }
         let is_breadboard = |(thing, _): &&(Thing, Body)| *thing == Thing::Breadboard;
         all.extend(
             self.fixed
@@ -997,6 +1032,60 @@ fn fixed() -> Vec<(Thing, Body)> {
     all
 }
 
+/// What there is to point at on a board that stands on the breadboard.
+fn seated(board: Board) -> Vec<(Thing, Body)> {
+    let package = board.package();
+    let top = top_of(board);
+    let mut all = Vec::new();
+    #[allow(clippy::cast_possible_truncation)]
+    let mils = |length: u16| f32::from(length) * 0.0254;
+    let half = Vec3::new(mils(package.size[0]), 0.0, mils(package.size[1])) / 2.0;
+    if let Some(middle) = on_standing(board, [0.0; 3]) {
+        all.push((
+            Thing::Board,
+            Body {
+                min: middle - half,
+                max: middle + half + Vec3::Y * top,
+            },
+        ));
+    }
+    for piece in &package.pieces {
+        let thing = match piece.is {
+            PieceKind::Usb => Thing::Usb,
+            PieceKind::Chip => Thing::Chip,
+            PieceKind::Crystal => Thing::Crystal,
+            PieceKind::Reset => Thing::Reset,
+            PieceKind::Programming => Thing::Programming,
+            PieceKind::Light => Thing::BoardLed,
+            PieceKind::PowerLight => Thing::PowerLed,
+            PieceKind::SendsLight => Thing::SerialLed { sends: true },
+            PieceKind::HearsLight => Thing::SerialLed { sends: false },
+        };
+        #[allow(clippy::cast_possible_truncation)]
+        let room = Vec3::from(piece.room.map(|side| side as f32));
+        let foot = on_standing(board, piece.at);
+        all.extend(foot.map(|foot| {
+            let body = Body {
+                min: foot - room.with_y(0.0),
+                max: foot + room,
+            };
+            (thing, body)
+        }));
+    }
+    // The end of each pin, where it comes through.
+    let eye = Vec3::new(1.1, 0.0, 1.1);
+    for (pin, hole) in board.stands_in() {
+        let used = Terminal::parse(&pin.name).filter(|_| pin.is_used());
+        let foot = terminal(hole) + Vec3::Y * top;
+        let body = Body {
+            min: foot - eye,
+            max: foot + eye + Vec3::Y * 0.9,
+        };
+        all.push((used.map_or(Thing::OtherPin(&pin.name), Thing::Pin), body));
+    }
+    all
+}
+
 /// The light of an LED, linear.
 pub(crate) fn light(color: LedColor) -> Vec3 {
     match color {
@@ -1255,5 +1344,71 @@ mod tests {
         };
         assert_eq!(scene.point(&ray, 0.0), Some(Thing::Board));
         assert_eq!(scene.point(&ray, 0.006), Some(Thing::Tiny(6)));
+    }
+
+    /// The bench of a Nano with nothing on it.
+    fn nano() -> (Project, Scene) {
+        let project = Project::empty("Nano", "main.c").on(Board::named("nano").unwrap());
+        let scene = Scene::new(&project);
+        (project, scene)
+    }
+
+    /// A ray straight down on a point.
+    fn down(at: Vec3) -> Ray {
+        Ray {
+            origin: at.with_y(200.0),
+            direction: Vec3::NEG_Y,
+        }
+    }
+
+    #[test]
+    fn a_nano_is_on_the_breadboard_with_each_pin_over_its_hole() {
+        let (project, scene) = nano();
+        for (pin, hole) in project.board.seats() {
+            let (at, hole) = (scene.place(*pin), terminal(*hole));
+            assert!((at - hole).with_y(0.0).length() < 0.01, "{pin}");
+            let seen = scene.pick(&down(hole)).map(|(thing, _)| thing);
+            assert_eq!(seen, Some(Thing::Pin(*pin)));
+        }
+        let idle = Terminal::Hole { row: 2, column: 15 };
+        let seen = scene.pick(&down(terminal(idle))).map(|(thing, _)| thing);
+        assert_eq!(seen, Some(Thing::OtherPin("VIN")));
+        // And there is no other board beside it.
+        assert_eq!(scene.board_pins().count(), 30);
+        assert!(scene.body(Thing::PowerJack).is_none());
+        let beside = Vec3::new(30.0, 0.0, 25.0);
+        assert!(scene.pick(&down(beside)).is_none());
+        assert!(scene.extent().min.x > 80.0);
+    }
+
+    #[test]
+    fn nothing_on_a_nano_is_inside_something_else() {
+        let (project, scene) = nano();
+        let board = scene.body(Thing::Board).unwrap();
+        let room = crate::standing(project.board).unwrap();
+        let small = scene.fixed.iter();
+        let small: Vec<_> = small
+            .filter(|(thing, _)| !matches!(thing, Thing::Board | Thing::Breadboard))
+            .collect();
+        assert_eq!(small.len(), 30 + 9);
+        for (n, (thing, body)) in small.iter().enumerate() {
+            assert!((body.min.y - board.max.y).abs() < 0.01, "{thing:?}");
+            // The socket sticks out, for the cable.
+            assert!(body.min.x > room.min.x - 0.1 && body.max.x < room.max.x + 0.1);
+            assert!(body.min.z > board.min.z - 0.1 && body.max.z < board.max.z + 0.1);
+            for (other, and) in &small[n + 1..] {
+                let deep = body.max.min(and.max) - body.min.max(and.min);
+                assert!(deep.x < 0.05 || deep.z < 0.05, "{thing:?} {other:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_light_of_a_nano_is_the_first_lamp() {
+        let (_, scene) = nano();
+        let light = scene.body(Thing::BoardLed).unwrap();
+        let away = scene.lamps[BOARD_LED].at - (light.min + light.max) / 2.0;
+        assert!(away.length() < 1.0, "{away}");
+        assert_eq!(scene.lamps.len(), 1);
     }
 }

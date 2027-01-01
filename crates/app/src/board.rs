@@ -1189,8 +1189,8 @@ impl App {
         }
         if let What::Other(name) = picked.what {
             let only = tr(
-                "programs can only be sent to an Uno from here, for now.",
-                "por enquanto, daqui só dá para enviar programas a um Uno.",
+                "programs can only be sent to an Uno or a Nano from here, for now.",
+                "por enquanto, daqui só dá para enviar programas a um Uno ou a um Nano.",
             );
             let is = tr("This is an", "Este é um");
             let words = format!("{is} {name}: {only}");
@@ -1226,10 +1226,10 @@ impl App {
         let title = tr("Nothing built yet?", "Ainda não montou?");
         ui.label(RichText::new(title).font(theme::medium(13.0)).color(t.ink));
         let words = tr(
-            "A real Uno runs this very program, tells you what is wired wrong, and is compared \
+            "A real board runs this very program, tells you what is wired wrong, and is compared \
              with this one. The list has the board, the parts, and where each wire goes.",
-            "Um Uno de verdade roda este mesmo programa, diz o que está mal ligado e é comparado \
-             com este. A lista tem a placa, os componentes e onde vai cada fio.",
+            "Uma placa de verdade roda este mesmo programa, diz o que está mal ligado e é \
+             comparada com esta. A lista tem a placa, os componentes e onde vai cada fio.",
         );
         ui.label(RichText::new(words).color(t.ink_dim));
         ui.add_space(2.0);
@@ -1453,9 +1453,9 @@ fn no_board(ui: &mut Ui, t: Tokens, found: &Found) {
         let title = tr("Which one is the board?", "Qual é a placa?");
         ui.label(RichText::new(title).font(theme::medium(13.0)).color(t.ink));
         let words = tr(
-            "Plug the Uno into this computer with its USB cable, and pick it in the list the \
+            "Plug the board into this computer with its USB cable, and pick it in the list the \
              browser shows. This page only sees what you pick.",
-            "Plugue o Uno neste computador com o cabo USB, e escolha ele na lista que o \
+            "Plugue a placa neste computador com o cabo USB, e escolha ela na lista que o \
              navegador mostra. Esta página só vê o que você escolher.",
         );
         ui.label(RichText::new(words).color(t.ink_dim));
@@ -1472,8 +1472,8 @@ fn no_board(ui: &mut Ui, t: Tokens, found: &Found) {
     let title = tr("No board found", "Nenhuma placa encontrada");
     ui.label(RichText::new(title).font(theme::medium(13.0)).color(t.ink));
     let plug = tr(
-        "Plug the Uno into this computer with its USB cable. It shows up here by itself.",
-        "Plugue o Uno neste computador com o cabo USB. Ele aparece aqui sozinho.",
+        "Plug the board into this computer with its USB cable. It shows up here by itself.",
+        "Plugue a placa neste computador com o cabo USB. Ela aparece aqui sozinha.",
     );
     ui.label(RichText::new(plug).color(t.ink_dim));
     ui.add_space(4.0);

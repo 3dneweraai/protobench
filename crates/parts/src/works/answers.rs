@@ -1,6 +1,6 @@
 //! Parts that answer the program by their legs, and keep nothing of their own.
 
-use protobench_contracts::{Engine, State, Unfit};
+use protobench_contracts::{Engine, EngineError, State, Unfit};
 
 use super::{Setting, Works, at};
 use crate::{Asked, Dht, Dial, Motion, Ranger, ShiftRegister, Sort};
@@ -37,8 +37,9 @@ impl Works for Distance {
         Some(Box::new(Ranger::new(self.0.clone())))
     }
 
-    fn set(&mut self, settings: &[Setting]) {
+    fn set(&mut self, settings: &[Setting]) -> Result<(), EngineError> {
         self.0.set(at(settings, "cm"));
+        Ok(())
     }
 }
 
@@ -57,8 +58,9 @@ impl Works for Seeing {
         Some(Box::new(Motion::new(self.0.clone())))
     }
 
-    fn set(&mut self, settings: &[Setting]) {
+    fn set(&mut self, settings: &[Setting]) -> Result<(), EngineError> {
         self.0.set(at(settings, "moving"));
+        Ok(())
     }
 }
 
@@ -89,9 +91,10 @@ impl Works for Air {
         Some(Box::new(dht))
     }
 
-    fn set(&mut self, settings: &[Setting]) {
+    fn set(&mut self, settings: &[Setting]) -> Result<(), EngineError> {
         self.warm.set(at(settings, "celsius"));
         self.damp.set(at(settings, "humidity"));
+        Ok(())
     }
 
     fn asked(&self) -> Option<&Asked> {

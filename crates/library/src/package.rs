@@ -7,6 +7,7 @@ use serde::Deserialize;
 use crate::{
     Deed, Element, Formula, Need, Setting,
     circuit::{Junction, Npn, Told},
+    code::{self, Code},
     drawing::{Drawing, Known, Rgb, maybe_color},
     guide::{self, Guide, check_filled},
     needs::WrittenDeed,
@@ -72,10 +73,18 @@ pub enum Reversed {
 }
 
 /// What a part says of itself.
+// Each is true of some parts and has nothing to do with the others.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone)]
 pub struct Package {
     /// Its name in a project, such as `light_sensor`.
     pub id: String,
+    /// Whether it only stands for a part whose library is not at hand: see
+    /// [`Package::blank`].
+    pub is_missing: bool,
+    /// What a project says of one that is missing, as it is there: what it is
+    /// set to, which only its library could read.
+    pub unread: serde_json::Map<String, serde_json::Value>,
     /// The letter parts like it are named with, as schematics do.
     pub letter: String,
     /// Whether its legs are all the same to it, so that it goes either way
@@ -146,6 +155,8 @@ pub struct Package {
     pub limits: Limits,
     /// How it stands on the table.
     pub stands: Stands,
+    /// What it does in time, where that takes code.
+    pub code: Option<Code>,
 }
 
 /// A leg of a part.
@@ -232,6 +243,8 @@ pub struct Files<'a> {
     pub guide: &'a str,
     /// Its `practice.ino`.
     pub practice: &'a str,
+    /// Its `code.wasm`, where it has code.
+    pub code: Option<&'a [u8]>,
 }
 
 /// What a setting is measured in, by which it is written.
@@ -739,6 +752,7 @@ struct Written {
     stands: Stands,
     #[serde(default)]
     assembly: Vec<Note>,
+    code: Option<code::Written>,
 }
 
 #[derive(Deserialize)]
@@ -852,6 +866,18 @@ impl Package {
     ///
     /// Returns what is wrong with it, for whoever wrote it.
     pub fn read(files: &Files) -> Result<Self, String> {
+        let package = Self::read_even_blank(files)?;
+        if package.branches.is_empty() {
+            return Err("nothing is between its legs: `branches` is empty".into());
+        }
+        if package.deeds.is_empty() {
+            return Err("it says nothing that it is there to do: `deeds` is empty".into());
+        }
+        Ok(package)
+    }
+
+    /// The same, of one that may have nothing between its legs.
+    pub(crate) fn read_even_blank(files: &Files) -> Result<Self, String> {
         let written: Written =
             serde_json::from_str(files.part).map_err(|wrong| wrong.to_string())?;
         if written.format != FORMAT {
@@ -882,9 +908,6 @@ impl Package {
                  {settings} and {choices}"
             ));
         }
-        if written.branches.is_empty() {
-            return Err("nothing is between its legs: `branches` is empty".into());
-        }
         let mut ends = Vec::new();
         for (n, branch) in written.branches.iter().enumerate() {
             let wrong = |what: String| format!("branch {}: {what}", n + 1);
@@ -901,7 +924,7 @@ impl Package {
             return Err("the branches that shine come before the others".into());
         }
         let taking = written.takes_by.unwrap_or(lights.max(1));
-        if !(1..=ends.len()).contains(&taking) {
+        if !ends.is_empty() && !(1..=ends.len()).contains(&taking) {
             return Err(format!(
                 "`takes_by` is from 1 to its {} branches, not {taking}",
                 ends.len()
@@ -914,9 +937,6 @@ impl Package {
                 return Err(format!("`{}` is told twice", deed.0.tag()));
             }
             deeds.push(deed);
-        }
-        if deeds.is_empty() {
-            return Err("it says nothing that it is there to do: `deeds` is empty".into());
         }
         let must_join = if written.must_join.is_empty() {
             vec![Group {
@@ -985,6 +1005,11 @@ impl Package {
         let bits = written.bits.iter().map(|leg| leg.among(&legs));
         let bits = bits.collect::<Result<_, _>>()?;
         let i2c = written.i2c.map(|bus| bus.read(&legs)).transpose()?;
+        let code = written.code;
+        let code = code.map(|code| code.read(files.code, &legs, i2c));
+        let code = code
+            .transpose()
+            .map_err(|wrong| format!("`code`: {wrong}"))?;
         let mut branches: Vec<Branch> = Vec::new();
         for branch in written.branches {
             let before = branches.last().map(|branch| &branch.is);
@@ -1019,6 +1044,8 @@ impl Package {
         }
         Ok(Self {
             id: written.id,
+            is_missing: false,
+            unread: serde_json::Map::new(),
             letter: written.letter,
             is_alike: written.alike,
             is_unsigned: written.unsigned,
@@ -1030,6 +1057,7 @@ impl Package {
             heavy: (0..legs.len()).filter(|n| legs[*n].heavy).collect(),
             reversed: written.reversed,
             i2c,
+            code,
             must_join,
             deeds,
             settings,
@@ -1277,6 +1305,7 @@ mod tests {
             drawing: DRAWING,
             guide: GUIDE,
             practice: "void setup() {}",
+            code: None,
         })
     }
 

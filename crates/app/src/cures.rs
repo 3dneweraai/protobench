@@ -86,11 +86,15 @@ pub(crate) struct Fix {
     pub(crate) part: usize,
 }
 
-/// The bodies on the breadboard, which nothing new may be put inside of.
+/// The bodies on the breadboard, a board that stands there among them, which
+/// nothing new may be put inside of.
 pub(crate) fn in_the_way(project: &Project, scene: &Scene) -> Vec<Body> {
     let bodies = project.parts.iter().zip(&scene.bodies);
     let on_it = bodies.filter(|(part, _)| !part.kind.stands_apart() && !part.is_loose());
-    on_it.map(|(_, body)| *body).collect()
+    let on_it = on_it.map(|(_, body)| *body);
+    on_it
+        .chain(protobench_view::standing(project.board))
+        .collect()
 }
 
 /// What surely cures a finding of a project, if anything does. `facts` is what
@@ -226,7 +230,7 @@ fn in_line(project: &Project, bodies: &[Body], leg: Terminal) -> Option<(Project
     let strip = leg.strip();
     let is_on = |at: &Terminal| at.strip() == strip;
     let legs = project.parts.iter().flat_map(Part::holes);
-    if legs.filter(|at| is_on(at)).count() != 1 {
+    if legs.filter(|at| is_on(at)).count() != 1 || project.board.pin_by(leg).is_some() {
         // What else is there would be behind the resistor too.
         return None;
     }
@@ -391,7 +395,7 @@ fn is_free(project: &Project, hole: Terminal) -> bool {
     let wires = project.wires.iter().flat_map(|wire| [wire.from, wire.to]);
     let legs = project.parts.iter().flat_map(Part::holes);
     let strip = hole.strip();
-    !wires.chain(legs).any(|at| at.strip() == strip)
+    project.board.pin_by(hole).is_none() && !wires.chain(legs).any(|at| at.strip() == strip)
 }
 
 /// A free hole of the same column, or of the same rail, as `of`: the nearest
@@ -664,5 +668,34 @@ mod tests {
             sim.run_for(Span::from_ms(5));
             assert!(!sim.findings().iter().any(|f| is_it(&f)));
         }
+    }
+
+    #[test]
+    fn a_pull_goes_beside_the_pins_of_a_nano_and_not_under_it() {
+        let nano = protobench_project::Board::named("nano").unwrap();
+        let mut project = Project::empty("Test", "test.hex").on(nano);
+        // A button from pin 2, in `g11`, to 5 V.
+        project.add_part(Kind::ours("button"), vec![at("e25"), at("f27")]);
+        project.add_wire(at("h11"), at("a25"));
+        project.add_wire(at("j27"), at("a12"));
+        project.check().unwrap();
+        let bodies = in_the_way(&project, &Scene::new(&project));
+        // Nothing but the button and the board is there.
+        assert_eq!(bodies.len(), 2);
+        let made = pulled(&project, &bodies, at("D2"), Terminal::Ground);
+        let (made, part) = made.unwrap();
+        made.check().unwrap();
+        let netlist = protobench_project::Netlist::new(&made);
+        let pins = |leg: usize| {
+            let net = netlist.of_leg(part, leg).unwrap();
+            netlist.nets()[net].pins.clone()
+        };
+        assert!(pins(0).contains(&at("D2")), "{:?}", pins(0));
+        assert!(pins(1).contains(&Terminal::Ground), "{:?}", pins(1));
+
+        // A leg in the column of a pin has nothing that can go between them.
+        let mut lit = Project::empty("Test", "test.hex").on(nano);
+        lit.add_part(*LED, vec![at("h8"), at("h9")]);
+        assert_eq!(in_line(&lit, &[], at("h8")), None);
     }
 }

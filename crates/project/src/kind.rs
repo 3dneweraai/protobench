@@ -7,7 +7,7 @@ use protobench_library::{MOST_CHOICES, MOST_SETTINGS, OURS, Package, Setting, Un
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error, ser::SerializeMap};
 use serde_json::{Map, Value};
 
-use crate::LedColor;
+use crate::{LedColor, libraries::of_another};
 
 /// What a part is, and what it is set to.
 ///
@@ -69,9 +69,12 @@ fn read(unit: Option<Unit>, told: Value) -> Result<f64, serde_json::Error> {
 impl Serialize for Kind {
     fn serialize<S: Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
         let package = self.package;
-        let many = 1 + package.settings.len() + package.choices.len();
+        let many = 1 + package.settings.len() + package.choices.len() + package.unread.len();
         let mut map = to.serialize_map(Some(many))?;
         map.serialize_entry("kind", &package.id)?;
+        for (name, said) in &package.unread {
+            map.serialize_entry(name, said)?;
+        }
         for (range, (name, at)) in package.settings.iter().zip(self.settings()) {
             map.serialize_entry(name, &told(range.unit, at))?;
         }
@@ -88,7 +91,11 @@ impl<'de> Deserialize<'de> for Kind {
         let id = said.remove("kind");
         let id = id.ok_or_else(|| D::Error::missing_field("kind"))?;
         let id = String::deserialize(id).map_err(D::Error::custom)?;
-        let mut kind = Self::new(&id).ok_or_else(|| D::Error::unknown_variant(&id, OURS))?;
+        let mut kind = if id.contains(':') {
+            Self::of(of_another(&id, &said).map_err(D::Error::custom)?)
+        } else {
+            Self::new(&id).ok_or_else(|| D::Error::unknown_variant(&id, OURS))?
+        };
         let package = kind.package;
         for (range, at) in package.settings.iter().zip(&mut kind.at) {
             let one = said.remove(&range.name);
@@ -168,6 +175,14 @@ impl Kind {
     pub fn settings(self) -> Vec<Setting> {
         let names = self.package.settings.iter().map(|range| &*range.name);
         names.zip(self.at).collect()
+    }
+
+    /// What its code is told of how it is set: its numbers, and after them
+    /// which of each choice is made, counted from 0.
+    pub fn for_code(self) -> Vec<Setting> {
+        let choices = self.package.choices.iter().map(|choice| &*choice.name);
+        let chosen = choices.zip(self.chosen.map(f64::from));
+        self.settings().into_iter().chain(chosen).collect()
     }
 
     /// What a setting that is a number is at. `None` for one it does not have.

@@ -281,6 +281,21 @@ pub(crate) fn say(problem: &Problem) -> String {
                 "Isso não é um projeto que o Protobench abre",
             ),
         ),
+        Problem::NoLibrary(at) => format!(
+            "{} {at}. {}",
+            tr("There is no library at", "Não há biblioteca em"),
+            tr(
+                "If it is private, it takes a key that reads it.",
+                "Se for privada, precisa de uma chave que a leia."
+            ),
+        ),
+        Problem::NotALibrary(why) => format!(
+            "{}: {why}",
+            tr(
+                "That library cannot be used",
+                "Não dá para usar essa biblioteca"
+            ),
+        ),
         Problem::Gone(at) => format!(
             "{at} {}",
             tr(
@@ -565,7 +580,7 @@ impl App {
             .anchor(Align2::RIGHT_TOP, vec2(-10.0, 10.0))
             .show(&ctx, |ui| {
                 glass.panel(ui, 14, egui::Margin::symmetric(8, 6), |ui| {
-                    crate::language::button(ui, glass, |ui| self.offers.choice(ui));
+                    crate::language::button(ui, glass, |ui| self.under_the_languages(ui));
                 });
             });
         // And what there is to say is said here too: a link that names

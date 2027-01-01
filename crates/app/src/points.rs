@@ -61,7 +61,9 @@ fn joined(at: Terminal, sim: &Sim) -> Vec<String> {
     let netlist = Netlist::of(&sim.opened.project, &sim.paths);
     let net = netlist.of_terminal(at);
     let Some(net) = net.and_then(|net| netlist.nets().get(net)) else {
-        return Vec::new();
+        // Nothing but the pin of a board that stands there, maybe.
+        let pin = sim.opened.project.board.pin_by(at);
+        return pin.map(pin_name).into_iter().collect();
     };
     let pins = net.pins.iter().filter(|pin| **pin != at.strip());
     let own = leg_at(at, parts);
@@ -92,6 +94,9 @@ fn listed(names: &[String]) -> String {
 pub(crate) fn near(at: Terminal, project: &Project) -> String {
     if at.is_on_board() {
         return pin_name(at);
+    }
+    if let Some(pin) = project.board.pin_by(at) {
+        return pin_name(pin);
     }
     let legs = project.parts.iter().flat_map(|part| {
         let there = part.feet().filter(|(_, hole)| hole.is_joined_to(at));
@@ -244,5 +249,21 @@ mod tests {
         assert_eq!(listed(&names(4)), format!("1, 2, 3 {and} 4"));
         let more = tr("more", "outros");
         assert_eq!(listed(&names(9)), format!("1, 2, 3 {and} 6 {more}"));
+    }
+
+    #[test]
+    fn a_hole_beside_a_nano_is_told_by_its_pin() {
+        let sim = crate::explain::tests::on_a_nano();
+        let project = &sim.opened.project;
+        let beside = |pin| project.plug(at(pin)).unwrap();
+        // One with nothing on it, and one with the resistor.
+        assert_eq!(near(beside("D9"), project), "D9");
+        let told_there = told(beside("D9"), &sim);
+        assert!(told_there.ends_with(" D9"), "{told_there}");
+        let told_there = told(beside("D8"), &sim);
+        assert!(
+            told_there.contains("D8") && told_there.contains("R1"),
+            "{told_there}"
+        );
     }
 }

@@ -6,9 +6,8 @@ use std::{collections::BTreeMap, sync::LazyLock};
 use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
 use glam::{Vec2, Vec3};
 use protobench_library::{
-    Package,
-    drawing::{Label, Mark, Rgb},
-    ours,
+    drawing::{Drawing, Label, Mark, Rgb},
+    our_boards, ours,
 };
 use protobench_project::{COLUMNS, Terminal};
 
@@ -312,16 +311,25 @@ const FREE: [[f32; 4]; 4] = [
 /// Between two of them: each is painted a little past its edges.
 const APART: f32 = 1.0;
 
+/// Each part of ours by its name, and each board that is drawn from its folder,
+/// with what they look like.
+fn drawings() -> impl Iterator<Item = (&'static String, &'static Drawing)> {
+    let parts = ours().iter().map(|part| (&part.id, &part.drawing));
+    let boards = our_boards().iter();
+    parts.chain(boards.filter_map(|board| Some((&board.id, board.drawing.as_ref()?))))
+}
+
 /// A label of a part, and where its top left corner is in the picture.
 type Placed = (&'static Label, f32, f32);
 
-/// Where each label of our parts is, by the name of the part and by its own.
+/// Where each label of our parts and boards is, by the name of the part or the
+/// board and by its own.
 static PLACES: LazyLock<BTreeMap<&str, BTreeMap<&str, Placed>>> = LazyLock::new(|| {
-    let labels = |package: &'static Package| {
-        let labels = package.drawing.labels.iter();
-        labels.map(|(name, label)| (package.id.as_str(), name.as_str(), label))
+    let labels = |(id, drawing): (&'static String, &'static Drawing)| {
+        let labels = drawing.labels.iter();
+        labels.map(|(name, label)| (id.as_str(), name.as_str(), label))
     };
-    let mut all: Vec<_> = ours().iter().flat_map(labels).collect();
+    let mut all: Vec<_> = drawings().flat_map(labels).collect();
     // The tallest first: each row is as tall as its first.
     all.sort_by(|a, b| b.2.size[1].total_cmp(&a.2.size[1]));
     let mut places: BTreeMap<&str, BTreeMap<&str, Placed>> = BTreeMap::new();
@@ -361,10 +369,10 @@ fn near(number: f64) -> f32 {
     number as f32
 }
 
-/// The corners of a label of a part, so much inside its edges: top left,
-/// bottom left, bottom right, top right.
-pub(crate) fn label(package: &Package, name: &str, inset: f32) -> [[f32; 2]; 4] {
-    let places = PLACES.get(package.id.as_str());
+/// The corners of a label of the part or the board with this name, so much
+/// inside its edges: top left, bottom left, bottom right, top right.
+pub(crate) fn label(id: &str, name: &str, inset: f32) -> [[f32; 2]; 4] {
+    let places = PLACES.get(id);
     let Some((label, left, top)) = places.and_then(|labels| labels.get(name)) else {
         return [crate::mesh::WHITE; 4];
     };
@@ -746,9 +754,9 @@ mod tests {
     #[test]
     fn every_label_of_our_parts_has_its_own_place_in_the_picture() {
         let mut all: Vec<[f32; 4]> = Vec::new();
-        for package in ours() {
-            for (name, label) in &package.drawing.labels {
-                let (_, left, top) = PLACES[package.id.as_str()][name.as_str()];
+        for (id, drawing) in drawings() {
+            for (name, label) in &drawing.labels {
+                let (_, left, top) = PLACES[id.as_str()][name.as_str()];
                 let [wide, tall] = label.size.map(near);
                 let own = [left, top, left + wide, top + tall];
                 let is_over =
@@ -756,9 +764,9 @@ mod tests {
                 let (tags, sheets) = (Tag::ALL.map(Tag::place), [[0.0, 0.0, 83.5, 109.5]]);
                 let tags = tags.map(|[left, top, wide, tall]| [left, top, left + wide, top + tall]);
                 let taken = all.iter().chain(&tags);
-                assert!(!taken.clone().any(is_over), "{} {name}", package.id);
+                assert!(!taken.clone().any(is_over), "{id} {name}");
                 let is_beside = |b: &[f32; 4]| top < 55.0 || !is_over(b);
-                assert!(sheets.iter().all(is_beside), "{} {name}", package.id);
+                assert!(sheets.iter().all(is_beside), "{id} {name}");
                 all.push(own);
             }
         }

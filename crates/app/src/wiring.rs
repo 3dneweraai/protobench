@@ -317,7 +317,7 @@ fn draw_blocks(painter: &egui::Painter, t: Tokens, [board, part]: [Rect; 2], pic
     }
     let center = Align2::CENTER_CENTER;
     let head = board.center_top() + vec2(0.0, 17.0);
-    painter.text(head, center, "Arduino Uno", theme::bold(9.5), t.ink_dim);
+    painter.text(head, center, "Arduino", theme::bold(9.5), t.ink_dim);
     let head = Rect::from_center_size(part.center_top() + vec2(0.0, 18.0), Vec2::splat(30.0));
     portrait(painter, picture, head, Color32::WHITE);
 }

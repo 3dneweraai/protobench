@@ -7,8 +7,8 @@ pub use tape::{Act, Found, Look, Past, Search, Sought};
 use std::{collections::HashMap, fmt};
 
 use protobench_contracts::{
-    Ampere, DiodeModel, Element, Engine, Farad, NodeId, Ohm, PinId, Span, Time, TransistorModel,
-    Volt,
+    Ampere, DiodeModel, Element, Engine, EngineError, Farad, NodeId, Ohm, PinId, Span, Time,
+    TransistorModel, Volt,
 };
 use protobench_core::{Bench, BenchError, EngineId, NetId, PartId, ProbeId};
 use protobench_engine_avr::{Atmega328p, FlashError};
@@ -89,12 +89,24 @@ impl Made {
 }
 
 /// The pin that is a leg of a part, of what drives its legs: the same number,
-/// but on a bus, where the clock may come before the data.
+/// but on a bus, where the clock may come before the data. What runs the code
+/// of a part has its legs as they are.
 pub(crate) fn pin_of(kind: Kind, leg: usize) -> PinId {
-    match &kind.package().i2c {
+    let package = kind.package();
+    match &package.i2c.as_ref().filter(|_| package.code.is_none()) {
         Some(bus) if bus.scl == leg => I2c::<Oled>::SCL,
         Some(bus) if bus.sda == leg => I2c::<Oled>::SDA,
         _ => PinId(u16::try_from(leg).unwrap_or(u16::MAX)),
+    }
+}
+
+/// Why the code of a part goes no further.
+fn broken(kind: Kind, error: EngineError) -> BenchError {
+    let package = kind.package();
+    let told = package.code.as_ref().and_then(|code| code.told_as.clone());
+    BenchError::Engine {
+        engine: told.unwrap_or_else(|| package.id.clone()),
+        error,
     }
 }
 
@@ -213,7 +225,8 @@ impl Built {
             return Ok(());
         };
         self.now.clear();
-        works.pass(span, volts, &mut self.now);
+        let passed = works.pass(span, volts, &mut self.now);
+        passed.map_err(|error| broken(made.kind, error))?;
         for (branch, ohms) in &self.now {
             if let Some(branch) = made.branches.get(*branch) {
                 self.bench.set_resistance(*branch, Ohm(*ohms))?;
@@ -414,7 +427,7 @@ impl Built {
     }
 
     /// The knob of an encoder: where it is, and whether it is turning.
-    pub fn knob(&self, part: usize) -> Option<&Knob> {
+    pub fn knob(&self, part: usize) -> Option<Knob> {
         self.works(part)?.knob()
     }
 
@@ -503,7 +516,8 @@ impl Built {
         let made = self.parts.get_mut(part).ok_or(BenchError::UnknownPin)?;
         made.kind = kind;
         if let Some(works) = &mut made.works {
-            works.set(&kind.settings());
+            let set = works.set(&kind.for_code());
+            set.map_err(|error| broken(made.kind, error))?;
         }
         let branches = made.branches.clone();
         for (branch, ohms) in kind.package().moved(&kind.settings()) {
@@ -522,6 +536,9 @@ pub enum Problem {
     Flash(FlashError),
     /// It could not be on a table: see [`Project::check`].
     Unsound(String),
+    /// Nothing is known of parts with these names, for their library is not at
+    /// hand or has none by that name. Without them it is another circuit.
+    Missing(Vec<String>),
     /// The bench refused it.
     Bench(BenchError),
 }
@@ -531,6 +548,11 @@ impl fmt::Display for Problem {
         match self {
             Self::Flash(error) => write!(f, "{error}"),
             Self::Unsound(why) => f.write_str(why),
+            Self::Missing(parts) => write!(
+                f,
+                "it has parts of a library that is not here: {}",
+                parts.join(", ")
+            ),
             Self::Bench(error) => write!(f, "{error}"),
         }
     }
@@ -617,6 +639,10 @@ pub fn build(project: &Project, program: &[u16]) -> Result<Built, Problem> {
 /// The same on an empty bench of one's own, such as one with another solver.
 pub fn build_on(mut bench: Bench, project: &Project, program: &[u16]) -> Result<Built, Problem> {
     project.check().map_err(Problem::Unsound)?;
+    let unknown = project.unknown();
+    if !unknown.is_empty() {
+        return Err(Problem::Missing(unknown));
+    }
     let mut joined = Joined::default();
     let board = project.board;
     for terminal in [Terminal::Ground, Terminal::Five, board.light()] {
@@ -811,7 +837,9 @@ fn lay(bench: &mut Bench, kind: Kind, legs: &[NetId]) -> Result<Vec<PartId>, Pro
 fn make(bench: &mut Bench, part: &Part, legs: &[NetId]) -> Result<Made, Problem> {
     let kind = part.kind;
     let branches = lay(bench, kind, legs)?;
-    let works = protobench_parts::works(&kind.package().id, &kind.settings());
+    let works = protobench_parts::works(kind.package(), &kind.for_code());
+    let works =
+        works.map_err(|wrong| Problem::Unsound(format!("{}: {wrong}", kind.package().id)))?;
     let engine = works.as_ref().and_then(|works| works.engine());
     let engine = engine.map(|engine| bench.add_boxed(engine));
     if let Some(engine) = engine {
