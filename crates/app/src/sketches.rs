@@ -1023,7 +1023,7 @@ mod tests {
         table.wait(200);
     }
 
-    /// On an Uno alone: on a Mega the timer of pin 9 is the one IRremote takes,
+    /// On an Uno alone: on a Mega the timer of pin 9 is the one `IRremote` takes,
     /// there as on a real one.
     #[test]
     #[ignore = "needs arduino-cli, or the container of tools/avr-tools"]
