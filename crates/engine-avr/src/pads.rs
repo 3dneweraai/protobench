@@ -9,6 +9,12 @@ use crate::chip::{Chip, M328p, Many};
 /// `PD0` to `PD7`.
 pub const PINS: u16 = 23;
 
+/// The input 6 of the converter, with a pin of its own and no port, on the
+/// chip of 32 pins of an Arduino Nano: its A6. An Uno has it nowhere.
+pub const ADC6: PinId = PinId(PINS);
+/// The input 7, the A7 of a Nano, as [`ADC6`].
+pub const ADC7: PinId = PinId(PINS + 1);
+
 /// Typical resistance of an output, from the datasheet's drive curves at 5 V.
 const OUTPUT: Ohm = Ohm(25.0);
 /// The pull-up, 20 to 50 kΩ on the datasheet.
@@ -72,11 +78,14 @@ impl Pads {
                 name: format!("P{}{bit}", C::PORTS[port].letter),
             }
         };
+        let alone = C::ALONE.iter().map(|input| PinInfo {
+            name: format!("ADC{input}"),
+        });
         Descriptor {
             name: name.into(),
             fidelity: Fidelity::Cycle,
             capabilities: vec![Capability::Gpio],
-            pins: (0..C::pins()).map(pin).collect(),
+            pins: (0..C::pins()).map(pin).chain(alone).collect(),
         }
     }
 

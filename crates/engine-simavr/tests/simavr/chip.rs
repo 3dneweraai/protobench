@@ -19,7 +19,7 @@
 
 use protobench_conformance::{Scenario, Trace};
 use protobench_contracts::{Drive, Input, Output, PinId, Span, Time, Volt};
-use protobench_engine_avr::{Atmega2560, pc, pd};
+use protobench_engine_avr::{ADC6, ADC7, Atmega2560, pc, pd};
 
 use super::asm::serial::{add, andi};
 use super::asm::{
@@ -388,7 +388,10 @@ impl Analog {
     fn of(rig: Rig) -> Self {
         if !rig.is_mega() {
             return Self {
-                pins: (0..6).map(|n| (n, pc(n))).collect(),
+                pins: (0..6)
+                    .map(|n| (n, pc(n)))
+                    .chain([(6, ADC6), (7, ADC7)])
+                    .collect(),
                 own: [14, 15],
                 scales: &[1, 3],
             };
@@ -406,7 +409,7 @@ impl Analog {
     }
 }
 
-/// Voltages on PC0 to PC5, half of them below the 1.1 V of the chip, and a
+/// Voltages on every analog input, half of them below the 1.1 V of the chip, and a
 /// program that measures one input after the other, against the supply or
 /// against a voltage of the chip, at any rate.
 fn measured(random: &mut Random) -> (Vec<u16>, Scenario, String) {

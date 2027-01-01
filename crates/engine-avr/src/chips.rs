@@ -29,7 +29,7 @@ macro_rules! chip {
 
         impl $name {
             /// How many pins its ports have. They are numbered port by port, in
-            /// the order of their letters.
+            /// the order of their letters, and any pin with no port after them.
             pub const PINS: u16 = $pins;
 
             /// A pin, by the letter of its port and its bit there. `None` when

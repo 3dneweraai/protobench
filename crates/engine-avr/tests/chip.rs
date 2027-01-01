@@ -9,7 +9,7 @@
 
 use protobench_conformance::{Scenario, Trace, check, trace};
 use protobench_contracts::{Drive, Engine, Hertz, Input, Output, PinId, Span, Time, Volt};
-use protobench_engine_avr::{Atmega328p, pb, pc, pd};
+use protobench_engine_avr::{ADC6, ADC7, Atmega328p, PINS, PinUse, pb, pc, pd};
 
 mod asm;
 use asm::serial::line;
@@ -551,6 +551,44 @@ fn measured(mux: u16, on_pin: f64) -> Result<u8, String> {
     let mut chip = uno(&program(&main, ADC, &[RETI]));
     let trace = trace(&mut chip, &scenario, scenario.length).map_err(|error| error.detail)?;
     Ok(shown(&trace).last().map_or(0, |(_, number)| *number))
+}
+
+#[test]
+fn the_two_inputs_with_no_port_have_a_pin_each_after_all_the_others() {
+    let main = words![
+        ldi(16, 0x67), // the supply, the high byte alone, and ADC7
+        sts(ADMUX, 16),
+        ldi(16, 0xc2),
+        sts(ADCSRA, 16),
+        rjmp(-1),
+    ];
+    let mut chip = uno(&program(&main, ADC, &[RETI]));
+    let names: Vec<_> = chip.descriptor().pins[usize::from(PINS)..]
+        .iter()
+        .map(|pin| pin.name.clone())
+        .collect();
+    assert_eq!(names, ["ADC6", "ADC7"]);
+    assert_eq!((ADC6, ADC7), (PinId(23), PinId(24)));
+
+    let on_pins = vec![volts(0, ADC6, 4.0), volts(0, ADC7, 1.0)];
+    follow(&mut chip, on_pins, 200);
+    assert_eq!(chip.data(ADCH), Some(51));
+    // It measures that one, and that is all a program can do with them.
+    let is_measured = |is_measured| PinUse {
+        is_measured,
+        ..PinUse::default()
+    };
+    assert_eq!(chip.pin_use(ADC7), is_measured(true));
+    assert_eq!(chip.pin_use(ADC6), is_measured(false));
+    assert_eq!(chip.pin_use(pc(2)), is_measured(false));
+
+    // There is no third.
+    let voltage = Some(Volt(1.0));
+    let none = Input::Pin {
+        pin: PinId(25),
+        voltage,
+    };
+    assert!(chip.apply(cycle(200), none).is_err());
 }
 
 #[test]
