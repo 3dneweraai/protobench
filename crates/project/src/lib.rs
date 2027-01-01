@@ -82,6 +82,9 @@ pub const FORMAT: u32 = 2;
 /// The one a project on another board than an Uno is written in: a program from
 /// before there were others would take it for an Uno, and refuses it instead.
 pub const FORMAT_OF_BOARDS: u32 = 3;
+/// The one of a file that names libraries of parts, for the same reason. It is
+/// only in the file: in a [`Project`] the libraries themselves say it.
+pub const FORMAT_OF_LIBRARIES: u32 = 4;
 
 /// The licenses a project may carry. All let anyone use, study, change and
 /// share it.
@@ -322,14 +325,17 @@ impl Project {
         let value: serde_json::Value = serde_json::from_str(text).map_err(ReadError::Invalid)?;
         let format = value.get("format").and_then(serde_json::Value::as_u64);
         if let Some(format) = format.and_then(|f| u32::try_from(f).ok())
-            && format > FORMAT_OF_BOARDS
+            && format > FORMAT_OF_LIBRARIES
         {
             return Err(ReadError::Newer(format));
         }
         if value.get("license").is_none_or(serde_json::Value::is_null) {
             return Err(ReadError::NoLicense);
         }
-        let project: Self = libraries::read(value).map_err(ReadError::Invalid)?;
+        let mut project: Self = libraries::read(value).map_err(ReadError::Invalid)?;
+        if project.format == FORMAT_OF_LIBRARIES {
+            project.format = project.format_now();
+        }
         let sound = project.check().map_err(serde::de::Error::custom);
         sound.map_err(ReadError::Invalid)?;
         Ok(project)

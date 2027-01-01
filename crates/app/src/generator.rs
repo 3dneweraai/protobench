@@ -431,8 +431,14 @@ impl App {
             let title = tr("The point it goes to", "O ponto em que ele vai");
             ui.label(theme::section(t, title));
             let (mut pins, legs) = points(&self.sim);
-            let free = (0..=13).map(Terminal::Digital);
-            let free = free.chain((0..=5).map(Terminal::Analog));
+            let free = self
+                .sim
+                .opened
+                .project
+                .board
+                .pins()
+                .iter()
+                .map(|(at, _)| *at);
             let free: Vec<Terminal> = free.filter(|pin| !pins.contains(pin)).collect();
             pins.extend(legs);
             pins.extend(free);

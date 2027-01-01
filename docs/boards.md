@@ -7,7 +7,7 @@ the board is.
 | | Uno | Nano |
 | --- | --- | --- |
 | Where it is | beside the breadboard | standing on it, across the gap |
-| Pins | D0 to D13, A0 to A5, 5V, GND | the same, and 3V3 |
+| Pins | D0 to D13, A0 to A5, 5V, GND | the same, with A6, A7 and 3V3 |
 | Room for a sketch | 32256 bytes | 30720 bytes |
 | Room for parts | the whole breadboard | columns 17 to 30, and the holes beside it |
 
@@ -34,7 +34,10 @@ It covers rows c to g of columns 1 to 16, with the USB socket to the left. Each 
 goes in a hole, so the rest of that half of the column is the pin: a wire or the leg
 of a part in it is joined to the pin. In front there are rows a and b, and behind,
 rows h, i and j. Nothing can be put under the board, and the columns of the pins
-that do nothing here (AREF, RST, VIN, A6 and A7) are left alone.
+that do nothing here (AREF, RST and VIN) are left alone.
+
+A6 and A7 only measure: `analogRead` works on them, and `digitalRead`, `digitalWrite`
+and `pinMode` do not, here as on a real one.
 
 A wire that you drag to a pin of a Nano ends in the nearest hole that is free in its
 column, as it would on a table.
@@ -46,5 +49,6 @@ one the project is on.
 
 ## What a Nano does not have here yet
 
-- A6 and A7, which only measure.
 - The buttons and lights of the board, but for the one on D13.
+- A6 and A7 in [the test of the wiring](wiring-test.md) of a real one: it does not
+  feel what is on them.

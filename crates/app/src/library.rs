@@ -1,6 +1,6 @@
 //! The parts there are to build with, and how they are found.
 
-use std::sync::LazyLock;
+use std::{cell::RefCell, sync::LazyLock};
 
 use protobench_project::{Kind, Unit, guide::Shelf};
 
@@ -82,7 +82,46 @@ static ALL: LazyLock<Vec<Kind>> = LazyLock::new(Kind::all_new);
 /// Every kind there is, as it comes out of the box. The index of each is the
 /// index of its picture.
 pub(crate) fn kinds() -> Vec<Kind> {
-    ALL.clone()
+    let mut all = pictured();
+    all.retain(|kind| !kind.package().is_missing);
+    all
+}
+
+thread_local! {
+    /// The parts of the libraries that the project on the bench names, and at
+    /// the end what stands for those that are missing. The window is on one
+    /// thread, and whoever else asks for parts has ours.
+    static LENT: RefCell<Vec<Kind>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Changes the parts of the libraries. What is missing goes last.
+pub(crate) fn lend(mut lent: Vec<Kind>) {
+    lent.sort_by_key(|kind| kind.package().is_missing);
+    LENT.set(lent);
+}
+
+/// How many are ours: they come first.
+pub(crate) fn ours() -> usize {
+    ALL.len()
+}
+
+/// Every kind there is a picture of, in the order of the pictures.
+pub(crate) fn pictured() -> Vec<Kind> {
+    LENT.with_borrow(|lent| ALL.iter().chain(lent).copied().collect())
+}
+
+/// The library it is of, when it is not ours: `ada/lamps`.
+pub(crate) fn origin(kind: Kind) -> Option<&'static str> {
+    let (from, _) = kind.package().id.split_once(':')?;
+    Some(from)
+}
+
+/// Some words about a part, after whose it is when it is not ours.
+pub(crate) fn with_origin(kind: Kind, words: &str) -> String {
+    match origin(kind) {
+        Some(from) => format!("{from} · {words}"),
+        None => words.to_owned(),
+    }
 }
 
 /// What it does, in both languages: in a few words that need no other part to
@@ -238,12 +277,12 @@ pub(crate) fn entry(kind: Kind) -> Entry {
 /// The picture of a kind, whatever it is set to.
 pub(crate) fn picture_of(kind: Kind) -> usize {
     let is_it = |k: &Kind| alike(*k, kind) && chosen_words(*k) == chosen_words(kind);
-    ALL.iter().position(is_it).unwrap_or(0)
+    pictured().iter().position(is_it).unwrap_or(0)
 }
 
 /// Every kind once: an LED is one, for its color changes later.
 fn once() -> impl Iterator<Item = Kind> {
-    ALL.iter().copied().filter(|kind| kind.is_the_usual())
+    kinds().into_iter().filter(|kind| kind.is_the_usual())
 }
 
 /// Everything there is, each under what it is kept with.
@@ -340,7 +379,7 @@ pub(crate) fn find(query: &str) -> Vec<Entry> {
         if let Some(chosen) = asked {
             more = format!("{more} {chosen}");
         }
-        let hints = plain(&hints(kind).join(" "));
+        let hints = plain(&with_origin(kind, &hints(kind).join(" ")));
         let named = wanted
             .iter()
             .map(|word| far(word, &name, &more, &hints))

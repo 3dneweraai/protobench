@@ -67,12 +67,16 @@ same versions of the libraries, compiled with 14.2.0 and with no such second
 step, so the program is a little larger. The tests that run the sketches on the
 bench pass with both.
 
+It compiles for two chips: the ATmega328P, of the Uno and of the Nano, and the
+ATmega2560 of the Mega. What is compiled ahead for the second one comes only to
+who builds for it.
+
 What is not here: a library that does not come with Protobench, more than one
-file, and a chip other than the ATmega328P of the Uno.
+file, and any other chip.
 
 ## What it costs
 
-Nothing by the month. The files are part of the site, 22 MB of it on Cloudflare
+Nothing by the month. The files are part of the site, 26 MB of it on Cloudflare
 Pages, whose free plan charges nothing for the files a page fetches. The largest
 has 7.6 MB, and one may have 25. A visit that builds nothing fetches none of
 them. In the browser it takes some 700 MB of memory while it compiles.

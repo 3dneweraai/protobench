@@ -66,12 +66,15 @@ e as mesmas versões das bibliotecas, compilados com o 14.2.0 e sem esse segundo
 passo, então o programa fica um pouco maior. Os testes que rodam os sketches na
 bancada passam com os dois.
 
-O que não há aqui: biblioteca que não vem com o Protobench, mais de um arquivo,
-e outro chip que não o ATmega328P do Uno.
+Ela compila para dois chips: o ATmega328P, do Uno e do Nano, e o ATmega2560 do
+Mega. O que já vem compilado para o segundo só chega a quem compila para ele.
+
+O que não há aqui: biblioteca que não vem com o Protobench, mais de um arquivo e
+qualquer outro chip.
 
 ## Quanto custa
 
-Nada por mês. Os arquivos são parte do site, 22 MB dele no Cloudflare Pages, cujo
+Nada por mês. Os arquivos são parte do site, 26 MB dele no Cloudflare Pages, cujo
 plano gratuito não cobra pelos arquivos que uma página busca. O maior tem 7,6 MB,
 e cada um pode ter 25. Uma visita que não compila nada não busca nenhum deles. No navegador, ele ocupa uns 700 MB de memória enquanto
 compila. Dois minutos depois da última compilação ele sai da memória, e a

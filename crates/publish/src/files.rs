@@ -271,6 +271,7 @@ impl Age {
 /// schematic under what it says.
 fn readme(project: &Project, repository: &Repository, shows: Shows, age: Age) -> String {
     let name = line(&project.name);
+    let [board, _] = project.board.called();
     let license = project.license.spdx();
     let link = if age == Age::Now {
         repository.shared()
@@ -285,7 +286,7 @@ fn readme(project: &Project, repository: &Repository, shows: Shows, age: Age) ->
     let mut text = format!(
         "# {name}\n\n{picture}\
          A circuit made with [Protobench]({HOME}), which runs it with its firmware on an \
-         emulated Arduino Uno.\n\n\
+         emulated {board}.\n\n\
          - **To see it run:** [Open in Protobench]({link}), in a browser, with nothing to \
          install.\n\
          - **To open it:** in Protobench, open `{repository}`.\n\
@@ -390,6 +391,7 @@ fn bare_after(
 #[cfg(test)]
 mod tests {
     use protobench_engine_avr::parse_hex;
+    use protobench_project::Board;
 
     use super::*;
 
@@ -599,6 +601,17 @@ mod tests {
         let after =
             readme_after(&files[0].text, &there, &old, (&renamed, &new), NONE, None).unwrap();
         assert!(!after.contains("blink.c"), "{after}");
+    }
+
+    #[test]
+    fn the_readme_tells_the_board_of_the_project() {
+        let mut work = blink();
+        for (board, told) in [("uno", "Arduino Uno"), ("nano", "Arduino Nano")] {
+            work.project.board = Board::named(board).unwrap();
+            let text = readme(&work.project, &at(), NONE, Age::Now);
+            let line = format!("firmware on an emulated {told}.\n");
+            assert!(text.contains(&line), "{text}");
+        }
     }
 
     #[test]

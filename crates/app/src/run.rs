@@ -160,7 +160,7 @@ const SPEED: &str = "slow motion slower time pace devagar lento camera lenta rit
 const SPEED_UP: &str = "fast faster time pace rapido acelerar ritmo";
 
 fn is_running(app: &App) -> bool {
-    app.sim.running && app.sim.error.is_none()
+    app.sim.running && app.sim.error.is_none() && !app.sim.waits()
 }
 
 /// Whether time goes at that one of the speeds.
@@ -171,8 +171,10 @@ fn goes_at(app: &App, n: usize) -> bool {
 
 impl App {
     /// Runs what is on the bench, or pauses it.
-    fn press_run(&mut self) {
-        if self.sim.error.is_some() {
+    pub(crate) fn press_run(&mut self) {
+        if self.sim.waits() {
+            self.show_packs();
+        } else if self.sim.error.is_some() {
             // What stopped it is gone with a start from power-on.
             self.sim.restart();
             self.sim.running = true;

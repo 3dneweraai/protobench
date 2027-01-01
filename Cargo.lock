@@ -3318,6 +3318,7 @@ dependencies = [
 name = "protobench-scenario"
 version = "0.1.0"
 dependencies = [
+ "protobench-arrange",
  "protobench-contracts",
  "protobench-core",
  "protobench-engine-avr",
@@ -3342,6 +3343,7 @@ dependencies = [
 name = "protobench-selftest"
 version = "0.1.0"
 dependencies = [
+ "protobench-arrange",
  "protobench-contracts",
  "protobench-engine-avr",
  "protobench-flash",

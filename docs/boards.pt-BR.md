@@ -7,7 +7,7 @@ que muda é onde a placa fica.
 | | Uno | Nano |
 | --- | --- | --- |
 | Onde fica | ao lado da protoboard | em pé nela, por cima do vão |
-| Pinos | D0 a D13, A0 a A5, 5V, GND | os mesmos, e 3V3 |
+| Pinos | D0 a D13, A0 a A5, 5V, GND | os mesmos, com A6, A7 e 3V3 |
 | Espaço pro sketch | 32256 bytes | 30720 bytes |
 | Espaço pros componentes | a protoboard inteira | colunas 17 a 30, e os furos ao lado dela |
 
@@ -34,7 +34,10 @@ Ele cobre as linhas c a g das colunas 1 a 16, com o conector USB à esquerda. Ca
 pino entra em um furo, então o resto daquela metade da coluna é o pino: um fio ou a
 perna de um componente nela está ligado ao pino. Na frente sobram as linhas a e b, e
 atrás, as linhas h, i e j. Nada pode ficar debaixo da placa, e as colunas dos pinos
-que não fazem nada aqui (AREF, RST, VIN, A6 e A7) ficam livres.
+que não fazem nada aqui (AREF, RST e VIN) ficam livres.
+
+A6 e A7 só medem: `analogRead` funciona neles, e `digitalRead`, `digitalWrite` e
+`pinMode` não, aqui como em um de verdade.
 
 Um fio que você arrasta até um pino do Nano termina no furo livre mais próximo da
 coluna dele, como seria na mesa.
@@ -46,5 +49,6 @@ pra placa em que o projeto está.
 
 ## O que o Nano ainda não tem aqui
 
-- A6 e A7, que só medem.
 - Os botões e as luzes da placa, fora a do D13.
+- A6 e A7 no [teste da montagem](wiring-test.md) de um de verdade: ele não sente o que
+  está neles.

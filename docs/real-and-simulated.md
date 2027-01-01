@@ -1,6 +1,6 @@
 # The real board against the simulated one
 
-The same program runs on a real Uno and on the simulated one, and Protobench
+The same program runs on a real Uno or Nano and on the simulated one, and Protobench
 shows where they part. Where they do is either something on the table that is
 not on the bench, or something the simulator gets wrong, and both are worth
 knowing. The engine is `crates/selftest/src/compare.rs`; it opens no port.

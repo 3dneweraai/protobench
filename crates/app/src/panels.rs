@@ -716,6 +716,7 @@ impl App {
             format!("{} {}", words.what, words.cure)
         });
         let danger = self.sim.error.clone().or(danger);
+        let danger = self.waits_for().or(danger);
         // What several parts in hand do not fit by is said while they are held.
         let held = match &self.carry {
             Some(Carry::Several(load)) => load.refused(),

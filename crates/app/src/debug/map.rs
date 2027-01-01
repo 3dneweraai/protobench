@@ -21,7 +21,7 @@ use super::{
 pub(crate) enum Space {
     /// Among the registers and the RAM.
     Ram(u16),
-    Flash(u16),
+    Flash(u32),
     Eeprom(u16),
     /// Nowhere: it never changes, and the program has the number in it.
     Constant(i64),
@@ -46,26 +46,26 @@ pub(crate) struct Scope {
     pub(crate) inside: Option<usize>,
     pub(crate) mine: bool,
     /// Where its instructions are, in bytes.
-    pub(crate) ranges: Vec<(u16, u16)>,
+    pub(crate) ranges: Vec<(u32, u32)>,
 }
 
 /// A stretch of the instructions of a function that came from one line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Run {
-    pub(crate) at: u16,
-    pub(crate) end: u16,
+    pub(crate) at: u32,
+    pub(crate) end: u32,
     pub(crate) line: u32,
     pub(crate) scope: usize,
     /// Where the line begins, to stop before it; nothing when this is only a
     /// part of it that was done ahead of its time.
-    pub(crate) stop: Option<u16>,
+    pub(crate) stop: Option<u32>,
 }
 
 /// Where the way back from a function is, from an address on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Frame {
-    pub(crate) at: u16,
-    pub(crate) end: u16,
+    pub(crate) at: u32,
+    pub(crate) end: u32,
     pub(crate) by_y: bool,
     pub(crate) above: u16,
     pub(crate) kept: Option<(u16, u16)>,
@@ -83,7 +83,7 @@ pub(crate) struct Map {
     /// compiler keeps them in registers, or did without them.
     pub(crate) gone: Vec<String>,
     /// The names of places in the program, by where they are.
-    pub(crate) labels: Vec<(u16, String)>,
+    pub(crate) labels: Vec<(u32, String)>,
     /// Bytes of flash the program takes, bytes of RAM its variables take, and
     /// where they end.
     pub(crate) flash: u32,
@@ -113,7 +113,7 @@ impl Map {
         let called = map.take_scopes(&dwarf);
         map.take_runs(&dwarf, &called);
         map.take_frames(&dwarf);
-        map.take_variables(&dwarf);
+        map.take_variables(&dwarf, elf.start_of_ram());
         map.take_symbols(&elf);
         Some(map)
     }
@@ -133,15 +133,11 @@ impl Map {
                 continue;
             }
             let said = said_in_full(entry, dwarf, &index);
-            let ranges = entry.ranges.iter().filter_map(|&(from, to)| {
-                let from = u16::try_from(from).ok()?;
-                Some((from, u16::try_from(to).ok()?))
-            });
             let scope = Scope {
                 name: said.name.unwrap_or("?").to_owned(),
                 inside: open.last().map(|(_, scope)| *scope),
                 mine: said.mine,
-                ranges: ranges.collect(),
+                ranges: entry.ranges.clone(),
             };
             // A function that is not put inside another begins anew.
             let scope = if entry.tag == tag::FUNCTION {
@@ -161,10 +157,10 @@ impl Map {
 
     /// Which line each stretch of each function of the person came from.
     fn take_runs(&mut self, dwarf: &Dwarf<'_>, called: &[Option<u32>]) {
-        let mut edges: Vec<u16> = dwarf
+        let mut edges: Vec<u32> = dwarf
             .rows
             .iter()
-            .filter_map(|row| u16::try_from(row.at).ok())
+            .map(|row| row.at)
             .chain(self.scopes.iter().flat_map(|scope| {
                 let ends = scope.ranges.iter();
                 ends.flat_map(|(from, to)| [*from, *to])
@@ -225,19 +221,17 @@ impl Map {
     }
 
     fn take_frames(&mut self, dwarf: &Dwarf<'_>) {
-        let frames = dwarf.frames.iter().filter_map(|frame| {
-            Some(Frame {
-                at: u16::try_from(frame.at).ok()?,
-                end: u16::try_from(frame.end).ok()?,
-                by_y: frame.by_y,
-                above: frame.above,
-                kept: frame.kept,
-            })
+        let frames = dwarf.frames.iter().map(|frame| Frame {
+            at: frame.at,
+            end: frame.end,
+            by_y: frame.by_y,
+            above: frame.above,
+            kept: frame.kept,
         });
         self.frames.extend(frames);
     }
 
-    fn take_variables(&mut self, dwarf: &Dwarf<'_>) {
+    fn take_variables(&mut self, dwarf: &Dwarf<'_>, ram: u16) {
         let index = index(dwarf);
         let mut kinds = Kinds::new(dwarf, &index);
         let mut open: Vec<(usize, &str)> = Vec::new();
@@ -268,7 +262,7 @@ impl Map {
                 continue;
             };
             // The registers of the chip have a place of their own to show.
-            if matches!(space, Space::Ram(at) if at < 0x100) {
+            if matches!(space, Space::Ram(at) if at < ram) {
                 continue;
             }
             self.variables.push(Variable {
@@ -304,14 +298,15 @@ impl Map {
                 continue;
             };
             let space = match symbol.address >> 16 {
-                0 if symbol.is_function || symbol.is_global => {
+                // The largest of these chips has 256 KB.
+                0..4 if symbol.is_function || symbol.is_global => {
                     if !symbol.is_variable {
-                        self.labels.push((low, symbol.name.to_owned()));
+                        self.labels.push((symbol.address, symbol.name.to_owned()));
                         continue;
                     }
-                    Space::Flash(low)
+                    Space::Flash(symbol.address)
                 }
-                0x80 if low >= 0x100 => Space::Ram(low),
+                0x80 if low >= elf.start_of_ram() => Space::Ram(low),
                 0x81 => Space::Eeprom(low),
                 _ => continue,
             };
@@ -334,7 +329,7 @@ impl Map {
 
     /// The stretch of the person's file an address is in: of what was put
     /// inside of what, the innermost.
-    fn run_at(&self, at: u16) -> Option<&Run> {
+    fn run_at(&self, at: u32) -> Option<&Run> {
         let deep = |scope: usize| {
             let up = |n: &usize| self.scopes.get(*n).and_then(|s| s.inside);
             // No program goes this deep, and a file that says so is wrong.
@@ -346,7 +341,7 @@ impl Map {
     }
 
     /// Where an address is, for a person.
-    pub(crate) fn place(&self, at: u16) -> Place {
+    pub(crate) fn place(&self, at: u32) -> Place {
         if let Some(run) = self.run_at(at) {
             return Place {
                 function: Some(self.scopes[run.scope].name.clone()),
@@ -363,7 +358,7 @@ impl Map {
 
     /// The function an instruction is in, whoever wrote it: the one it is
     /// called by, not what was put inside.
-    pub(crate) fn function(&self, at: u16) -> Option<&str> {
+    pub(crate) fn function(&self, at: u32) -> Option<&str> {
         let mut scopes = self.scopes.iter().filter(|scope| scope.inside.is_none());
         let scope = scopes.find(|scope| scope.has(at));
         scope.map(|scope| scope.name.as_str()).or_else(|| {
@@ -376,10 +371,10 @@ impl Map {
     /// The first line from `line` on that the program does something for, and
     /// where to stop before it. A line with nothing in the program gives the
     /// next one of the same file.
-    pub(crate) fn stops_of(&self, line: u32) -> Option<(u32, Vec<u16>)> {
+    pub(crate) fn stops_of(&self, line: u32) -> Option<(u32, Vec<u32>)> {
         let runs = || self.runs.iter().filter(|run| run.stop.is_some());
         let line = runs().map(|run| run.line).filter(|n| *n >= line).min()?;
-        let mut stops: Vec<u16> = runs()
+        let mut stops: Vec<u32> = runs()
             .filter(|run| run.line == line)
             .filter_map(|run| run.stop)
             .collect();
@@ -390,7 +385,7 @@ impl Map {
 
     /// Where a function begins, in each place it is.
     #[cfg(not(target_arch = "wasm32"))] // An assistant asks for one by its name.
-    pub(crate) fn stops_of_function(&self, name: &str) -> Vec<u16> {
+    pub(crate) fn stops_of_function(&self, name: &str) -> Vec<u32> {
         let named = |scope: &&Scope| scope.name == name;
         let first = |scope: &Scope| {
             let from = scope.ranges.iter().map(|(from, _)| *from);
@@ -404,7 +399,7 @@ impl Map {
                 from.min()
             }
         };
-        let mut stops: Vec<u16> = self.scopes.iter().filter(named).filter_map(first).collect();
+        let mut stops: Vec<u32> = self.scopes.iter().filter(named).filter_map(first).collect();
         if stops.is_empty() {
             let labels = self.labels.iter().filter(|(_, label)| label == name);
             stops.extend(labels.map(|(at, _)| *at));
@@ -431,7 +426,7 @@ impl Map {
         scope: Option<usize>,
         line: Option<u32>,
         into: bool,
-    ) -> Vec<u16> {
+    ) -> Vec<u32> {
         let is_handler = |n: usize| self.scopes[n].name.starts_with("__vector_");
         self.stops_where(|run| {
             let Some(scope) = scope else {
@@ -446,20 +441,20 @@ impl Map {
 
     /// Where the lines begin that are not of this function, nor of what was
     /// put inside it.
-    pub(crate) fn stops_outside(&self, scope: usize) -> Vec<u16> {
+    pub(crate) fn stops_outside(&self, scope: usize) -> Vec<u32> {
         self.stops_where(|run| !self.is_within(run.scope, scope))
     }
 
-    fn stops_where(&self, keep: impl Fn(&Run) -> bool) -> Vec<u16> {
+    fn stops_where(&self, keep: impl Fn(&Run) -> bool) -> Vec<u32> {
         let runs = self.runs.iter().filter(|run| keep(run));
-        let mut stops: Vec<u16> = runs.filter_map(|run| run.stop).collect();
+        let mut stops: Vec<u32> = runs.filter_map(|run| run.stop).collect();
         stops.sort_unstable();
         stops.dedup();
         stops
     }
 
     /// Where the way back is while the program is at `at`.
-    pub(crate) fn frame(&self, at: u16) -> Option<&Frame> {
+    pub(crate) fn frame(&self, at: u32) -> Option<&Frame> {
         self.frames
             .iter()
             .find(|frame| (frame.at..frame.end).contains(&at))
@@ -484,7 +479,7 @@ impl Map {
 }
 
 impl Scope {
-    fn has(&self, at: u16) -> bool {
+    fn has(&self, at: u32) -> bool {
         self.ranges
             .iter()
             .any(|(from, to)| (*from..*to).contains(&at))
@@ -510,8 +505,8 @@ fn ahead_of_their_time(runs: &mut [Run]) {
 
 /// The line an address came from, when it is one of the person's file, and
 /// whether a line begins there.
-fn row_at(dwarf: &Dwarf<'_>, at: u16) -> Option<(Option<u32>, bool)> {
-    let after = dwarf.rows.partition_point(|row| row.at <= u32::from(at));
+fn row_at(dwarf: &Dwarf<'_>, at: u32) -> Option<(Option<u32>, bool)> {
+    let after = dwarf.rows.partition_point(|row| row.at <= at);
     let row = dwarf.rows.get(after.checked_sub(1)?)?;
     if row.ends {
         return None;
@@ -523,7 +518,7 @@ fn row_at(dwarf: &Dwarf<'_>, at: u16) -> Option<(Option<u32>, bool)> {
         .rev()
         .take_while(|other| other.at == row.at)
         .any(|other| other.line == row.line && other.begins && !other.ends);
-    Some((row.line, begins && row.at == u32::from(at)))
+    Some((row.line, begins && row.at == at))
 }
 
 pub(super) fn index(dwarf: &Dwarf<'_>) -> HashMap<usize, usize> {
@@ -569,7 +564,7 @@ fn place(location: &[u8]) -> Option<Space> {
     };
     let at = u16::from_le_bytes([a, b]);
     match (c, d) {
-        (0, 0) => Some(Space::Flash(at)),
+        (0..4, 0) => Some(Space::Flash(u32::from_le_bytes([a, b, c, d]))),
         (0x80, 0) => Some(Space::Ram(at)),
         (0x81, 0) => Some(Space::Eeprom(at)),
         _ => None,

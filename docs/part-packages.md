@@ -222,8 +222,7 @@ protobench.library    all of it in one file, made by `protobench library pack`
 
 `protobench.library` is what is loaded: one file, always the same bytes from the
 same folders. One request gets it, one SHA-256 names it, and it cannot arrive
-half done. The CI that comes with the template refuses one that does not match
-its folders.
+half done. `protobench library check` refuses one that does not match its folders.
 
 ### In a project
 
@@ -241,13 +240,15 @@ its folders.
 
 - **Ours keep the names they have**, `"kind": "servo"`, and a project that uses
   only them does not change by a byte.
+- A file that names libraries is of `"format": 4`. A program from before there were
+  any says it needs a newer one, and not that the file is broken.
 - The commit and the hash are what count; the version is for people. A tag that
   was moved does not change a project. Going to a newer version is asked for,
   shows what changes, and can be undone.
 - What was loaded is kept on the computer or in the browser, by its hash, and
   used from there with no network. Any copy with that hash is as good as the
-  original, so a project's own folder may carry it, in `libraries/`, and
-  publishing a project puts it there when the library is public.
+  original. A project does not carry one yet: with the repository of a library
+  gone, who never opened the project before has its blocks and not its parts.
 - **When a library cannot be had**, the project still opens. Its parts are
   drawn as plain blocks with their legs and wires, the bench says which library
   is missing and why, and does not run: a run without a part would be another
@@ -270,7 +271,10 @@ or say something false. So:
 - Before a library that is not ours is loaded for the first time, the window
   says whose it is, which version, how many parts it has and how many carry
   code, that nobody at Protobench checked it, and what it cannot reach. Opening
-  a project that names one asks the same.
+  a project that names one asks the same. The answer is kept on that computer,
+  by the name of the library and the hash of its file: a project that names
+  another file of the same library asks again, and a newer version that the
+  person asked for does not.
 - Its parts carry the name of their library wherever they are listed.
 - Words are plain text with a length: no links and no formatting. Its shapes
   and pictures have a limit of points and of size.
@@ -295,19 +299,15 @@ The program fetches the file with the person's own GitHub sign-in and hands on
 its bytes. The key never goes into a project, a library's code or the hosted
 server, which refuses a private library and says why.
 
-Whoever adds a private library is offered two ways, in this order, with what each
-lets the program do said before the choice:
+Whoever adds a private library gives **a key for this library only**. It lets
+Protobench read that one repository. It cannot write to it, nor see any other.
+The window opens the page of GitHub where it is made and says what to mark
+there: only this repository, and *Contents: read-only*.
 
-1. **A key for this library only.** It lets Protobench read that one repository.
-   It cannot write to it, nor see any other. The window opens the page of GitHub
-   where it is made and says what to mark there: only this repository, and
-   *Contents: read-only*.
-2. **To sign in again, allowing private repositories.** It is quicker, and it
-   gives more: GitHub does not separate reading from writing here, so Protobench
-   could read and change every private repository of that person. It would only
-   read libraries, but the permission is that wide.
-
-The sign-in that everybody has goes on asking only for `public_repo`.
+The sign-in that everybody has goes on asking only for `public_repo`. Signing in
+again with more would be quicker, but GitHub does not separate reading from
+writing there: Protobench could then change every private repository of that
+person, only to read a library. So it is not offered.
 
 The key is kept where the one of the sign-in is, on that computer or in that
 browser, by the name of the library, and goes nowhere but to `api.github.com`.

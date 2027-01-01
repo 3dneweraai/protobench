@@ -84,6 +84,14 @@ impl Request {
         self.url.starts_with(FILES)
     }
 
+    /// Whether what comes back is the same for ever, as a file at a commit is:
+    /// a browser that has it need not ask again.
+    pub fn is_for_ever(&self) -> bool {
+        let path = self.url.strip_prefix(FILES);
+        let commit = path.and_then(|path| path.split('/').nth(3));
+        commit.is_some_and(|at| at.len() == 40 && at.bytes().all(|b| b.is_ascii_hexdigit()))
+    }
+
     /// The most bytes there may be in what comes back, when it is not text but
     /// a picture or a library. Whatever sends this reads no more than that and
     /// writes them as base64, for an answer is text.

@@ -125,7 +125,11 @@ mod web {
         init.set_method(request.method.name());
         // GitHub lets a browser keep an answer for a minute. A branch read
         // from a minute ago is not where the next commit goes.
-        init.set_cache(web_sys::RequestCache::NoStore);
+        init.set_cache(if request.is_for_ever() {
+            web_sys::RequestCache::ForceCache
+        } else {
+            web_sys::RequestCache::NoStore
+        });
         if let Some(body) = &request.body {
             headers.set("Content-Type", body.kind()).map_err(said)?;
             init.set_body(&JsValue::from_str(body.text()));

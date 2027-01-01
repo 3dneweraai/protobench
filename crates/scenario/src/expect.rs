@@ -237,12 +237,16 @@ fn subject(project: &Project, name: &str, pick: Pick) -> Result<Subject, String>
     if let Some(named) = name.strip_prefix("pin ") {
         let at = pin(named).ok_or_else(|| {
             let said = pick(
-                "there is no `{name}`: the pins are 0 to 13 and A0 to A5, as in `pin 9`",
-                "não há `{name}`: os pinos são 0 a 13 e A0 a A5, como em `pin 9`",
+                "there is no `{name}`: the pins are 0 to 13 and A0 to {last}, as in `pin 9`",
+                "não há `{name}`: os pinos são 0 a 13 e A0 a {last}, como em `pin 9`",
             );
-            fill(said, &[("name", name)])
+            let last = project.board.pins().last();
+            let last = last.map_or_else(String::new, |(at, _)| at.to_string());
+            fill(said, &[("name", name), ("last", &last)])
         })?;
         let ends = project.wires.iter().flat_map(|wire| [wire.from, wire.to]);
+        // One that stands on the breadboard has what is beside its pins.
+        let ends = ends.chain(project.seats_in_use().map(|(pin, _)| pin));
         let legs = project
             .parts
             .iter()

@@ -579,7 +579,7 @@ impl Search<'_> {
         }
     }
 
-    /// A part of the I²C bus, which the board has on A4 and A5.
+    /// A part of the I²C bus, which the board has on two pins of its own.
     fn bus(&mut self, part: usize, sda: usize, scl: usize) {
         let wiring = &self.wiring;
         let legs = &wiring.legs[part];
@@ -595,8 +595,8 @@ impl Search<'_> {
                 .iter()
                 .any(|(p, at)| *p == pin && nets.contains(at))
         };
-        let (a4, a5) = (Terminal::Analog(4), Terminal::Analog(5));
-        if on(data, a4) && on(clock, a5) {
+        let [its_data, its_clock] = wiring.project.board.two_wire();
+        if on(data, its_data) && on(clock, its_clock) {
             return;
         }
         // A program may make the bus by itself, on any two pins.
@@ -608,12 +608,12 @@ impl Search<'_> {
         if is_moved(data) && is_moved(clock) {
             return;
         }
-        let is_swapped = on(data, a5) && on(clock, a4);
+        let is_swapped = on(data, its_clock) && on(clock, its_data);
         let legs = self.legs_of(part);
         let at = [sda, scl]
             .into_iter()
             .filter_map(|leg| legs.get(leg).copied());
-        let at = at.chain([a4, a5]).collect();
+        let at = at.chain([its_data, its_clock]).collect();
         self.add(
             Severity::Fails,
             Trouble::OffBus { is_swapped },
