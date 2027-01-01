@@ -51,26 +51,26 @@ const AMPLIFIER: &str = r#"{"id": "U1", "kind": "ana/amplifiers:amplifier", "leg
 
 #[test]
 fn an_amplifier_gives_what_its_resistors_say_and_takes_it_from_its_supply() {
-    // 3.3 V through 2:1 is 1.1 V, and twice that comes out.
+    // 5 V through 4:1 is 1 V, and twice that comes out.
     let parts = format!(
         r#"{AMPLIFIER},
-        {{"id": "R1", "kind": "resistor", "ohms": 20000, "legs": ["c5", "c12"]}},
+        {{"id": "R1", "kind": "resistor", "ohms": 40000, "legs": ["c5", "c12"]}},
         {{"id": "R2", "kind": "resistor", "ohms": 10000, "legs": ["d12", "d18"]}},
         {{"id": "R3", "kind": "resistor", "ohms": 10000, "legs": ["b10", "b11"]}},
         {{"id": "R4", "kind": "resistor", "ohms": 10000, "legs": ["d11", "c18"]}},
         {{"id": "R5", "kind": "resistor", "ohms": 1000, "legs": ["d10", "c22"]}}"#
     );
-    let wires = "5V e14, GND e13, 3V3 a5, GND a18, GND a22";
+    let wires = "5V e14, GND e13, 5V a5, GND a18, GND a22";
     let mut built = built(&parts, wires);
-    near(volts(&built, 12), 1.1, 2e-3);
-    near(volts(&built, 10), 2.2, 5e-3);
+    near(volts(&built, 12), 1.0, 2e-3);
+    near(volts(&built, 10), 2.0, 5e-3);
     near(volts(&built, 11), volts(&built, 12), 1e-3);
     let [takes, gives, sinks] = built.currents(0)[..] else {
         panic!("it has three branches")
     };
     near(takes, 5e-4, 1e-5);
-    // 2.2 mA into the load, and 0.11 mA into what tells it its gain.
-    near(gives, 2.2e-3 + 1.1e-4, 1e-5);
+    // 2 mA into the load, and 0.1 mA into what tells it its gain.
+    near(gives, 2e-3 + 1e-4, 1e-5);
     near(sinks, 0.0, 1e-7);
     // It goes back in time as all else does.
     let mut kept = Vec::new();
