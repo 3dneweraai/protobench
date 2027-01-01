@@ -107,6 +107,7 @@ impl Kind {
         settings.find_map(|(range, (_, at))| match range.unit {
             Some(Unit::Ohm) => Some(resistance(at)),
             Some(Unit::Farad) => Some(capacitance(at)),
+            Some(Unit::Henry) => Some(inductance(at)),
             Some(Unit::Volt) => Some(format!("{} V", plain(at))),
             _ => None,
         })
@@ -125,6 +126,14 @@ fn resistance(ohms: f64) -> String {
         r if r < 1e3 => format!("{} Ω", plain(r)),
         r if r < 1e6 => format!("{} kΩ", plain(r / 1e3)),
         r => format!("{} MΩ", plain(r / 1e6)),
+    }
+}
+
+fn inductance(henries: f64) -> String {
+    match henries {
+        h if h < 0.999e-3 => format!("{} µH", plain(h * 1e6)),
+        h if h < 0.999 => format!("{} mH", plain(h * 1e3)),
+        h => format!("{} H", plain(h)),
     }
 }
 

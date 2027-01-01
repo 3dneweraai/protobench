@@ -1074,6 +1074,14 @@ fn between(element: Element, from: NodeId, to: NodeId) -> Element {
             b: to,
             capacitance,
         },
+        Element::Coil {
+            inductance, series, ..
+        } => Element::Coil {
+            a: from,
+            b: to,
+            inductance,
+            series,
+        },
         Element::Diode { model, .. } => Element::Diode {
             anode: from,
             cathode: to,

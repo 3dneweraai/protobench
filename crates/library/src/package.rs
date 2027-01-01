@@ -260,6 +260,8 @@ pub enum Unit {
     Ohm,
     /// pF, nF, µF.
     Farad,
+    /// µH, mH.
+    Henry,
     /// From nothing to all of it, written in percent.
     Share,
     /// V.
@@ -475,7 +477,10 @@ impl Named {
 impl Range {
     /// Whether it is a value the part is picked with, such as its resistance.
     pub fn is_measured(&self) -> bool {
-        matches!(self.unit, Some(Unit::Ohm | Unit::Farad | Unit::Volt))
+        matches!(
+            self.unit,
+            Some(Unit::Ohm | Unit::Farad | Unit::Henry | Unit::Volt)
+        )
     }
 
     /// From where to where a hand takes it, where it goes little by little.
@@ -796,6 +801,8 @@ struct WrittenBranch {
     #[serde(default)]
     farads: Option<Formula>,
     #[serde(default)]
+    henries: Option<Formula>,
+    #[serde(default)]
     junction: Option<Junction>,
     #[serde(default)]
     transistor: Option<Transistor>,
@@ -932,6 +939,7 @@ impl Around<'_> {
             let told = Told {
                 ohms: branch.ohms,
                 farads: branch.farads,
+                henries: branch.henries,
                 junction: branch.junction,
                 transistor: branch.transistor,
                 steered: steered.transpose().map_err(wrong)?,
@@ -1389,7 +1397,8 @@ impl Package {
     /// Whether it has two legs and nothing but a resistance between them that is
     /// the same all the time.
     pub fn is_plain_resistor(&self) -> bool {
-        let resists = |branch: &Branch| matches!(branch.how, How::Resists);
+        let resists =
+            |branch: &Branch| matches!((branch.how, &branch.is), (How::Resists, Element::Ohms(_)));
         self.is_seen_through()
             && self.branches.iter().all(resists)
             && self.settings.iter().all(|range| range.rest.is_none())

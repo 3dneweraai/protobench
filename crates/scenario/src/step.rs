@@ -436,7 +436,9 @@ fn setting(kind: Kind, key: &str, text: &str, pick: Pick) -> Result<Kind, String
             );
             fill(said, &[("key", key), ("date", date::DATE)])
         })?,
-        Some(Unit::Ohm | Unit::Farad | Unit::Volt | Unit::Ampere) | None => return Ok(kind),
+        Some(Unit::Ohm | Unit::Farad | Unit::Henry | Unit::Volt | Unit::Ampere) | None => {
+            return Ok(kind);
+        }
     };
     Ok(kind.with(key, to))
 }
