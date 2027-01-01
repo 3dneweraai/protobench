@@ -3,7 +3,7 @@
 use std::fmt::Write as _;
 
 use protobench_arrange::{Measure, Way, Why, measure};
-use protobench_project::{Project, Severity, findings};
+use protobench_project::{Board, Project, Severity, findings};
 use protobench_view::Scene;
 
 use super::{crosses_more, is_worth_it};
@@ -85,6 +85,14 @@ fn arrange(call: &mut Call) -> Result<String, String> {
         );
     }
     Ok(told)
+}
+
+/// The same circuit laid on another board, or why it cannot be.
+pub(crate) fn onto(project: &Project, board: Board) -> Result<Project, String> {
+    let done = protobench_arrange::change_board(project, board);
+    let way = protobench_arrange::way_onto(project, board);
+    let done = done.map_err(|why| refusal(&why, way, project))?;
+    Ok(done.project)
 }
 
 /// What a circuit takes, in words.

@@ -1,5 +1,6 @@
 //! The panel that puts the circuit in order: the two ways to do it, the bench
-//! as it would be with each, and what it takes before and after.
+//! as it would be with each, and what it takes before and after. The same panel
+//! puts it on another board.
 //!
 //! Nothing of the person's changes until they say so. The bench that is shown
 //! is another one, which stands in the place of theirs while it is drawn, as an
@@ -11,8 +12,8 @@ use eframe::egui::{
     self, Align, Align2, Color32, Context, Id, Key, Layout, Modifiers, Painter, Pos2, Rect,
     RichText, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, vec2,
 };
-use protobench_arrange::{Arranged, Arranging, Measure, Way, Why, measure};
-use protobench_project::{Project, Severity};
+use protobench_arrange::{Arranged, Arranging, Measure, Way, Why, measure, way_onto};
+use protobench_project::{Board, Project, Severity};
 use protobench_view::Camera;
 
 use super::{crosses_more, is_worth_it};
@@ -20,9 +21,9 @@ use crate::{
     Opened,
     app::{App, EDGE, INSPECTOR, NARROW},
     bars::TALL,
-    problems,
+    boards, problems,
     sim::Sim,
-    text::{Language, language, tr},
+    text::{Language, board_name, language, tr},
     theme::{self, FINGER, Glass, Tokens, icon},
 };
 
@@ -39,17 +40,45 @@ struct Order {
     open: Option<Table>,
 }
 
+/// What there is to pick: a way to lay the circuit, and the board it is on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Pick {
+    way: Way,
+    board: Board,
+}
+
+impl Pick {
+    /// What it is called, and what it is, for a project on that board.
+    fn words(self, was: Board) -> (&'static str, &'static str) {
+        if self.board == was {
+            words_of(self.way)
+        } else {
+            (board_name(self.board), boards::stands(self.board))
+        }
+    }
+
+    fn start(self, project: Project) -> Arranging {
+        if self.board == project.board {
+            Arranging::new(project, self.way)
+        } else {
+            Arranging::onto(project, self.board)
+        }
+    }
+}
+
 /// What is on it.
 struct Table {
+    /// Whether it is another board that is being picked.
+    turns: bool,
     /// The bench it is about.
     of: Opened,
     /// What that takes as it is.
     before: Measure,
-    way: Option<Way>,
-    answers: Vec<(Way, Answer)>,
-    job: Option<(Way, Job)>,
+    picked: Option<Pick>,
+    answers: Vec<(Pick, Answer)>,
+    job: Option<(Pick, Job)>,
     /// Which of them the renderer has, when it is not the person's bench.
-    drawn: Option<Way>,
+    drawn: Option<Pick>,
     /// From where the bench was seen before.
     from: Option<Camera>,
 }
@@ -85,11 +114,11 @@ struct Job {
 
 impl Job {
     #[cfg(not(target_arch = "wasm32"))]
-    fn new(project: Project, way: Way, ctx: &Context) -> Self {
+    fn new(project: Project, pick: Pick, ctx: &Context) -> Self {
         let (told, answer) = std::sync::mpsc::channel();
         let ctx = ctx.clone();
         std::thread::spawn(move || {
-            let mut arranging = Arranging::new(project, way);
+            let mut arranging = pick.start(project);
             loop {
                 let step = arranging.step();
                 let is_done = step.is_some();
@@ -104,11 +133,11 @@ impl Job {
     }
 
     #[cfg(target_arch = "wasm32")]
-    fn new(project: Project, way: Way, ctx: &Context) -> Self {
+    fn new(project: Project, pick: Pick, ctx: &Context) -> Self {
         ctx.request_repaint();
         Self {
             waits: 3,
-            arranging: Arranging::new(project, way),
+            arranging: pick.start(project),
         }
     }
 
@@ -140,18 +169,19 @@ impl Job {
 /// What was asked of the panel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Asked {
-    Way(Way),
+    Pick(Pick),
     Use,
     Keep,
     Problems,
 }
 
 impl Table {
-    fn new(sim: &Sim, from: Option<Camera>) -> Self {
+    fn new(sim: &Sim, turns: bool, from: Option<Camera>) -> Self {
         Self {
+            turns,
             of: sim.opened.clone(),
             before: measure(&sim.opened.project, &sim.scene),
-            way: None,
+            picked: None,
             answers: Vec::new(),
             job: None,
             drawn: None,
@@ -159,10 +189,28 @@ impl Table {
         }
     }
 
+    /// What there is to pick from.
+    fn picks(&self) -> Vec<Pick> {
+        let project = &self.of.project;
+        let board = project.board;
+        if self.turns {
+            let others = Board::all().filter(|other| *other != board);
+            let onto = |board| Pick {
+                way: way_onto(project, board),
+                board,
+            };
+            return others.map(onto).collect();
+        }
+        // One that stands on the breadboard has no way without it.
+        let is_there = |way: &Way| *way == Way::Breadboard || !board.is_on_breadboard();
+        let ways = WAYS.into_iter().filter(is_there);
+        ways.map(|way| Pick { way, board }).collect()
+    }
+
     fn answer(&self) -> Option<&Answer> {
-        let way = self.way?;
+        let pick = self.picked?;
         let mut answers = self.answers.iter();
-        let answer = answers.find(|(own, _)| *own == way);
+        let answer = answers.find(|(own, _)| *own == pick);
         answer.map(|(_, answer)| answer)
     }
 
@@ -174,35 +222,35 @@ impl Table {
         }
     }
 
-    /// Takes one way, and has it worked out if it was not yet.
-    fn pick(&mut self, way: Way, ctx: &Context) {
-        self.way = Some(way);
-        let is_known = self.answers.iter().any(|(own, _)| *own == way);
-        let is_coming = self.job.as_ref().is_some_and(|(own, _)| *own == way);
+    /// Takes one, and has it worked out if it was not yet.
+    fn pick(&mut self, pick: Pick, ctx: &Context) {
+        self.picked = Some(pick);
+        let is_known = self.answers.iter().any(|(own, _)| *own == pick);
+        let is_coming = self.job.as_ref().is_some_and(|(own, _)| *own == pick);
         if !is_known && !is_coming {
             let project = self.of.project.clone();
-            self.job = Some((way, Job::new(project, way, ctx)));
+            self.job = Some((pick, Job::new(project, pick, ctx)));
         }
     }
 
     /// Takes what was worked out.
     fn gather(&mut self, ctx: &Context) {
-        let Some((way, job)) = &mut self.job else {
+        let Some((pick, job)) = &mut self.job else {
             return;
         };
-        let way = *way;
+        let pick = *pick;
         let Some(found) = job.poll(ctx) else {
             return;
         };
         self.job = None;
-        let answer = match found.and_then(|found| self.preview(found.project, way)) {
+        let answer = match found.and_then(|found| self.preview(found.project, pick)) {
             Ok(preview) => Answer::Done(Box::new(preview)),
             Err(why) => Answer::No(why),
         };
-        self.answers.push((way, answer));
+        self.answers.push((pick, answer));
     }
 
-    fn preview(&self, project: Project, way: Way) -> Result<Preview, Why> {
+    fn preview(&self, project: Project, pick: Pick) -> Result<Preview, Why> {
         let opened = Opened {
             project: project.clone(),
             program: self.of.program.clone(),
@@ -210,7 +258,8 @@ impl Table {
         let sim = Sim::new(opened).map_err(Why::Broken)?;
         let after = measure(&project, &sim.scene);
         Ok(Preview {
-            is_better: is_worth_it(&self.of.project, way, self.before, after),
+            // Another board is not for having less wire.
+            is_better: self.turns || is_worth_it(&self.of.project, pick.way, self.before, after),
             project,
             after,
             sim,
@@ -239,7 +288,7 @@ fn words_of(way: Way) -> (&'static str, &'static str) {
 }
 
 /// Why a circuit is left as it is, and what can be done about it.
-fn say(why: &Why, way: Way, project: &Project) -> String {
+fn say(why: &Why, pick: Pick, project: &Project) -> String {
     let called = |part: usize| project.parts.get(part).map_or("?", |part| part.called());
     match why {
         Why::Empty => tr(
@@ -255,7 +304,7 @@ fn say(why: &Why, way: Way, project: &Project) -> String {
             format!("{start} {what}.")
         }
         Why::NoRoom { part } => {
-            let start = match way {
+            let start = match pick.way {
                 Way::Breadboard => tr(
                     "It does not all fit on one breadboard.",
                     "Nem tudo cabe em uma protoboard.",
@@ -269,10 +318,17 @@ fn say(why: &Why, way: Way, project: &Project) -> String {
             }
         }
         Why::Held { part } => {
-            let held = tr(
-                "is locked, and in the way. Unlock it, or pick the other way.",
-                "está travado, e no caminho. Destrave, ou escolha o outro jeito.",
-            );
+            let held = if pick.board == project.board && !pick.board.is_on_breadboard() {
+                tr(
+                    "is locked, and in the way. Unlock it, or pick the other way.",
+                    "está travado, e no caminho. Destrave, ou escolha o outro jeito.",
+                )
+            } else {
+                tr(
+                    "is locked, and in the way. Unlock it, and try again.",
+                    "está travado, e no caminho. Destrave, e tente de novo.",
+                )
+            };
             format!("{} {held}", called(*part))
         }
         Why::Pins { pins } => {
@@ -369,13 +425,22 @@ impl App {
 
     /// Opens it, with nothing in hand.
     pub(super) fn open_arrange(&mut self) {
+        self.open_table(false);
+    }
+
+    /// Opens it to pick another board for the circuit.
+    pub(crate) fn open_boards(&mut self) {
+        self.open_table(true);
+    }
+
+    fn open_table(&mut self, turns: bool) {
         self.stop_choosing();
         self.clear_the_bench();
         (self.carry, self.grabbed, self.held) = (None, None, None);
         self.pointed = None;
         self.renderer.set_ghost(&self.gpu.device, None);
         self.said = None;
-        let table = Table::new(&self.sim, self.flight.or(self.camera));
+        let table = Table::new(&self.sim, turns, self.flight.or(self.camera));
         self.states.get_mut::<Order>().open = Some(table);
         self.flight = Some(self.view_to_arrange());
     }
@@ -421,10 +486,19 @@ impl App {
             // It said why.
             return;
         }
-        let done = tr(
-            "Arranged, and still the same circuit. One undo brings back what was there.",
-            "Organizado, e ainda é o mesmo circuito. Um desfazer traz de volta o que estava aqui.",
-        );
+        let done = if table.turns {
+            tr(
+                "Another board, and still the same circuit. One undo brings back what was there.",
+                "Outra placa, e ainda é o mesmo circuito. Um desfazer traz de volta o que estava \
+                 aqui.",
+            )
+        } else {
+            tr(
+                "Arranged, and still the same circuit. One undo brings back what was there.",
+                "Organizado, e ainda é o mesmo circuito. Um desfazer traz de volta o que estava \
+                 aqui.",
+            )
+        };
         self.tell_for(done, 8.0);
     }
 
@@ -470,7 +544,7 @@ impl App {
             // An assistant, a file or a switch changed the bench under it:
             // what was found is of another.
             self.bench_is_back(&table);
-            table = Table::new(&self.sim, table.from);
+            table = Table::new(&self.sim, table.turns, table.from);
         }
         table.gather(&ctx);
         // A report that is being asked about has the keys.
@@ -480,15 +554,15 @@ impl App {
             asked = Some(Asked::Keep);
         }
 
-        let way = table.way;
+        let picked = table.picked;
         let mut answers = table.answers.iter_mut();
         let mut shown = answers.find_map(|(own, answer)| match answer {
-            Answer::Done(preview) if Some(*own) == way && preview.is_better => {
+            Answer::Done(preview) if Some(*own) == picked && preview.is_better => {
                 Some(&mut preview.sim)
             }
             _ => None,
         });
-        let which = way.filter(|_| shown.is_some());
+        let which = picked.filter(|_| shown.is_some());
         if let Some(sim) = shown.as_deref_mut() {
             std::mem::swap(&mut self.sim, sim);
             self.history.stand_in(true);
@@ -511,8 +585,8 @@ impl App {
         self.panels.clear();
 
         asked = self.arrange_panel(ui, glass, &table).or(asked);
-        if let Some(Asked::Way(way)) = asked {
-            table.pick(way, &ctx);
+        if let Some(Asked::Pick(pick)) = asked {
+            table.pick(pick, &ctx);
         }
         self.states.get_mut::<Order>().open = Some(table);
         match asked {
@@ -522,7 +596,7 @@ impl App {
                 self.close_arrange();
                 self.open_in_column(&problems::COLUMN);
             }
-            Some(Asked::Way(_)) | None => {}
+            Some(Asked::Pick(_)) | None => {}
         }
         if runs || asked.is_some() {
             ctx.request_repaint();
@@ -556,7 +630,7 @@ impl App {
             glass.panel(ui, 16, 14, |ui| {
                 ui.set_width(size.x - 2.0 * MARGIN);
                 ui.spacing_mut().item_spacing.y = 8.0;
-                let mut asked = heading(ui);
+                let mut asked = heading(ui, table.turns);
                 let tall = (size.y - 2.0 * MARGIN - HEAD - foot).max(60.0);
                 let inner = glass.scroll(ui, "arrange", tall, |ui| {
                     self.arrange_choices(ui, table, is_narrow)
@@ -571,24 +645,26 @@ impl App {
         shown.inner
     }
 
-    /// The two ways, and what came of the one that was picked.
+    /// What there is to pick, and what came of the one that was.
     fn arrange_choices(&self, ui: &mut Ui, table: &Table, is_narrow: bool) -> Option<Asked> {
         let t = theme::of(ui);
         let project = &table.of.project;
         ui.spacing_mut().item_spacing.y = 8.0;
-        if project.parts.is_empty() {
-            line(ui, &say(&Why::Empty, Way::Breadboard, project), t.ink_dim);
+        let picks = table.picks();
+        if let (true, false, Some(pick)) = (project.parts.is_empty(), table.turns, picks.first()) {
+            line(ui, &say(&Why::Empty, *pick, project), t.ink_dim);
             return None;
         }
         let mut asked = None;
         // On a phone what came of it needs the room, once there is something.
-        let is_short = is_narrow && table.way.is_some();
-        for way in WAYS {
-            if choice(ui, t, way, table.way == Some(way), is_short).clicked() {
-                asked = Some(Asked::Way(way));
+        let is_short = is_narrow && table.picked.is_some();
+        for pick in picks {
+            let words = pick.words(project.board);
+            if choice(ui, t, words, table.picked == Some(pick), is_short).clicked() {
+                asked = Some(Asked::Pick(pick));
             }
         }
-        let Some(way) = table.way else {
+        let Some(pick) = table.picked else {
             let promise = tr(
                 "The parts and what they are joined to stay the same. You see it before anything \
                  changes.",
@@ -606,10 +682,13 @@ impl App {
                     line(ui, looking, t.ink_dim);
                 });
             }
-            Some(Answer::No(why)) => line(ui, &say(why, way, project), t.ink),
+            Some(Answer::No(why)) => line(ui, &say(why, pick, project), t.ink),
             Some(Answer::Done(preview)) if preview.is_better => {
-                gains(ui, t, table.before, preview.after);
-                if crosses_more(table.before, preview.after) {
+                // An empty bench has no wires to tell of.
+                if !project.parts.is_empty() {
+                    gains(ui, t, table.before, preview.after);
+                }
+                if !table.turns && crosses_more(table.before, preview.after) {
                     let yours = tr(
                         "Wires cross more here than in yours, and this is the least I found. \
                          Yours is easier to follow.",
@@ -618,7 +697,7 @@ impl App {
                     );
                     line(ui, yours, t.warn);
                 }
-                if preview.after.wires > table.before.wires && way == Way::Direct {
+                if preview.after.wires > table.before.wires && pick.way == Way::Direct {
                     let more = tr(
                         "Without rows and rails to share, it takes more wires.",
                         "Sem fileiras e trilhos pra dividir, precisa de mais fios.",
@@ -663,11 +742,16 @@ impl App {
 }
 
 /// What it is called, and what closes it.
-fn heading(ui: &mut Ui) -> Option<Asked> {
+fn heading(ui: &mut Ui, turns: bool) -> Option<Asked> {
     let t = theme::of(ui);
     let row = ui.horizontal(|ui| {
         ui.set_height(FINGER);
-        let title = RichText::new(tr("Arrange", "Organizar"));
+        let title = if turns {
+            tr("Change the board", "Trocar a placa")
+        } else {
+            tr("Arrange", "Organizar")
+        };
+        let title = RichText::new(title);
         ui.label(title.font(theme::bold(14.0)).color(t.ink));
         let end = Layout::right_to_left(Align::Center);
         let close = ui.with_layout(end, |ui| {
@@ -723,9 +807,14 @@ pub(crate) fn quiet_button(ui: &mut Ui, icon: char, name: &str) -> egui::Respons
     })
 }
 
-/// One of the two ways, with what it is.
-fn choice(ui: &mut Ui, t: Tokens, way: Way, is_picked: bool, is_short: bool) -> egui::Response {
-    let (name, what) = words_of(way);
+/// One of what there is to pick, by its name and what it is.
+fn choice(
+    ui: &mut Ui,
+    t: Tokens,
+    (name, what): (&str, &str),
+    is_picked: bool,
+    is_short: bool,
+) -> egui::Response {
     let wide = ui.available_width();
     let layout = |text: &str, font, ink| {
         let painter = ui.painter();

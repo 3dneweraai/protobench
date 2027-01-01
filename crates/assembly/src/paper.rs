@@ -110,7 +110,7 @@ impl Assembly {
             "<svg class=\"boards\" width=\"0\" height=\"0\" aria-hidden=\"true\" \
              font-family=\"Inter, Helvetica, Arial, sans-serif\"><defs>{}</defs></svg>\n\
              <h1>{name}</h1><p class=\"dim\">{}</p>\n<h2>{}</h2><ul class=\"need\">",
-            boards(),
+            boards(self.project().board),
             capital(told.title),
             told.need
         );

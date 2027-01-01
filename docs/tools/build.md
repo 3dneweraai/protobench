@@ -31,7 +31,14 @@ pins are one point.
 It finds a place for each part on the breadboard and lays the wires, power
 along the rails. A part given with its `legs` stays where it is, and `wires`
 given are kept, so a circuit made by hand is changed without being laid again.
-`"layout": "loose"` leaves out the breadboard.
+`"layout": "loose"` leaves out the breadboard, but for a Nano, which needs it.
+
+`"board": "nano"` puts it on an Arduino Nano, which stands on the breadboard,
+across the gap, with each of its pins in a column. Pins are named as on the
+Uno, and what goes to one is wired to a hole of its column that is free. Left
+out, the board is the one the project has, or an Uno. With a `board` and no
+`parts`, the circuit in the file goes to that board as it is joined: every
+part is placed and every wire laid again.
 
 A part can be asked for on a side of its own with `quarters`, how many quarters
 of a turn it is from the way it comes, against the clock as seen from above: 0

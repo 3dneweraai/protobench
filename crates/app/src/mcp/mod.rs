@@ -57,7 +57,7 @@ const VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 /// up on a tool after a minute or so.
 const PATIENCE: Duration = Duration::from_secs(40);
 
-const HOW: &str = "Protobench simulates an Arduino Uno with the circuit around it, exactly, and \
+const HOW: &str = "Protobench simulates an Arduino Uno, or a Nano, with the circuit around it, exactly, and \
     shows it in 3D. To make something for a person: call `parts` once to see what there is; \
     `build` the circuit by naming its parts and what is joined to what (holes and wires are \
     found for you), with its firmware as an Arduino sketch, with setup() and loop(), or in \
@@ -74,7 +74,7 @@ const HOW: &str = "Protobench simulates an Arduino Uno with the circuit around i
     touched, and keep what they did unless they ask otherwise. When a change made it worse, \
     `history` tells how the project was and `restore` goes back. Say that it works \
     only after a `run` showed it. When they want to make it for real, `shopping` tells what to buy and how to wire it by hand. \
-    With a real Uno plugged in, `ports` lists where, `send` puts the program on it and `hear` \
+    With a real Uno or Nano plugged in, `ports` lists where, `send` puts the program on it and `hear` \
     tells what it prints. That changes what the person has on their desk: do it only when they \
     ask for it, on the port they mean, and ask which when there are several. \
     When Protobench itself is what goes wrong, and not the circuit or its program, `report` \
@@ -84,9 +84,11 @@ const HOW: &str = "Protobench simulates an Arduino Uno with the circuit around i
 static WINDOWS: Mutex<Vec<(PathBuf, Child)>> = Mutex::new(Vec::new());
 
 const BOARD: &str = "\
-Board: an Arduino Uno, an ATmega328P at 16 MHz and 5 V. Pins: D0 to D13, A0 to A5, 5V, GND \
-(GND2 and GND3 are the same ground, at the other holes the board has for it). There is no \
-3.3V, VIN or AREF here.
+Boards, told to `build` as `board`: `uno`, an Arduino Uno beside the breadboard, which is what \
+there is when none is told; and `nano`, an Arduino Nano, which stands on the breadboard: when the \
+person has one, or wants it small. Each is an ATmega328P at 16 MHz and 5 V. Pins: D0 to D13, A0 \
+to A5, 5V, GND (GND2 and GND3 are the same ground, at the other holes the board has for it). The \
+Nano has 3V3 as well. There is no VIN or AREF here, nor A6 and A7 of the Nano, nor 3.3V of the Uno.
   D0-D7 are PD0-PD7, D8-D13 are PB0-PB5, A0-A5 are PC0-PC5 (ADC0-5). PWM comes out of D6 D5 \
 (timer 0), D9 D10 (timer 1), D11 D3 (timer 2). INT0 is D2, INT1 is D3. D13 has the board's own \
 LED. A pin gives 40 mA at most.
@@ -94,18 +96,21 @@ Breadboard: columns 1 to 30, rows a to j, in lower case: d13 is a hole and D13 i
 column, a-e are one point and f-j are another; nothing crosses the gap between e and f. The \
 rails T+ T- (beside j) and B+ B- (beside a) each run from end to end. A hole takes one thing. \
 There is one breadboard: about 15 LEDs each with its resistor fit on it, or 4 seven-segment \
-digits, or 3 shift registers, and `build` says when something does not.
+digits, or 3 shift registers, and `build` says when something does not. The Nano stands across \
+the gap on columns 1 to 16, over rows c to g, with each pin in a column: a net names the pin as \
+on the Uno, and what is wired to it goes in the holes left in that column (h-j behind, a-b in \
+front). Columns 17 to 30 are what parts have there, about half as many.
 An end of a net is a pin (D9, A0, 5V, GND), a leg (R1.1, D1.+, Q1.B) or a hole (c10). Parts \
 with no `legs` are put in holes and wired for you; give `legs` and `wires` only to keep things \
 where they are. A part may have a `name`, which the person sees before its id, and nets still \
 go by the id; and be `locked`, true, which keeps it where it is until it is told as false.
 Firmware: an Arduino sketch or plain C, and `build` tells which it was given. A sketch has \
-setup() and loop() and no main(), and is compiled for the Uno as the Arduino IDE does it: \
+setup() and loop() and no main(), and is compiled for the board as the Arduino IDE does it: \
 pinMode, digitalWrite, analogRead, analogWrite, delay, millis, micros, tone, pulseIn, shiftOut, \
 attachInterrupt, Serial and String, with the libraries below, as far as the chip under them is \
 simulated. Each part says how a sketch drives it. tone() plays on a `passive_buzzer`, and a run \
-tells its note in Hz; a `buzzer` beeps by itself at 5 V. A sketch has 32256 bytes of flash and \
-2048 of memory; the Uno is the only board. Plain C is for avr-gcc with avr-libc (<avr/io.h>, \
+tells its note in Hz; a `buzzer` beeps by itself at 5 V. A sketch has 32256 bytes of flash, \
+30720 on the Nano, and 2048 of memory. Plain C is for avr-gcc with avr-libc (<avr/io.h>, \
 <avr/interrupt.h>, <util/delay.h>), with int main(void), the registers of the chip and F_CPU \
 already 16000000UL: it is the smaller of the two. Simulated: the ports, the analog converter, the \
 three timers with PWM, the serial port (D0 RX, D1 TX), I2C as a master (A4 SDA, A5 SCL) and SPI \
@@ -447,6 +452,7 @@ fn read(place: Place, args: &Value) -> Result<String, String> {
         shared::read(&files.project, &opened.project, source.as_deref());
     }
     let mut told = circuit::told(&opened.project);
+    told["board"] = json!(opened.project.board);
     if let Some(source) = source {
         told["code"] = json!(source);
     }
@@ -626,6 +632,9 @@ fn make(
                 files.project.display()
             )
         })?;
+        // Going to another board takes a while, and so waits for its turn.
+        let goes = !args["board"].is_null() && args["board"] != json!(was.board);
+        let _turn = if goes { place.turn()? } else { None };
         let mut project = circuit::kept(args, was)?;
         named.clone_into(&mut project.firmware);
         return Ok(Made {
@@ -784,7 +793,14 @@ fn build(place: Place, args: &Value, act: &mut Act) -> Result<String, String> {
         told += "The person wrote another program at the window since you read it, and `code` is \
                  as it was before that: theirs is kept. `read` it before you change it.\n";
     }
-    if !is_laid {
+    let is_moved = was.as_ref().is_some_and(|was| was.board != project.board);
+    if is_moved && !is_laid {
+        let _ = writeln!(
+            told,
+            "The same circuit is on the {} now: everything was placed and wired again.",
+            project.board.called()[0]
+        );
+    } else if !is_laid {
         told += "The circuit is as it was.\n";
     }
     let more = match code.map(firmware::Written::of) {
