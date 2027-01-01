@@ -3,7 +3,7 @@
 use protobench_contracts::{State, Unfit, Value};
 use protobench_library::Face;
 
-use crate::{Asked, Knob, Panel, Pixels, Screen, Tone};
+use crate::{Asked, Hours, Knob, Panel, Pixels, Screen, Steps, Tone};
 
 /// What there is of a part to look at or to listen to.
 #[derive(Debug, Clone)]
@@ -14,6 +14,8 @@ pub(super) enum Shown {
     Tone(Tone),
     Asked(Asked),
     Knob(Knob),
+    Steps(Steps),
+    Hours(Hours),
 }
 
 impl Shown {
@@ -25,6 +27,8 @@ impl Shown {
             Face::Tone => Self::Tone(Tone::new()),
             Face::Asked => Self::Asked(Asked::default()),
             Face::Knob => Self::Knob(Knob::new(0)),
+            Face::Steps => Self::Steps(Steps::default()),
+            Face::Hours => Self::Hours(Hours::new()),
         }
     }
 
@@ -42,15 +46,20 @@ impl Shown {
     /// - `asked`: three `u32`, how many times it answered, was asked too
     ///   shortly, and too soon;
     /// - `knob`: two `i64`, where it is in quarters of a click and the click it
-    ///   is turned to, and a `u64`, for how long it waited.
+    ///   is turned to, and a `u64`, for how long it waited;
+    /// - `steps`: an `f64`, how many steps it did not take, and a `u32`, whether
+    ///   coils that undo each other are on together;
+    /// - `hours`: an `f64`, the seconds since 2000 it shows, below 0 while it
+    ///   stands still, and then the three of `asked`.
     pub(super) fn size(&self) -> usize {
         match self {
             Self::Characters(_) => (Screen::WORDS + 8) * 4 + 1,
             Self::Dots(_) => (Panel::WORDS + 1) * 4,
             Self::Lights(_) => (Pixels::COUNT + 3) * 4,
             Self::Tone(_) => 28,
-            Self::Asked(_) => 12,
+            Self::Asked(_) | Self::Steps(_) => 12,
             Self::Knob(_) => 24,
+            Self::Hours(_) => 20,
         }
     }
 
@@ -67,6 +76,11 @@ impl Shown {
                 *knob = Knob::from_state(from)?;
                 Ok(())
             }
+            Self::Steps(steps) => {
+                *steps = Steps::from_state(from)?;
+                Ok(())
+            }
+            Self::Hours(hours) => hours.restore(from),
         }
     }
 
@@ -80,6 +94,8 @@ impl Shown {
             Self::Tone(tone) => tone.save(&mut blank),
             Self::Asked(asked) => asked.save(&mut blank),
             Self::Knob(knob) => knob.to_state(&mut blank),
+            Self::Steps(steps) => steps.to_state(&mut blank),
+            Self::Hours(hours) => hours.save(&mut blank),
         }
         self.show(&blank)
     }

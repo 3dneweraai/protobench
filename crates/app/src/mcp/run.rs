@@ -3,8 +3,8 @@
 
 use protobench_contracts::Span;
 use protobench_project::{
-    Did, Finding, Harm, Hurt, Keys, Kind, Part, Project, Suffers, Tally, Terminal, build,
-    guide::Now,
+    Did, Finding, Harm, Hurt, Keys, Kind, Part, Project, Steps, Suffers, Tally, Terminal, build,
+    date, guide::Now,
 };
 use serde_json::{Map, Value, json};
 use std::fmt::Write as _;
@@ -407,7 +407,7 @@ fn changed(project: &Project, part: usize, step: &Map<String, Value>) -> Result<
         whole.insert(key.clone(), value.clone());
     }
     whole.insert("kind".to_owned(), json!(tag(made.kind)));
-    let kind = kind_of(&made.id, &whole)?;
+    let kind = kind_of(&made.id, &whole, &project.lent())?;
     let mut with = project.clone();
     with.parts[part].kind = kind;
     build(&with, &[0xCFFF]).map_err(|e| e.to_string())?;
@@ -743,7 +743,7 @@ fn did(sim: &Sim, part: usize, read: &Now, all: f64, counted: &Counted) -> Strin
         Now::Pressed => ", not held".to_owned(),
         Now::Clicks => turned(sim, part),
         Now::Keys => keyed(sim, part),
-        Now::Angle => format!(", at {:.0}°", moves.angle),
+        Now::Angle => pointed(moves.angle, sim.built.steps(part).unwrap_or_default()),
         Now::Speed => format!(", turning at {:.0}% of its speed", moves.speed() * 100.0),
         Now::Pull { brief, .. } => format!(", {}", brief[usize::from(moves.is_pulled)]),
         Now::Lit if counted.volts < -1.0 && all.abs() < 1e-5 => {
@@ -760,6 +760,7 @@ fn did(sim: &Sim, part: usize, read: &Now, all: f64, counted: &Counted) -> Strin
             None => format!(", its outputs let go by {let_go_by}"),
         },
         Now::Dots => shining(sim, part),
+        Now::Time => keeping(sim, part),
         Now::Pixels => colored(sim, part),
         Now::Answers { after } => answered(sim, part, after),
         Now::Lit
@@ -770,6 +771,35 @@ fn did(sim: &Sim, part: usize, read: &Now, all: f64, counted: &Counted) -> Strin
         | Now::Amps { .. }
         | Now::Volts { .. } => String::new(),
     }
+}
+
+/// The time a clock shows, and how often it was read.
+fn keeping(sim: &Sim, part: usize) -> String {
+    let Some(clock) = sim.built.clock(part) else {
+        return String::new();
+    };
+    let shown = clock.shown().map_or_else(
+        || ", it stands still".to_owned(),
+        |at| format!(", it shows {}", date::written(at)),
+    );
+    format!("{shown}, read {} times", clock.asked().answered())
+}
+
+/// Where it points, and what kept it from going where it was told.
+fn pointed(angle: f64, steps: Steps) -> String {
+    let mut told = format!(", at {angle:.0}°");
+    if steps.lost.abs() >= 1.0 {
+        let _ = write!(
+            told,
+            ", {:.0} steps behind what it was told: it was stepped faster than it can go",
+            steps.lost.abs()
+        );
+    }
+    if steps.is_clashing {
+        told += "; coils that undo each other are on together, so its pins are not in the order \
+                 the library wants: IN1, IN3, IN2, IN4";
+    }
+    told
 }
 
 /// What each light of a strip shows, and what reached it that was no bit.

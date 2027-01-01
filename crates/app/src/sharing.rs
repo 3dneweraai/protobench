@@ -315,6 +315,13 @@ pub(crate) fn say(problem: &Problem) -> String {
                 "Não dá para usar essa biblioteca"
             ),
         ),
+        Problem::ANewerLibrary(why) => format!(
+            "{}: {why}",
+            tr(
+                "That library may be for a newer Protobench than this one",
+                "Essa biblioteca pode ser pra um Protobench mais novo que este"
+            ),
+        ),
         Problem::Gone(at) => format!(
             "{at} {}",
             tr(

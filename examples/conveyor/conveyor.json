@@ -1,0 +1,28 @@
+{
+  "format": 1,
+  "name": "Conveyor belt",
+  "license": "CERN-OHL-P-2.0",
+  "author": "3D New Era AI",
+  "firmware": "conveyor.hex",
+  "parts": [
+    {"id": "U1", "kind": "a4988", "limit": 1, "legs": ["d10", "d11", "d12", "d13", "d14", "d15", "d16", "d17", "h17", "h16", "h15", "h14", "h13", "h12", "h11", "h10"]},
+    {"id": "M1", "kind": "nema17", "legs": ["j14", "j15", "j13", "j12"]},
+    {"id": "PS1", "kind": "supply", "volts": 12, "legs": ["i10", "i11"]},
+    {"id": "C1", "kind": "electrolytic", "farads": 0.0001, "legs": ["j10", "j11"]},
+    {"id": "S1", "kind": "button", "legs": ["f3", "e5"]}
+  ],
+  "wires": [
+    {"from": "D2", "to": "j3", "color": "#3f7fd9"},
+    {"from": "a5", "to": "B-5", "color": "#2b2d31"},
+    {"from": "D3", "to": "a16", "color": "#e0a526"},
+    {"from": "D4", "to": "a17", "color": "#3aa861"},
+    {"from": "D5", "to": "a10", "color": "#b45bd0"},
+    {"from": "b14", "to": "b15", "color": "#3f7fd9"},
+    {"from": "j16", "to": "T+16", "color": "#d83a34"},
+    {"from": "j17", "to": "T-17", "color": "#2b2d31"},
+    {"from": "T+30", "to": "B+30", "color": "#d83a34"},
+    {"from": "T-29", "to": "B-29", "color": "#2b2d31"},
+    {"from": "GND", "to": "B-1", "color": "#2b2d31"},
+    {"from": "5V", "to": "B+2", "color": "#d83a34"}
+  ]
+}

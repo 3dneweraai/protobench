@@ -38,6 +38,7 @@ web-time.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 protobench-accuracy.workspace = true
+protobench-parts.workspace = true
 # Already under egui: here it names the sessions of `protobench mcp --http`
 # with what nobody can guess.
 getrandom = "0.4.4"

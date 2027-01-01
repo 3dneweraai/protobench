@@ -702,7 +702,7 @@ fn a_display_goes_on_the_two_pins_of_its_bus() {
             ],
         )
     };
-    for kind in [Kind::ours("lcd"), Kind::ours("oled")] {
+    for kind in ["lcd", "oled", "ds1307", "ds3231"].map(Kind::ours) {
         is_right(&on(kind, "A4", "A5"), None);
         let found = only(&on(kind, "A5", "A4"), None);
         let is_swapped = true;
@@ -781,8 +781,10 @@ macro_rules! examples {
 #[test]
 fn nothing_serious_is_wrong_with_any_example() {
     let examples = examples![
+        "alarm" "alarm",
         "blink" "blink",
         "chaser" "chaser",
+        "conveyor" "conveyor",
         "crossing" "crossing",
         "dimmer" "dimmer",
         "fan" "fan",
@@ -797,6 +799,7 @@ fn nothing_serious_is_wrong_with_any_example() {
         "stored" "blink",
         "talk" "talk",
         "thermometer" "thermometer",
+        "turntable" "turntable",
         "volume" "volume",
         "weather" "weather",
     ];
@@ -819,4 +822,178 @@ fn nothing_serious_is_wrong_with_any_example() {
             .collect()
     });
     assert_eq!(wrong, []);
+}
+
+/// A supply of so many volts, and what is between it and the rest.
+fn fed(volts: f64, more: &[(&str, Kind)], wires: &[[&str; 2]]) -> Project {
+    let supply = [("PS1", Kind::ours("supply").with("volts", volts))];
+    table(&[&supply, more].concat(), wires)
+}
+
+#[test]
+fn a_supply_feeds_what_takes_its_volts_and_shares_its_ground() {
+    let motor = [("M1", Kind::ours("motor"))];
+    let on = |ground: &[[&str; 2]]| {
+        let around = [["PS1.+", "M1.1"], ["PS1.-", "M1.2"]];
+        fed(12.0, &motor, &[&around[..], ground].concat())
+    };
+    let project = on(&[["PS1.-", "GND"]]);
+    is_right(&project, Some(&ran(&project, &[], 50)));
+    // With the two grounds apart it gives nothing.
+    let project = on(&[]);
+    for facts in [None, Some(&ran(&project, &[], 50))] {
+        let found = only(&project, facts);
+        assert_eq!(
+            (found.trouble, found.severity),
+            (Trouble::NoCommonGround, Severity::Fails)
+        );
+        assert_eq!(found.id(&project), "no-common-ground:PS1");
+    }
+}
+
+#[test]
+fn more_volts_than_a_pin_or_a_module_stands_burn_it() {
+    let ground = ["PS1.-", "GND"];
+    let on = |volts| fed(volts, &[], &[ground, ["PS1.+", "D4"]]);
+    let project = on(12.0);
+    let found = only(&project, Some(&ran(&project, &[], 5)));
+    assert_eq!(found.severity, Severity::Breaks);
+    assert!(
+        matches!(found.trouble, Trouble::TooManyVolts { most, .. } if (most - 12.0).abs() < 0.1)
+    );
+    assert_eq!(found.at, [Terminal::Digital(4)]);
+    // As many as the board has do nothing to it.
+    let project = on(5.0);
+    is_right(&project, Some(&ran(&project, &[], 5)));
+
+    let feeds = |kind, volts| {
+        let wires = [
+            ground,
+            ["PS1.+", "U1.VCC"],
+            ["U1.GND", "GND"],
+            ["U1.OUT", "D7"],
+        ];
+        fed(volts, &[("U1", kind)], &wires)
+    };
+    // The motion sensor has a regulator of its own, and the servo has not.
+    let project = feeds(Kind::ours("motion_sensor"), 12.0);
+    is_right(&project, Some(&ran(&project, &[reads(7)], 5)));
+    let wires = [
+        ground,
+        ["PS1.+", "M1.VCC"],
+        ["M1.GND", "GND"],
+        ["M1.SIG", "D9"],
+    ];
+    let project = fed(12.0, &[("M1", Kind::ours("servo"))], &wires);
+    let found = only(&project, Some(&ran(&project, &[output(9)], 5)));
+    assert!(matches!(found.trouble, Trouble::TooManyVolts { .. }));
+    assert_eq!(found.parts, [1]);
+}
+
+#[test]
+fn a_supply_on_the_five_volts_of_the_board_pushes_against_it() {
+    let project = fed(12.0, &[], &[["PS1.-", "GND"], ["PS1.+", "5V"]]);
+    let found = only(&project, None);
+    assert_eq!(
+        (found.trouble, found.severity),
+        (Trouble::Fight, Severity::Breaks)
+    );
+}
+
+#[test]
+fn a_supply_that_gives_too_much_is_told_and_the_rush_of_a_capacitor_is_not() {
+    let across = |kind: Kind| {
+        let legs = if kind.is("resistor") {
+            ["X1.1", "X1.2"]
+        } else {
+            ["X1.+", "X1.-"]
+        };
+        let wires = [["PS1.-", "GND"], ["PS1.+", legs[0]], ["GND", legs[1]]];
+        fed(12.0, &[("X1", kind)], &wires)
+    };
+    let project = across(Kind::ours("electrolytic").with("farads", 1e-3));
+    is_right(&project, Some(&ran(&project, &[], 50)));
+    let project = across(ohms(3.0));
+    let found = findings(&project, Some(&ran(&project, &[], 50)));
+    let supply = found.iter().find(|one| one.parts == [0]).unwrap();
+    assert!(matches!(
+        supply.trouble,
+        Trouble::PartOver { most, limit: Some(limit) } if most > 3.0 && limit < 2.1
+    ));
+}
+
+/// A motor of four wires on its driver, wired as it should be but for what is
+/// in the place of some of the wires.
+fn driven(instead: &[([&str; 2], Option<[&str; 2]>)]) -> Project {
+    let parts = [
+        ("PS1", Kind::ours("supply")),
+        ("U1", Kind::ours("a4988")),
+        ("M1", Kind::ours("nema17")),
+    ];
+    let mut wires: Vec<[&str; 2]> = vec![
+        ["PS1.-", "GND"],
+        ["PS1.+", "U1.VMOT"],
+        ["5V", "U1.VDD"],
+        ["GND", "U1.GND"],
+        ["U1.RESET", "U1.SLEEP"],
+        ["D3", "U1.STEP"],
+        ["D4", "U1.DIR"],
+        ["U1.1A", "M1.A+"],
+        ["U1.1B", "M1.A-"],
+        ["U1.2A", "M1.B+"],
+        ["U1.2B", "M1.B-"],
+    ];
+    for (was, is) in instead {
+        let at = wires.iter().position(|wire| wire == was).unwrap();
+        match is {
+            Some(is) => wires[at] = *is,
+            None => drop(wires.remove(at)),
+        }
+    }
+    table(&parts, &wires)
+}
+
+#[test]
+fn a_motor_of_four_wires_is_right_on_its_driver_with_reset_on_sleep() {
+    let project = driven(&[]);
+    let steps = [output(3), output(4), high(4), high(3)];
+    is_right(&project, Some(&ran(&project, &steps, 50)));
+    // Joined to nothing at all, RESET is as good as low.
+    let found = only(&driven(&[(["U1.RESET", "U1.SLEEP"], None)]), None);
+    assert_eq!(found.trouble, Trouble::LooseLegs { legs: 1 << 4 });
+    assert_eq!(found.severity, Severity::Fails);
+}
+
+#[test]
+fn coils_mixed_up_on_their_driver_are_told_and_turned_around_are_not() {
+    let turned = driven(&[
+        (["U1.1A", "M1.A+"], Some(["U1.1A", "M1.A-"])),
+        (["U1.1B", "M1.A-"], Some(["U1.1B", "M1.A+"])),
+    ]);
+    is_right(&turned, None);
+    let project = driven(&[
+        (["U1.1B", "M1.A-"], Some(["U1.1B", "M1.B+"])),
+        (["U1.2A", "M1.B+"], Some(["U1.2A", "M1.A-"])),
+    ]);
+    let found = only(&project, None);
+    assert_eq!(
+        (found.trouble, found.severity),
+        (Trouble::CrossedCoils, Severity::Fails)
+    );
+    assert_eq!(found.parts, [2, 1]);
+    assert_eq!(found.id(&project), "crossed-coils:M1+U1");
+}
+
+#[test]
+fn a_motor_of_four_wires_with_no_driver_is_told() {
+    let parts = [("M1", Kind::ours("nema17"))];
+    let wires = [
+        ["D8", "M1.A+"],
+        ["D9", "M1.A-"],
+        ["D10", "M1.B+"],
+        ["D11", "M1.B-"],
+    ];
+    let found = findings(&table(&parts, &wires), None);
+    let is_it = |f: &Finding| matches!(f.trouble, Trouble::DrivenStraight { .. });
+    assert!(found.iter().any(is_it), "{found:?}");
 }

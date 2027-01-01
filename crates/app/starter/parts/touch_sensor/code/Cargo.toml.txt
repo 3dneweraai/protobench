@@ -1,0 +1,12 @@
+[package]
+name = "touch_sensor"
+description = "A TTP223, which feels a finger"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+protobench-part.workspace = true
