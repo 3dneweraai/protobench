@@ -5,6 +5,8 @@
 //! the headers and where that one is, what feeds it, and what is soldered to
 //! it.
 
+use std::collections::BTreeMap;
+
 use serde::Deserialize;
 
 use crate::{
@@ -56,9 +58,26 @@ pub struct Board {
     pub top: f64,
     /// What on it can be pointed at, beside its pins.
     pub pieces: Vec<Piece>,
+    /// What it is in KiCad, when that has a symbol of it.
+    pub kicad: Option<InKicad>,
     /// What it looks like, of one that stands on the breadboard: the program
     /// draws the others itself.
     pub drawing: Option<Drawing>,
+}
+
+/// What a board is in the libraries of KiCad.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InKicad {
+    /// The library of its symbol, and what it is called there.
+    pub library: String,
+    /// The name of the symbol.
+    pub name: String,
+    /// What is soldered in its place, with its library.
+    pub footprint: String,
+    /// The number each of its pins has there, by its name here: those that
+    /// something can be joined to.
+    pub pins: BTreeMap<String, String>,
 }
 
 /// Something on a board that can be pointed at.
@@ -244,6 +263,7 @@ struct Written {
     top: f64,
     #[serde(default)]
     pieces: Vec<Piece>,
+    kicad: Option<InKicad>,
     headers: Vec<Header>,
 }
 
@@ -328,8 +348,12 @@ impl Board {
             pins,
             top: written.top,
             pieces: written.pieces,
+            kicad: written.kicad,
             drawing: None,
         };
+        if let Some(wrong) = board.wrong_in_kicad() {
+            return Err(wrong);
+        }
         let is_off = |piece: &Piece| {
             piece
                 .room
@@ -385,6 +409,28 @@ impl Board {
         let drawing = Drawing::read(text, &known);
         self.drawing = Some(drawing.map_err(|wrong| format!("drawing.json: {wrong}"))?);
         Ok(self)
+    }
+
+    /// What is wrong with what it is in KiCad: there every pin that is used has
+    /// a number of its own.
+    fn wrong_in_kicad(&self) -> Option<String> {
+        let kicad = self.kicad.as_ref()?;
+        let used = self.pins.iter().filter(|pin| pin.is_used());
+        let mut none = used.filter(|pin| !kicad.pins.contains_key(&pin.name));
+        if let Some(pin) = none.next() {
+            return Some(format!("`kicad.pins` has no number for {}", pin.name));
+        }
+        let mut numbers: Vec<&String> = Vec::new();
+        for (name, number) in &kicad.pins {
+            if self.pin(name).is_none_or(|pin| !pin.is_used()) {
+                return Some(format!("`kicad.pins` has {name}, which is no pin to use"));
+            }
+            if numbers.contains(&number) {
+                return Some(format!("two pins are {number} in `kicad.pins`"));
+            }
+            numbers.push(number);
+        }
+        None
     }
 
     /// The pin with this name.
@@ -529,6 +575,12 @@ mod tests {
             (", \"gives\": \"supply\"", "", "gives the supply"),
             ("\"clock\"", "\"clocks\"", "clocks"),
             ("\"stands\"", "\"top\": 900, \"stands\"", "`top`"),
+            (
+                "\"stands\"",
+                "\"kicad\": {\"library\": \"A\", \"name\": \"B\", \"footprint\": \"C:D\", \
+                 \"pins\": {\"D0\": \"1\"}}, \"stands\"",
+                "no number for D1",
+            ),
             (
                 "\"stands\"",
                 "\"pieces\": [{\"is\": \"usb\", \"at\": [0, 1, 0], \"room\": [1, 0, 1]}], \"stands\"",

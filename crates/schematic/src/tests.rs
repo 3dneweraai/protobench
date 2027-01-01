@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use protobench_project::{Kind, LedColor, Netlist, Project, Terminal};
+use protobench_project::{Board, Kind, LedColor, Netlist, Project, Terminal};
 
 use super::*;
 
@@ -161,8 +161,7 @@ fn read(project: &Project, drawing: &Schematic) -> BTreeSet<BTreeSet<String>> {
         match flag.sign {
             Sign::Open => {}
             Sign::Ground => reader.join(pin, "name GND".to_owned()),
-            Sign::Supply => reader.join(pin, "name 5V".to_owned()),
-            Sign::Name => reader.join(pin, format!("name {}", flag.texts[0].text)),
+            Sign::Supply | Sign::Name => reader.join(pin, format!("name {}", flag.texts[0].text)),
         }
     }
     let mut found: BTreeMap<usize, BTreeSet<String>> = BTreeMap::new();
@@ -550,6 +549,47 @@ pub(crate) fn nonsense(seed: u64, parts: usize) -> Project {
         project.add_wire(at("5V"), at("GND"));
     }
     project
+}
+
+/// The same circuit on a Nano, each wire to the board in a hole beside the pin
+/// it goes to. Some of those to 5 V go to the 3.3 V, which an Uno here has not.
+pub(crate) fn on_a_nano(mut project: Project) -> Project {
+    project.board = Board::named("nano").unwrap();
+    let empty = Project::empty("Nano", "nano.hex").on(project.board);
+    let mut fives = 0;
+    for wire in &mut project.wires {
+        for end in [&mut wire.from, &mut wire.to] {
+            if *end == Terminal::Five {
+                fives += 1;
+                if fives % 3 == 0 {
+                    *end = Terminal::Three;
+                }
+            }
+            if end.is_on_board() {
+                *end = empty.plug(end.strip()).unwrap();
+            }
+        }
+    }
+    project
+}
+
+#[test]
+fn a_circuit_on_a_nano_is_drawn_as_it_is_joined() {
+    for seed in 0..60 {
+        let parts = 1 + usize::try_from(seed).unwrap() % 24;
+        let project = on_a_nano(nonsense(seed, parts));
+        project.check().unwrap();
+        is_sound(&format!("nonsense {seed} on a Nano"), &project);
+    }
+    // It says which board it is.
+    let title = |project: &Project| -> Vec<String> {
+        let drawing = drawn(project);
+        let board = drawing.symbols.iter().find(|s| s.what == What::Board);
+        let texts = board.unwrap().texts.iter();
+        texts.take(2).map(|text| text.text.clone()).collect()
+    };
+    assert_eq!(title(&example("blink")), ["Arduino", "Uno"]);
+    assert_eq!(title(&on_a_nano(nonsense(7, 5))), ["Arduino", "Nano"]);
 }
 
 #[test]

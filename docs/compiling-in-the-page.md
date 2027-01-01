@@ -68,7 +68,7 @@ step, so the program is a little larger. The tests that run the sketches on the
 bench pass with both.
 
 What is not here: a library that does not come with Protobench, more than one
-file, and a chip other than the ATmega328P of the Uno.
+file, and a chip other than the ATmega328P of the Uno and the Nano.
 
 ## What it costs
 

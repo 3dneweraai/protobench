@@ -22,6 +22,7 @@ protobench-library.workspace = true
 protobench-project.workspace = true
 
 [dev-dependencies]
+protobench-arrange.workspace = true
 # A bootloader that is not there.
 protobench-flash = { workspace = true, features = ["fake"] }
 
