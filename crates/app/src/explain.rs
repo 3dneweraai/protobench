@@ -519,6 +519,9 @@ fn pixels_now(n: usize, sim: &Sim) -> Vec<Line> {
     let Some(pixels) = sim.built.pixels(n) else {
         return Vec::new();
     };
+    if let Some(text) = sim.built.written(n) {
+        return vec![(tr("It shows", "Ele mostra"), text)];
+    }
     let colors = pixels.colors();
     let lit = colors.iter().filter(|color| **color != [0; 3]).count();
     let mut now = vec![

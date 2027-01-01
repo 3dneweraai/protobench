@@ -22,7 +22,7 @@ pub use protobench_parts::Moves;
 
 use crate::{
     Board, Chip, Kind, LedColor, Part, Project, Terminal, chip, findings::given, harm::Harms,
-    heed::Heeds,
+    heed::Heeds, marks,
 };
 
 /// A project ready to run.
@@ -456,6 +456,14 @@ impl Built {
     /// The lights of a strip: what each shows now.
     pub fn pixels(&self, part: usize) -> Option<&Pixels> {
         self.works(part)?.pixels()
+    }
+
+    /// What is read on the digits of a part, by the lights its code shows.
+    pub fn written(&self, part: usize) -> Option<String> {
+        let digits = &self.parts.get(part)?.kind.package().digits;
+        let colors = self.pixels(part).filter(|_| !digits.is_empty())?.colors();
+        let is_lit = |light: usize| colors.get(light).is_some_and(|color| *color != [0; 3]);
+        Some(marks::text(digits, is_lit))
     }
 
     /// The note a passive buzzer is given: how the voltage across it goes up

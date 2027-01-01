@@ -499,10 +499,26 @@ fn measure(
             if is_lcd && texts.len() <= protobench_project::Screen::LINES {
                 return Ok(Want::Shows(patterns()));
             }
-            if !is_lcd && texts.len() == 1 && digit(text) {
+            let has_digits = matches!(
+                subject,
+                Subject::Part(n) if !project.parts[n].kind.package().digits.is_empty()
+            );
+            if has_digits && texts.len() == 1 {
+                // Bars make no difference of a letter and its capital.
+                let is_plain = !text.contains('<');
+                let text = is_plain.then(|| text.to_uppercase());
+                let text = text.as_deref().unwrap_or(texts[0]);
+                return Ok(Want::Shows(vec![Pattern::read(text)]));
+            }
+            if !is_lcd && !has_digits && texts.len() == 1 && digit(text) {
                 return Ok(Want::Digit(text.to_uppercase()));
             }
-            let said = if is_lcd {
+            let said = if has_digits {
+                pick(
+                    "the digits are read as one text, as `12:34`",
+                    "os dígitos são lidos como um texto só, como `12:34`",
+                )
+            } else if is_lcd {
                 pick(
                     "the display has two lines: a text, or a list of two",
                     "o display tem duas linhas: um texto, ou uma lista de dois",

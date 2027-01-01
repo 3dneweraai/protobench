@@ -133,6 +133,22 @@ stops.
 | `steps` | An `f64`, how many steps a motor was told to take and did not, less than none when it was to go backwards; a `u32`, whether coils of it that undo each other are on together |
 | `hours` | An `f64`, the time a clock shows, in seconds since 2000, or below 0 while it stands still; then the three `u32` of `asked` |
 
+### Digits that are read
+
+What is on digits of seven bars is read as one text when `part.json` says which
+light is which bar, from the left:
+
+```json
+"shows": ["text"],
+"digits": [[0, 1, 2, 3, 4, 5, 6, null], [8, 9, 10, 11, 12, 13, 14, 15], 32]
+```
+
+A digit is its lights from A to G and then its point, with `null` for what it has
+not, and a number alone is a colon. Lights are counted from 0: they are those the
+code shows, or the branches that shine of a part with no such code. A scenario
+says `shows: "12:34"`, and the assistant is told the same. The letters that seven
+bars can draw are read as capitals, and what is no mark is a `?`.
+
 ## How far it goes
 
 A million instructions for each millisecond of the bench, ten million as it

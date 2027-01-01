@@ -142,6 +142,9 @@ pub struct Package {
     pub words: Words,
     /// What a scenario can see of it.
     pub shows: Vec<Shows>,
+    /// The digits that are read on it, from the left, by its lights, counted
+    /// from 0: those its code shows, or else its branches that shine.
+    pub digits: Vec<Digit>,
     /// What is told to whoever puts it in its place.
     pub assembly: Vec<Note>,
     /// What it is called in a shop.
@@ -309,6 +312,28 @@ pub enum Shows {
     Note,
     /// What comes out of it.
     Outputs,
+}
+
+/// A digit of seven bars, or what is between two of them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(untagged)]
+pub enum Digit {
+    /// The lights that are its bars, from A to G, and then its point. One it
+    /// has not is a `null`.
+    Bars([Option<usize>; 8]),
+    /// The light of a colon.
+    Colon(usize),
+}
+
+impl Digit {
+    /// Its lights.
+    fn lights(&self) -> impl Iterator<Item = usize> {
+        let (bars, colon) = match self {
+            Self::Bars(bars) => (*bars, None),
+            Self::Colon(light) => ([None; 8], Some(*light)),
+        };
+        bars.into_iter().flatten().chain(colon)
+    }
 }
 
 /// A text in English and in Portuguese.
@@ -757,6 +782,8 @@ struct Written {
     #[serde(default)]
     shows: Vec<Shows>,
     #[serde(default)]
+    digits: Vec<Digit>,
+    #[serde(default)]
     bits: Vec<Which>,
     #[serde(default)]
     words: Words,
@@ -975,8 +1002,18 @@ impl Package {
             let choice = choices.iter().find(|choice| choice.name == name)?;
             Some(choice.of.iter().map(|one| one.is.clone()).collect())
         };
-        let lights = written.code.as_ref().map_or(Ok(0), |code| code.lights());
-        let shown = lights.map_err(|wrong| format!("`code`: {wrong}"))?;
+        let shown = written.code.as_ref().map_or(Ok(0), |code| code.lights());
+        let shown = shown.map_err(|wrong| format!("`code`: {wrong}"))?;
+        let read = if shown > 0 { shown } else { lights };
+        let mut of_digits = written.digits.iter().flat_map(Digit::lights);
+        if let Some(light) = of_digits.find(|light| *light >= read) {
+            return Err(format!(
+                "`digits` has light {light}, and there are {read}, from 0"
+            ));
+        }
+        if !written.digits.is_empty() && !written.shows.contains(&Shows::Text) {
+            return Err("what has `digits` has `text` in `shows`".into());
+        }
         let known = Known {
             legs: legs.len(),
             is_apart: written.stands.apart,
@@ -1084,6 +1121,7 @@ impl Package {
             presses: written.presses.map(|branch| branch - 1),
             keys: written.keys,
             shows: written.shows,
+            digits: written.digits,
             bits,
             words: written.words,
             shopping: written.shopping,
@@ -1360,6 +1398,16 @@ mod tests {
                 "shine come before",
             ),
             ("\"stands\"", "\"takes_by\": 3, \"stands\"", "`takes_by`"),
+            (
+                "\"stands\"",
+                "\"digits\": [[0, 1, null, null, null, null, null, null]], \"stands\"",
+                "light 1, and there are 1",
+            ),
+            (
+                "\"stands\"",
+                "\"digits\": [0], \"stands\"",
+                "`text` in `shows`",
+            ),
             ("\"Lamp\"", "\"{ohms} lamp\"", "ohms"),
             ("\"stands\"", "\"presses\": 3, \"stands\"", "`presses`"),
             (

@@ -547,6 +547,9 @@ fn stretch(sim: &mut Sim, ms: u64, until: Instant, watch: &mut Watch) -> (String
             let [first, second] = screen.lines();
             let _ = writeln!(told, "    it shows, {lit}: |{first}| |{second}|");
         }
+        if let Some(text) = sim.built.written(part) {
+            let _ = writeln!(told, "    it shows: |{text}|");
+        }
     }
     // The LED of the board has no part to be told with: only when it was on.
     let led = &sim.did.led;

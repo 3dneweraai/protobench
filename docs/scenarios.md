@@ -110,6 +110,7 @@ Everything under one `expect` is true at the same instant.
 | An LED, `L` for the one on the board | `lit`, `dark`, `blinking` | `blinks: 2 Hz` |
 | RGB LED | the same | `color: red`, `blinks` |
 | Digit of seven segments | `lit`, `dark` | `shows: 7` |
+| Digits in a row | `lit`, `dark` | `shows: "12:34"`, all of them as one text |
 | Display of two lines | `lit`, `dark` | `shows: Hello`, on any line, or `shows: [first, second]` |
 | Display of dots | `lit`, `dark` | `dots: above 100`, how many are lit |
 | Strip of lights | `lit`, `dark` | `colors: [red, any, "#0000ff"]` |

@@ -36,7 +36,7 @@ pub use formula::{Formula, Setting};
 pub use needs::{Deed, Need, Talk};
 pub use ours::{names, our_pin, ours};
 pub use package::{
-    Both, Branch, Choice, Chosen, FORMAT, Files, Group, Hand, Holes, How, Leg, Limits,
+    Both, Branch, Choice, Chosen, Digit, FORMAT, Files, Group, Hand, Holes, How, Leg, Limits,
     MOST_CHOICES, MOST_SETTINGS, Named, Note, OPEN, OnBus, Package, Range, RealLegs, Reversed,
     Shows, Side, Stands, Tip, Unit, Words,
 };

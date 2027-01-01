@@ -135,6 +135,22 @@ qualquer outra coisa a simulação para.
 | `steps` | Um `f64`, quantos passos mandaram um motor dar e ele não deu, menos que zero quando era para voltar; um `u32`, se bobinas dele que se anulam estão ligadas juntas |
 | `hours` | Um `f64`, a hora que um relógio marca, em segundos desde 2000, ou abaixo de 0 enquanto está parado; depois os três `u32` de `asked` |
 
+### Dígitos que são lidos
+
+O que está em dígitos de sete barras é lido como um texto só quando o `part.json`
+diz qual luz é qual barra, da esquerda para a direita:
+
+```json
+"shows": ["text"],
+"digits": [[0, 1, 2, 3, 4, 5, 6, null], [8, 9, 10, 11, 12, 13, 14, 15], 32]
+```
+
+Um dígito são as luzes dele de A a G e depois o ponto, com `null` no que ele não
+tem, e um número sozinho são os dois-pontos. As luzes contam do 0: são as que o
+código mostra, ou os ramos que brilham de uma peça sem um código desses. Um
+cenário diz `shows: "12:34"`, e o assistente lê o mesmo. As letras que sete
+barras desenham são lidas como maiúsculas, e o que não é marca nenhuma é um `?`.
+
 ## Até onde ele vai
 
 Um milhão de instruções para cada milissegundo da bancada, dez milhões ao ligar,
