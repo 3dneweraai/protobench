@@ -4,7 +4,8 @@
 //! The chips differ in their processor (RISC-V in the ESP32-C3, Xtensa in the
 //! ESP32 and the ESP32-S3) and in where their peripherals are, and share most
 //! of what those peripherals do. The processor is apart from the rest for
-//! that: [`riscv`] knows nothing of what is on its bus.
+//! that: [`riscv`] and [`xtensa`] know nothing of what is on their bus. Nothing
+//! here is an ESP32 yet: its processor is, and what is around it is not.
 
 // A register holds the low bits of what is written there, and what a register
 // or an address gives fits a place in memory.
@@ -13,6 +14,7 @@
 #![allow(clippy::match_same_arms)]
 
 pub mod riscv;
+pub mod xtensa;
 
 mod blocks;
 mod c3;

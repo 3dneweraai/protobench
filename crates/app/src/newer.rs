@@ -305,6 +305,33 @@ mod tests {
         store::save_flag(ASKS, true);
     }
 
+    /// It asks before there is an account, so it is told not to there too.
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn with_no_account_it_says_which_it_is_and_can_be_told_not_to_ask() {
+        for wide in [1360.0, 390.0] {
+            store::save_flag(ASKS, true);
+            store::save_text(ASKED, "");
+            let (mut harness, _) = opens("v999.0.0", wide);
+            harness.state_mut().github.disconnect();
+            harness.run_steps(4);
+            assert!(shows(
+                &harness,
+                tr("Connect your GitHub", "Conecte seu GitHub")
+            ));
+            click(&mut harness, tr("Language", "Idioma"));
+            assert!(shows(&harness, &this()));
+            assert!(shows(&harness, &format!("{} 999.0.0", tr("Get", "Baixar"))));
+            let screen = harness.ctx.content_rect();
+            let tick = harness.get_by_label(of_new_ones()).rect();
+            assert!(screen.contains_rect(tick), "{tick:?}");
+            picture(&mut harness, &format!("newer-gate-{wide}.png"));
+            click(&mut harness, of_new_ones());
+            assert_eq!(store::load_flag(ASKS), Some(false));
+        }
+        store::save_flag(ASKS, true);
+    }
+
     #[test]
     #[ignore = "needs a GPU, or lavapipe"]
     fn what_is_no_release_says_which_it_is_and_asks_nobody() {

@@ -100,24 +100,6 @@ macro_rules! serial {
 
 pub(super) use {block, narrow, port, serial, third, timer, wide};
 
-/// Registers a chip has that nothing here simulates yet: using one stops the
-/// program, which is told its name. `N` is how many there are.
-pub(super) const fn later<const N: usize>(all: &[&[Register]]) -> [Register; N] {
-    let mut named = [(0, "", "", Reg::Unknown); N];
-    let (mut n, mut count) = (0, 0);
-    while n < all.len() {
-        let mut m = 0;
-        while m < all[n].len() {
-            let (at, name, of, _) = all[n][m];
-            named[count] = (at, name, of, Reg::Unknown);
-            (m, count) = (m + 1, count + 1);
-        }
-        n += 1;
-    }
-    assert!(count == N);
-    named
-}
-
 /// What is at the same address in every chip of the family.
 pub(super) const COMMON: &[Register] = &[
     (0x3b, "PCIFR", CHANGES, Reg::ChangeFlags),
