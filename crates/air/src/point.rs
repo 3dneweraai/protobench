@@ -136,7 +136,7 @@ pub struct Visit {
 }
 state!(value Visit { at, station, event });
 
-/// A network of another name that a station looks for.
+/// A network that a station looks for by its name, this one or another.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sought {
     /// When it last did.
@@ -388,8 +388,9 @@ impl AccessPoint {
         &self.visits
     }
 
-    /// The networks of other names that stations look for, each once, by when
-    /// they last did. A program that waits for one of them never joins this.
+    /// The networks that stations look for by their names, this one among
+    /// them, each once, by when they last did. A program that waits for
+    /// another never joins this.
     pub fn sought(&self) -> &VecDeque<Sought> {
         &self.sought
     }
@@ -653,7 +654,7 @@ impl AccessPoint {
     fn probed(&mut self, header: &Header, body: &[u8]) {
         let wanted = element(body, 0).unwrap_or_default();
         let here = header.third == self.settings.address || is_group(header.third);
-        if !wanted.is_empty() && wanted != self.settings.name.as_bytes() {
+        if !wanted.is_empty() {
             let name = String::from_utf8_lossy(wanted).into_owned();
             self.sought.retain(|one| one.name != name);
             let (at, station) = (self.now, header.from);

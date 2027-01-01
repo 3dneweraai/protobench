@@ -38,9 +38,10 @@ fn who_asks_in_the_wrong_way_is_told_so() {
     assert!(station.look_for("another").is_none());
     assert!(station.look_for("another").is_none());
     assert!(station.look_for("").is_some(), "whoever is there");
+    assert!(station.look_for(NAME).is_some());
     let sought = station.air.point().sought();
     let names: Vec<&str> = sought.iter().map(|one| &one.name[..]).collect();
-    assert_eq!(names, ["another"], "once, and not the one that is here");
+    assert_eq!(names, ["another", NAME], "each once");
     let out = station.associate(NAME, &PROTECTION);
     assert_eq!(out, Err(Away::SentAway(9)), "it did not say who it is");
     assert_eq!(station.authenticate(3), 13, "WPA3 is not here");
