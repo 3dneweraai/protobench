@@ -661,6 +661,15 @@ fn about_pin(pin: Terminal) -> String {
             )
             .to_owned();
         }
+        Terminal::Analog(6 | 7) => {
+            return tr(
+                "Measures a voltage from 0 to 5 V, as the other analog pins do, and nothing else: \
+                 it is no digital pin.",
+                "Mede uma tensão de 0 a 5 V, como os outros pinos analógicos, e mais nada: não \
+                 funciona como pino digital.",
+            )
+            .to_owned();
+        }
         Terminal::Analog(n) => {
             let bus = tr(
                 " This one is also part of the I²C bus, for sensors and displays.",
@@ -720,12 +729,6 @@ pub(crate) fn other_pin(name: &str) -> &str {
 
 fn about_other_pin(name: &str) -> &'static str {
     match name {
-        "A6" | "A7" => tr(
-            "Measures a voltage from 0 to 5 V, as the other analog pins do, and nothing else: it \
-             is no digital pin.",
-            "Mede uma tensão de 0 a 5 V, como os outros pinos analógicos, e mais nada: não \
-             funciona como pino digital.",
-        ),
         "VIN" => tr(
             "Where power comes in with no USB, 7 to 12 V. It goes through the regulator, and is \
              joined to the power jack on a board that has one.",
@@ -1164,6 +1167,10 @@ pub(crate) mod tests {
             assert!(explained.about.len() > 20, "{thing:?}");
         }
         assert_eq!(name(Thing::OtherPin("RST2"), &sim), "RST");
+        // Those that only measure are not told as the others are.
+        let about = |at: &str| explain(Thing::Pin(terminal(at)), &sim).about;
+        assert_eq!(about("A6"), about("A7"));
+        assert_ne!(about("A7"), about("A5"));
         // A hole of the column of a pin is that pin, with nothing in it too.
         let beside = project.plug(terminal("D9")).unwrap();
         let told = explain(Thing::Hole(beside), &sim).about;
