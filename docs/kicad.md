@@ -28,8 +28,8 @@ tells by name is a label, and so is each pin of the Arduino.
 ## What is not exported
 
 - The breadboard and the jumper wires: the tracks of the board take their place.
-- The program. The board stands on a whole Arduino Uno, or has the whole Nano of
-  the project on it, which runs the same one.
+- The program. The board stands on a whole Arduino Uno or Mega, or has the whole
+  Nano of the project on it, which runs the same one.
 - What a part is set to on the bench, such as how far a knob is turned.
 
 ## What to do next in KiCad
