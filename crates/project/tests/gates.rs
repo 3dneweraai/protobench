@@ -28,12 +28,13 @@ fn project(kind: &str, load: &str, gate: &str) -> Project {
     Project::read(&text).unwrap()
 }
 
-/// It after half a second of the first example, which is on its pin 13 then.
+/// It after six tenths of a second of the first example, which has its pin 8
+/// high then.
 fn run(project: &Project) -> (Built, Record) {
     let hex = include_str!("../../../examples/blink/blink.hex");
     let mut built = build(project, &parse_hex(hex).unwrap()).unwrap();
     let mut record = Record::default();
-    for _ in 0..40 {
+    for _ in 0..60 {
         let until = built.bench.now() + Span::from_ms(10);
         built.run_until(until).unwrap();
         let did = built.did();
@@ -57,7 +58,7 @@ const LOAD: &str = r#""resistor", "ohms": 100"#;
 
 #[test]
 fn a_pin_opens_one_of_logic_level_all_the_way() {
-    let (mut built, _) = run(&project("logic", LOAD, "D13"));
+    let (mut built, _) = run(&project("logic", LOAD, "D8"));
     let drain = built.net(Terminal::Hole { row: 0, column: 11 }).unwrap();
     // 0.04 Ω and little more, with 50 mA through them.
     let left = built.bench.voltage(drain).unwrap().0;
@@ -86,10 +87,10 @@ fn a_motor_is_followed_through_it_to_the_pin() {
         let project = project(kind, r#""motor""#, gate);
         stop(&project, 1, Deed::Turns)
     };
-    assert_eq!(turns("logic", "D13"), None);
+    assert_eq!(turns("logic", "D8"), None);
     // The pin is high, and that is too little for this one.
-    let Some((Check::Opens, Some(Proof::Volts(volts)))) = turns("power", "D13") else {
-        panic!("{:?}", turns("power", "D13"))
+    let Some((Check::Opens, Some(Proof::Volts(volts)))) = turns("power", "D8") else {
+        panic!("{:?}", turns("power", "D8"))
     };
     assert!((4.5..5.1).contains(&volts), "{volts} V");
     // A pin the program never makes an output, and a row with nothing.

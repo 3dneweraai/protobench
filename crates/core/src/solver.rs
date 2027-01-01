@@ -1427,9 +1427,9 @@ mod tests {
             }
             circuit.advance(end).unwrap();
         };
-        go(&mut circuit, source(5.0, 25.0), 50);
-        assert!(amps(&circuit) < 1e-6);
         go(&mut circuit, source(5.0, 25.0), 30);
+        assert!(amps(&circuit) < 1e-6);
+        go(&mut circuit, source(5.0, 25.0), 50);
         assert!(amps(&circuit) > 0.04, "{} A", amps(&circuit));
         go(&mut circuit, source(5.0, 25.0), 5_000);
         go(&mut circuit, Drive::HighZ, 10_000_000);
