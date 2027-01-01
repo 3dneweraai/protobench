@@ -320,8 +320,8 @@ pub(crate) fn face(flag: &Flag) -> Spot {
 /// What the board is called.
 pub(crate) const BOARD: &str = "A1";
 
-/// Whether a pin of the board is `GND` once more: KiCad has all three, and a
-/// project one.
-pub(crate) fn is_ground_again(terminal: Terminal) -> bool {
-    matches!(terminal, Terminal::GroundAlso(_))
+/// Whether a pin of the board is `GND` or `5V` once more: KiCad has all of
+/// them, and a project one of each.
+pub(crate) fn is_again(terminal: Terminal) -> bool {
+    matches!(terminal, Terminal::GroundAlso(_) | Terminal::FiveAlso(_))
 }
