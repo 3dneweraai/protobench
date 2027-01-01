@@ -1,18 +1,24 @@
-//! Draws the blink example: `still out.png [night|day] [lit]`
+//! Draws the blink example, or a project of a file:
+//! `still out.png [night|day] [lit] [file=project.json]`
 
 use protobench_project::Project;
-use protobench_view::{Camera, Frame, Look, Scene, Thing, headless};
+use protobench_view::{Frame, Look, Scene, Thing, headless};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().collect();
     let example = args.iter().find_map(|a| a.strip_prefix("example="));
     let example = example.unwrap_or("blink");
-    let text = std::fs::read_to_string(format!("examples/{example}/{example}.json"))?;
+    let file = args.iter().find_map(|a| a.strip_prefix("file="));
+    let file = file.map_or_else(
+        || format!("examples/{example}/{example}.json"),
+        str::to_owned,
+    );
+    let text = std::fs::read_to_string(file)?;
     let project = Project::read(&text)?;
     let scene = Scene::new(&project);
     let size = (1600, 1000);
     let lit = args.iter().any(|a| a == "lit");
-    let mut camera = Camera::whole(1.6);
+    let mut camera = scene.view(1.6);
     if args.iter().any(|a| a == "near") {
         camera.target = glam::Vec3::new(122.0, 8.0, 26.0);
         camera.distance = 95.0;
@@ -29,6 +35,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         camera.distance = 62.0;
         camera.pitch = 0.6;
         camera.yaw = 0.7;
+    }
+    if args.iter().any(|a| a == "nano") {
+        camera.target = glam::Vec3::new(108.0, 10.0, 26.0);
+        camera.distance = 72.0;
+        camera.pitch = 0.95;
+        camera.yaw = 0.0;
     }
     let frame = Frame {
         camera: &camera,

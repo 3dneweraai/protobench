@@ -7,7 +7,10 @@
 
 use serde::Deserialize;
 
-use crate::FORMAT;
+use crate::{
+    FORMAT,
+    drawing::{Drawing, Known},
+};
 
 /// The most pins a board has.
 const PINS: usize = 120;
@@ -17,6 +20,8 @@ const NAME: usize = 40;
 const LINE: usize = 80;
 /// And what it is called in a shop.
 const SHOPPING: usize = 100;
+/// The farthest something on it is from its middle, in millimeters.
+const FARTHEST: f64 = 500.0;
 /// The widest it is, in mils: half a meter.
 const WIDEST: u16 = 20_000;
 
@@ -47,6 +52,50 @@ pub struct Board {
     pub stands: OnDesk,
     /// Its pins, header by header, each from the left to the right.
     pub pins: Vec<BoardPin>,
+    /// How high its top is over the holes it stands in, in millimeters.
+    pub top: f64,
+    /// What on it can be pointed at, beside its pins.
+    pub pieces: Vec<Piece>,
+    /// What it looks like, of one that stands on the breadboard: the program
+    /// draws the others itself.
+    pub drawing: Option<Drawing>,
+}
+
+/// Something on a board that can be pointed at.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Piece {
+    /// What it is.
+    pub is: PieceKind,
+    /// Its middle and its foot, as in the drawing of the board: in millimeters
+    /// from the middle of its pins.
+    pub at: [f64; 3],
+    /// Half its width, its height, and half its depth.
+    pub room: [f64; 3],
+}
+
+/// What there is on a board to point at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PieceKind {
+    /// The socket of the USB cable.
+    Usb,
+    /// The microcontroller.
+    Chip,
+    /// What the chip counts time by.
+    Crystal,
+    /// The button that starts the program over.
+    Reset,
+    /// The six programming pins.
+    Programming,
+    /// The light a program can turn on.
+    Light,
+    /// The one that shows there is power.
+    PowerLight,
+    /// The one that blinks as data goes to the computer.
+    SendsLight,
+    /// The one that blinks as data comes from it.
+    HearsLight,
 }
 
 /// The program a board takes, and how one is compiled for it.
@@ -191,6 +240,10 @@ struct Written {
     usb: Usb,
     size: [u16; 2],
     stands: OnDesk,
+    #[serde(default)]
+    top: f64,
+    #[serde(default)]
+    pieces: Vec<Piece>,
     headers: Vec<Header>,
 }
 
@@ -273,7 +326,22 @@ impl Board {
             size: written.size,
             stands: written.stands,
             pins,
+            top: written.top,
+            pieces: written.pieces,
+            drawing: None,
         };
+        let is_off = |piece: &Piece| {
+            piece
+                .room
+                .iter()
+                .any(|side| *side <= 0.0 || *side >= FARTHEST)
+                || piece.at.iter().any(|at| at.abs() >= FARTHEST)
+        };
+        if !(0.0..FARTHEST).contains(&board.top) || board.pieces.iter().any(is_off) {
+            return Err(format!(
+                "`top` and `pieces` are in millimeters, below {FARTHEST}"
+            ));
+        }
         for (key, words, most) in [
             ("name", &board.name, NAME),
             ("shopping", &board.shopping, SHOPPING),
@@ -298,6 +366,25 @@ impl Board {
             }
         }
         Ok(board)
+    }
+
+    /// The same with what its `drawing.json` says, where the legs are its pins
+    /// in order.
+    ///
+    /// # Errors
+    ///
+    /// Returns what is wrong with it, for whoever wrote it.
+    pub fn drawn(mut self, text: &str) -> Result<Self, String> {
+        let known = Known {
+            legs: self.pins.len(),
+            is_apart: false,
+            is_number: &|_| false,
+            choice: &|_| None,
+            seen: std::cell::RefCell::default(),
+        };
+        let drawing = Drawing::read(text, &known);
+        self.drawing = Some(drawing.map_err(|wrong| format!("drawing.json: {wrong}"))?);
+        Ok(self)
     }
 
     /// The pin with this name.
@@ -441,9 +528,29 @@ mod tests {
             (", \"gives\": \"ground\"", "", "gives the ground"),
             (", \"gives\": \"supply\"", "", "gives the supply"),
             ("\"clock\"", "\"clocks\"", "clocks"),
+            ("\"stands\"", "\"top\": 900, \"stands\"", "`top`"),
+            (
+                "\"stands\"",
+                "\"pieces\": [{\"is\": \"usb\", \"at\": [0, 1, 0], \"room\": [1, 0, 1]}], \"stands\"",
+                "`pieces`",
+            ),
         ] {
             let wrong = with(changed, to).unwrap_err();
             assert!(wrong.contains(told), "{to}: {wrong}");
         }
+    }
+
+    #[test]
+    fn a_board_is_drawn_from_its_pins() {
+        let with = |along: &str| {
+            let text = format!(
+                r#"{{"along": {along}, "body": {{"half": [6, 5], "tall": [0, 8]}},
+                    "paints": {{}}, "shapes": [{{"pins": 5}}]}}"#
+            );
+            Board::read(GOOD).unwrap().drawn(&text)
+        };
+        assert!(with("[1, 3]").unwrap().drawing.is_some());
+        let wrong = with("[1, 99]").unwrap_err();
+        assert!(wrong.starts_with("drawing.json: "), "{wrong}");
     }
 }

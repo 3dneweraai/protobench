@@ -20,7 +20,7 @@ mod ours;
 mod package;
 pub mod symbol;
 
-pub use board::{Board, BoardPin, Gives, Light, OnDesk, Program, Supply, Usb};
+pub use board::{Board, BoardPin, Gives, Light, OnDesk, Piece, PieceKind, Program, Supply, Usb};
 pub use boards::{OUR_BOARDS, our_boards};
 pub use circuit::{Diode, Element, Junction, Lit, Model, Npn};
 pub use formula::{Formula, Setting};
