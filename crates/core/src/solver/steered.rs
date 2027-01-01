@@ -186,8 +186,8 @@ impl Leg {
             (1, Some(high), _) => (high.node, -high.drop.0, 0.0),
             (-1, _, Some(low)) => (low.node, low.drop.0, 0.0),
             _ => match on.speed {
-                -1 => (from, law.least, 0.0),
-                1 => (from, law.most, 0.0),
+                -1 if law.least.is_finite() => (from, law.least, 0.0),
+                1 if law.most.is_finite() => (from, law.most, 0.0),
                 _ => (from, law.none, law.each),
             },
         };
@@ -276,15 +276,28 @@ impl Leg {
 
     /// The piece to try next, on the way from one to another.
     pub(super) fn toward(&self, on: On, to: On) -> On {
-        let way = (to.flow - on.flow).signum();
-        let mut flow = on.flow + way;
         let is_none = |flow: i8| match flow {
             0 => true,
             1 => !Self::has(self.high),
             -1 => !Self::has(self.low),
             _ => false,
         };
+        let way = (to.flow - on.flow).signum();
+        let mut flow = on.flow + way;
+        // To let go is beside to give a little, and not beside to give it all.
+        let (is_loose, lets_go) = (on.end.abs() == 2, to.end.abs() == 2);
         if on.flow == 0 || to.flow == 0 {
+            flow = to.flow;
+        } else if is_loose != lets_go {
+            let little = if is_loose { to.flow } else { on.flow }.signum();
+            let is_far = if is_loose { to.flow } else { on.flow }.abs() == 2;
+            if is_far && !is_none(little) {
+                return On {
+                    speed: on.speed,
+                    end: if is_loose { to.end } else { on.end },
+                    flow: little,
+                };
+            }
             flow = to.flow;
         }
         while flow != to.flow && is_none(flow) {

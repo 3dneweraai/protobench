@@ -697,7 +697,9 @@ impl Coded {
         code: &'static Code,
         settings: &[Setting],
     ) -> Result<Self, String> {
-        let (legs, numbers) = (package.legs.len(), package.settings.len());
+        // What is inside comes after its legs, and is heard and pulled as one.
+        let legs = package.legs.len() + package.inside.points.len();
+        let numbers = package.settings.len();
         let id = code.told_as.as_deref().unwrap_or(&package.id);
         Self::with(id, code, legs, settings, numbers)
     }

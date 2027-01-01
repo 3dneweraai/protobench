@@ -23,6 +23,7 @@ mod ours;
 mod package;
 mod packed;
 mod shelf;
+mod steered;
 pub mod symbol;
 
 pub use blank::Placed;
@@ -47,3 +48,4 @@ pub use shelf::{
     MOST_LIBRARIES, NotThis, Pin, check_pinned, find, hash, is_repository, is_version, shelve,
     shelve_pinned, shelved,
 };
+pub use steered::{Inside, Reach, Steered};

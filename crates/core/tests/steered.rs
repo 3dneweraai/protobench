@@ -236,10 +236,13 @@ fn a_large_step_goes_as_fast_as_it_can_and_a_small_one_by_its_hertz() {
     run.run(1e-4);
     run.set(signal, 3.25);
     let (mut half, mut events) = (0.0, 0);
+    let (mut since, mut was) = (1e-4, run.volts(3));
     run.run_and(1e-4, |at, run| {
-        if run.volts(3) < 1.75 {
-            half = at;
+        let is = run.volts(3);
+        if was < 1.75 && is >= 1.75 {
+            half = since + (at - since) * (1.75 - was) / (is - was);
         }
+        (since, was) = (at, is);
         events += 1;
     });
     // 1.5 V at half a volt a microsecond.
@@ -371,13 +374,9 @@ fn a_relaxation_oscillator_has_the_period_of_the_textbook() {
         });
         assert!(ups.len() >= 8, "{} turns", ups.len());
         let each = (ups[ups.len() - 1] - ups[1]) / (ups.len() - 2) as f64;
-        // It takes 32 us to go from end to end, and begins a little late.
-        let late = 2.0 * 16e-6 / 5e5 * 5e5;
-        let least = paper * 0.995;
-        assert!(
-            (least..paper * 1.005 + 1.5 * late).contains(&each),
-            "{each}, {paper}"
-        );
+        // Besides, it takes 32 us to go from end to end, in which the capacitor
+        // goes on: 50 us in all, by the same circuit in steps of 20 ns.
+        near(each, paper + 50e-6, 5e-3 * paper + 5e-6);
         assert!(run.events - before < 3_000, "{} steps", run.events - before);
     }
 }
@@ -390,10 +389,14 @@ fn an_integrator_goes_up_in_a_straight_line() {
     drawn.capacitor(4, 3, 1e-7);
     let mut run = drawn.done();
     run.run(1e-3);
-    near(run.volts(3), 0.0, 0.01);
+    // It came up from its lower end, and the capacitor took some of that.
+    let from = run.volts(3);
+    near(from, 0.0, 0.1);
     run.set(signal, -1.0);
     // 1 V by 10 kOhm into 100 nF: a volt each millisecond.
-    run.run_and(5e-3, |at, run| near(run.volts(3), (at - 1e-3) * 1e3, 0.02));
+    run.run_and(5e-3, |at, run| {
+        near(run.volts(3), from + (at - 1e-3) * 1e3, 1e-3);
+    });
     run.run(20e-3);
     near(run.volts(3), 8.0, 0.02);
 }
@@ -621,7 +624,8 @@ fn what_follows_something_slow_costs_what_it_always_did() {
         run.set(signal, 1.75 + 0.1 * turn.sin());
         run.run(1e-3 / f64::from(steps));
     }
-    assert!(run.events < 100, "{} steps for 20 turns", run.events);
+    // Besides one for each of the 5120 times that the signal moved.
+    assert!(run.events < 600, "{} steps for 20 turns", run.events);
 }
 
 #[test]

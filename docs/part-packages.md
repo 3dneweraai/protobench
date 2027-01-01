@@ -23,7 +23,7 @@ say is a fault of the format, and the format is what changes.
 | What it is called in a shop, by value; packs; what its cable ends in; how a leg is told from the others | `part.json`, `shopping` |
 | Settings: range, value out of the box and at rest, unit, how it is written; whether a hand moves it while it runs, how far and in what words, or the values it is chosen from | `part.json`, `settings` |
 | Legs: name, what each is for, its place on the KiCad symbol and footprint, which have to be joined, to the rest of the circuit or to each other | `part.json`, `legs` |
-| What is between the legs: resistance, capacitor, diode, [transistor](#a-transistor), contact, by formulas of the settings | `part.json`, `branches` |
+| What is between the legs: resistance, capacitor, diode, [transistor](#a-transistor), contact, by formulas of the settings; and the output of [an amplifier or a regulator](part-amplifiers.md), which goes by what is around it | `part.json`, `branches` and `inside` |
 | The most it takes, how that is averaged, what happens to it past that, and the most volts a module stands | `part.json`, `limits` |
 | What the checker, "why does it not work" and the wiring test need: which way conducts, which leg pushes, listens, answers, or is of a bus, and the deeds it is there to do | `part.json`, `legs`, `branches` and `deeds` |
 | What it does in time | `code.wasm`, and what it hears and shows in `part.json`, `code` |

@@ -8,12 +8,12 @@ use std::{collections::HashMap, fmt};
 
 use protobench_contracts::{
     Ampere, DiodeModel, Element, Engine, EngineError, Farad, FieldModel, NodeId, Ohm, PinId,
-    PinUse, Span, Time, TransistorModel, Volt,
+    PinUse, Side, Span, Steering, Time, TransistorModel, Volt,
 };
 use protobench_core::{Bench, BenchError, EngineId, NetId, PartId, ProbeId};
 use protobench_engine_avr::{AnyAvr, FlashError};
 use protobench_engine_esp::ChipError;
-use protobench_library::{Element as Is, How, OPEN};
+use protobench_library::{Branch, Element as Is, How, OPEN, Reach};
 use protobench_parts::{
     Asked, Hours, Keys, Knob, Line, Load, Panel, Pixels, Screen, Steps, Tone, UsbSerial, Works,
 };
@@ -68,6 +68,9 @@ struct Made {
     /// Each of its branches. A transistor is one, and its second branch is the
     /// current into its base.
     branches: Vec<PartId>,
+    /// The same by the place of each in its folder, and then what is inside it
+    /// and no leg reaches.
+    ways: Vec<Option<PartId>>,
     /// Its code, where it has any.
     works: Option<Box<dyn Works>>,
     /// The keys of a keypad that are held.
@@ -289,7 +292,8 @@ impl Built {
         let all = self.currents(part);
         let package = made.kind.package();
         // Any of its outputs, where it has them.
-        let count = if package.branches.iter().any(|way| way.is == Is::Pushes) {
+        let is_output = |way: &Branch| way.is == Is::Pushes || way.is.is_steered();
+        let count = if package.branches.iter().any(is_output) {
             all.len()
         } else {
             package.lights.max(1)
@@ -366,7 +370,7 @@ impl Built {
     /// What goes into the base of a transistor now, in amperes.
     pub(crate) fn base(&self, part: usize) -> f64 {
         let made = self.parts.get(part);
-        let is_base = |way: &protobench_library::Branch| way.is == Is::Base;
+        let is_base = |way: &Branch| way.is == Is::Base;
         let made = made.filter(|made| made.kind.package().branches.iter().any(is_base));
         let base = made.and_then(|made| self.bench.base_current(*made.branches.first()?));
         base.map_or(0.0, |i| i.0)
@@ -491,7 +495,7 @@ impl Built {
             return Ok(false);
         }
         made.is_burnt = is_open;
-        for branch in made.branches.clone() {
+        for branch in made.ways.clone().into_iter().flatten() {
             self.bench.set_open(branch, is_open)?;
         }
         Ok(is_open)
@@ -538,10 +542,16 @@ impl Built {
             let set = works.set(&kind.for_code());
             set.map_err(|error| broken(made.kind, error))?;
         }
-        let branches = made.branches.clone();
-        for (branch, ohms) in kind.package().moved(&kind.settings()) {
-            if let Some(branch) = branches.get(branch) {
-                self.bench.set_resistance(*branch, Ohm(ohms))?;
+        let ways = made.ways.clone();
+        let way = |n: usize| ways.get(n).copied().flatten();
+        for (n, ohms) in kind.package().moved(&kind.settings()) {
+            if let Some(branch) = way(n) {
+                self.bench.set_resistance(branch, Ohm(ohms))?;
+            }
+        }
+        for (n, volts) in kind.package().aims(&kind.settings()) {
+            if let Some(branch) = way(n) {
+                self.bench.set_aim(branch, Volt(volts))?;
             }
         }
         Ok(())
@@ -820,18 +830,24 @@ fn diode(model: DiodeModel) -> Element {
     }
 }
 
-/// Puts what is between the legs of a part on the bench, as its folder tells
-/// it.
-fn lay(bench: &mut Bench, kind: Kind, legs: &[NetId]) -> Result<Vec<PartId>, Problem> {
+/// Puts what is between the legs of a part on the bench, and what is inside it
+/// on `legs` past the last of its own, as its folder tells it: each by its
+/// place there.
+fn lay(bench: &mut Bench, kind: Kind, legs: &[NetId]) -> Result<Vec<Option<PartId>>, Problem> {
     let (package, settings) = (kind.package(), kind.settings());
     let chosen = |name: &str| kind.chosen(name);
     let moved = package.moved(&settings);
-    let mut all = Vec::new();
-    for (n, (branch, &(from, to))) in package.branches.iter().zip(&package.ends).enumerate() {
+    let mut all: Vec<Option<PartId>> = Vec::new();
+    let inside = &package.inside;
+    let branches: Vec<_> = package.branches.iter().chain(&inside.branches).collect();
+    let moves = |n: usize| package.is_moved(n);
+    let ends: Vec<_> = package.ends.iter().chain(&inside.ends).copied().collect();
+    for (n, (branch, &(from, to))) in branches.iter().zip(&ends).enumerate() {
         let element = match &branch.is {
-            Is::Ohms(_) if package.is_moved(n) => {
+            Is::Ohms(_) if moves(n) => {
                 // Set to nonsense, there is nothing there.
                 let Some((_, ohms)) = moved.iter().find(|(branch, _)| *branch == n) else {
+                    all.push(None);
                     continue;
                 };
                 resistor(Ohm(*ohms))
@@ -847,30 +863,89 @@ fn lay(bench: &mut Bench, kind: Kind, legs: &[NetId]) -> Result<Vec<PartId>, Pro
             },
             Is::Junction(junction) => match junction.of(chosen) {
                 Some(junction) => diode(modelled(junction)),
-                None => continue,
+                None => {
+                    all.push(None);
+                    continue;
+                }
             },
             Is::Transistor(npn) => {
-                let base = package.ends[n + 1].0;
+                let base = ends[n + 1].0;
                 let model = TransistorModel {
                     saturation: Ampere(npn.saturation),
                     gain: npn.gain,
                     reverse_gain: npn.reverse_gain,
                 };
-                all.push(bench.transistor(model, [legs[from], legs[base], legs[to]])?);
+                let transistor = bench.transistor(model, [legs[from], legs[base], legs[to]])?;
+                all.push(Some(transistor));
+                continue;
+            }
+            Is::Steered(steered, reach) => {
+                let side = |leg: usize, reach: Reach| {
+                    Ok::<_, BenchError>(Side {
+                        node: bench.node(legs[leg])?,
+                        drop: Volt(reach.drop),
+                        most: Ampere(reach.amperes),
+                    })
+                };
+                let own = side(if steered.leg == to { from } else { to }, *reach)?;
+                let shares = branches.get(n + 1).map(|next| &next.is);
+                let (high, low) = match shares {
+                    Some(Is::Shares(reach)) => (Some(own), Some(side(ends[n + 1].1, *reach)?)),
+                    _ if steered.leg == to => (Some(own), None),
+                    _ => (None, Some(own)),
+                };
+                let of = match steered.of {
+                    Some([plus, minus]) => {
+                        Some([bench.node(legs[plus])?, bench.node(legs[minus])?])
+                    }
+                    None => None,
+                };
+                let volts = steered.volts.with(&settings);
+                Element::Steered {
+                    out: bench.node(legs[steered.leg])?,
+                    high,
+                    low,
+                    steering: Steering {
+                        from: bench.node(legs[steered.from])?,
+                        of,
+                        volts: Volt(if volts.is_finite() { volts } else { 0.0 }),
+                        gain: steered.gain,
+                        hertz: steered.hertz,
+                        slew: steered.slew,
+                        series: Ohm(steered.ohms),
+                    },
+                }
+            }
+            Is::Shares(_) => {
+                let Some(Some(before)) = all.last() else {
+                    return Err(Problem::Unsound(format!(
+                        "{}: nothing steers a leg",
+                        package.id
+                    )));
+                };
+                Element::Sunk {
+                    out: bench.node(legs[from])?,
+                    low: bench.node(legs[to])?,
+                    of: bench.element(*before),
+                }
+            }
+            Is::Base | Is::Pushes => {
+                all.push(None);
                 continue;
             }
             Is::Field(field) => {
-                let gate = package.ends[n + 1].0;
+                let gate = ends[n + 1].0;
                 let model = FieldModel {
                     threshold: Volt(field.threshold),
                     steepness: field.steepness(),
                 };
-                all.push(bench.field(model, [legs[from], legs[gate], legs[to]])?);
+                all.push(Some(
+                    bench.field(model, [legs[from], legs[gate], legs[to]])?,
+                ));
                 continue;
             }
-            Is::Base | Is::Pushes => continue,
         };
-        all.push(bench.part(element, legs[from], legs[to])?);
+        all.push(Some(bench.part(element, legs[from], legs[to])?));
     }
     Ok(all)
 }
@@ -878,20 +953,33 @@ fn lay(bench: &mut Bench, kind: Kind, legs: &[NetId]) -> Result<Vec<PartId>, Pro
 /// Puts a part on the bench, its legs on these nets.
 fn make(bench: &mut Bench, part: &Part, legs: &[NetId]) -> Result<Made, Problem> {
     let kind = part.kind;
-    let branches = lay(bench, kind, legs)?;
+    let package = kind.package();
+    // What is inside comes after the legs, and its code reaches it as it does
+    // one of them.
+    let mut all = legs.to_vec();
+    for point in &package.inside.points {
+        all.push(bench.net(format!("{} {point}", part.id)));
+    }
+    let ways = lay(bench, kind, &all)?;
+    let branches = ways[..package.branches.len()]
+        .iter()
+        .flatten()
+        .copied()
+        .collect();
     let works = protobench_parts::works(kind.package(), &kind.for_code());
     let works =
         works.map_err(|wrong| Problem::Unsound(format!("{}: {wrong}", kind.package().id)))?;
     let engine = works.as_ref().and_then(|works| works.engine());
     let engine = engine.map(|engine| bench.add_boxed(engine));
     if let Some(engine) = engine {
-        for (leg, net) in legs.iter().enumerate() {
+        for (leg, net) in all.iter().enumerate() {
             bench.connect(*net, engine, pin_of(leg))?;
         }
     }
     Ok(Made {
         kind,
         branches,
+        ways,
         works,
         engine,
         keys: (!kind.package().keys.is_empty()).then(Keys::default),

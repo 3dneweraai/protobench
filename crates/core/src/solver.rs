@@ -61,10 +61,11 @@ const STRIDE: f64 = 0.35;
 const LEAST: f64 = 2e-3;
 /// One that has nowhere to rest moves by this much, in volts.
 const ASTRAY: f64 = 0.1;
-/// It goes this far at once, in volts, where it is there long before anything
-/// else happens: so many times as fast as things happen.
-const HOP: f64 = 0.2;
-const SOON: f64 = 4.0;
+/// With less than this to go, in volts, it gets there in one step. And it only
+/// follows what goes no farther in a step, nor faster than this share of what it
+/// can.
+const NEAR: f64 = 0.2;
+const EASY: f64 = 0.1;
 /// What goes away from where it could rest, in volts a second, does not rest.
 const LEAVING: f64 = 1e-2;
 /// Rounds to find where they would rest, which there may be none of.
@@ -141,8 +142,8 @@ struct Piece {
     /// The steered legs in it, and those of them that take a while.
     steered: Vec<usize>,
     slow: Vec<usize>,
-    /// What those do now.
-    pace: Pace,
+    /// Whether those are on their way somewhere, and do not only follow.
+    is_going: bool,
     /// Whether the current of something in it is no straight line.
     bends: bool,
     dirty: bool,
@@ -168,22 +169,9 @@ struct Way {
 
 state!(value Way { speed, quickens, past, closing });
 
-/// How the legs of a piece that take a while to get somewhere go.
-#[derive(Debug, Clone, Copy, Default)]
-struct Pace {
-    /// Since when they are on their way, if they are.
-    since: Option<Time>,
-    /// How long they took the last time.
-    took: Option<Span>,
-    /// When something from outside last changed.
-    changed: Time,
-}
-
-state!(value Pace { since, took, changed });
-
 // What is known is only there to be fast, and nothing is dirty once settled.
 state!(struct Piece { next } leaves {
-    nodes, elements, ports, capacitors, steered, slow, pace, bends, dirty, known, oldest,
+    nodes, elements, ports, capacitors, steered, slow, is_going, bends, dirty, known, oldest,
 });
 
 impl State for Resistive {
@@ -230,7 +218,7 @@ impl State for Resistive {
             if let Element::Steered { steering, .. } = &netlist.elements[*slow] {
                 steering.volts.save(to);
             }
-            piece.pace.save(to);
+            piece.is_going.save(to);
             ways[*slow].save(to);
         }
     }
@@ -256,7 +244,7 @@ impl State for Resistive {
                 if let Element::Steered { steering, .. } = &mut self.netlist.elements[slow] {
                     steering.volts.restore(from)?;
                 }
-                piece.pace.restore(from)?;
+                piece.is_going.restore(from)?;
                 self.ways[slow].restore(from)?;
             }
         }
@@ -837,7 +825,6 @@ impl Resistive {
         let before = self.kept_junctions(index);
         let found = self.solve(index, capacitors, Aims::There);
         let is_found = found.is_ok();
-        let pace = self.pieces[index].pace;
         let (mut furthest, mut is_toward) = (0.0_f64, true);
         for &slow in &self.pieces[index].slow {
             let left = self.junctions[slow][1] - self.held[slow];
@@ -850,28 +837,17 @@ impl Resistive {
             furthest = furthest.max(left.abs());
             is_toward &= speed * left >= 0.0 || speed.abs() < LEAVING;
         }
-        let quiet = self.now - pace.changed;
-        let is_soon = pace
-            .took
-            .is_some_and(|took| quiet.as_secs_f64() > SOON * took.as_secs_f64());
         let is_still = self.pieces[index]
             .slow
             .iter()
             .all(|e| self.ways[*e].speed.abs() < LEAVING);
-        let arrives = is_toward
-            && (furthest < ARRIVED
-                || is_still
-                || (pace.since.is_none() && is_soon && furthest < HOP));
+        let arrives = is_toward && (furthest < ARRIVED || is_still);
         if let (Ok(held), true) = (found, arrives) {
             self.take(index, held, capacitors, Aims::There);
-            let now = self.now;
-            let pace = &mut self.pieces[index].pace;
-            if let Some(since) = pace.since.take() {
-                pace.took = Some(now - since);
-            }
+            self.pieces[index].is_going = false;
         } else {
             self.put_junctions(index, &before);
-            self.pieces[index].pace.since.get_or_insert(self.now);
+            self.pieces[index].is_going = true;
         }
         self.plan(index);
         Ok(())
@@ -879,7 +855,7 @@ impl Resistive {
 
     /// Whether the steered legs of a piece are not where they aim yet.
     fn is_on_its_way(&self, index: usize) -> bool {
-        self.pieces[index].pace.since.is_some()
+        self.pieces[index].is_going
     }
 
     fn is_at_rest(&self, index: usize) -> bool {
@@ -909,10 +885,11 @@ impl Resistive {
                 return None;
             }
             let is_new = way.quickens.is_infinite();
-            let near = left.abs() < HOP && (is_new || way.quickens <= 0.0);
+            let near =
+                left * way.speed > 0.0 && left.abs() < NEAR && (is_new || way.quickens <= 0.0);
             let seconds = match left * way.speed {
                 // It comes to rest, and all of that is one step.
-                on if on > 0.0 && near => log(2.0 * (left.abs() / ARRIVED).max(1.0)) * left.abs(),
+                _ if near => log(2.0 * (left.abs() / ARRIVED).max(1.0)) * left.abs(),
                 on if on > 0.0 => (STRIDE * left.abs()).max(LEAST),
                 // Away from where it could rest, ever faster.
                 _ if left.abs() > ARRIVED / 1e3 => STRIDE * left.abs(),
@@ -970,7 +947,7 @@ impl Resistive {
             self.put_junctions(index, &before);
             let after = self.solve(index, step, Aims::Held)?;
             self.take(index, after, step, Aims::Held);
-            self.pieces[index].pace.since = Some(self.now);
+            self.pieces[index].is_going = true;
         }
         if self.is_on_its_way(index) {
             self.work.seconds = 0.0;
@@ -988,7 +965,11 @@ impl Resistive {
             let is_slow = piece.slow.contains(element);
             let (end, now) = (On::of(was[0]).end, On::of(self.junctions[*element][0]).end);
             let moved = self.junctions[*element][1] - self.held[*element];
-            !is_slow || ((end == 0 || end == now) && moved.abs() < HOP)
+            let Element::Steered { steering, .. } = &self.netlist.elements[*element] else {
+                return true;
+            };
+            let most = NEAR.min(EASY * steering.slew * self.work.seconds);
+            !is_slow || ((end == 0 || end == now) && moved.abs() < most)
         })
     }
 
@@ -1307,7 +1288,6 @@ impl Circuit for Resistive {
         while let Some(index) = self.dirty.pop() {
             self.pieces[index].dirty = false;
             self.settle_piece(index)?;
-            self.pieces[index].pace.changed = self.now;
         }
         Ok(())
     }

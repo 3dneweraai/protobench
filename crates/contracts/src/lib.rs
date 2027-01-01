@@ -15,8 +15,8 @@ mod units;
 mod uses;
 
 pub use circuit::{
-    Change, Circuit, DiodeModel, Element, ElementId, FieldModel, Netlist, NodeId, PortId,
-    Side, Steering, TransistorModel,
+    Change, Circuit, DiodeModel, Element, ElementId, FieldModel, Netlist, NodeId, PortId, Side,
+    Steering, TransistorModel,
 };
 pub use engine::{
     Capability, Descriptor, Engine, EngineError, Fidelity, Input, Output, PinId, PinInfo,
