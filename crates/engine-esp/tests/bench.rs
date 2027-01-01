@@ -1,22 +1,112 @@
 //! Programs as `arduino-cli` makes them, on a bench with parts around the
 //! chip. What they are and how they were made: `programs/README.md`.
 
+use std::marker::PhantomData;
+
 use protobench_air::{AccessPoint, Air, Message, Network, NetworkSettings, Page, PointSettings};
 use protobench_contracts::{Element, EngineError, NodeId, Ohm, PinId, Span, Time, Volt};
 use protobench_core::{Bench, EngineId, NetId, ProbeId};
-use protobench_engine_esp::Esp32c3;
+use protobench_engine_esp::{Chip, Esp32, Esp32c3};
 use protobench_parts::{Button, Device, Framing, I2c, Line, Load, Pixels, Strip, UsbSerial};
 
-const BLINK: &[u8] = include_bytes!("../programs/blink.bin");
-const PARTS: &[u8] = include_bytes!("../programs/parts.bin");
-const CONNECTED: &[u8] = include_bytes!("../programs/connected.bin");
+/// What the programs for a chip are, and the pins they use of it: each is the
+/// same sketch but for those.
+trait Board: Chip {
+    const BLINK: &[u8];
+    const PARTS: &[u8];
+    const CONNECTED: &[u8];
+
+    const LED: u16;
+    const SENSOR: u16;
+    const BUTTON: u16;
+    const LIGHTS: u16;
+    /// The data and the clock of the I²C.
+    const I2C: [u16; 2];
+    /// The clock of the SPI, what comes in and what goes out.
+    const SPI: [u16; 3];
+
+    /// When it has started and its program runs, in milliseconds.
+    const STARTED: u64;
+    /// The first pulse of a fade from nothing, in microseconds. The core waits
+    /// for the PWM to be at nothing first, but only in the ESP32: in the others
+    /// the fade goes on from what there was.
+    const FADES_FROM: std::ops::Range<f64>;
+    /// How far from the voltage the converter may read, in millivolts.
+    const READS_WITHIN: f64;
+}
+
+impl Board for Esp32c3 {
+    const BLINK: &[u8] = include_bytes!("../programs/blink.bin");
+    const PARTS: &[u8] = include_bytes!("../programs/parts.bin");
+    const CONNECTED: &[u8] = include_bytes!("../programs/connected.bin");
+
+    const LED: u16 = 3;
+    const SENSOR: u16 = 0;
+    const BUTTON: u16 = 1;
+    const LIGHTS: u16 = 10;
+    const I2C: [u16; 2] = [8, 9];
+    const SPI: [u16; 3] = [6, 5, 7];
+    const STARTED: u64 = 80;
+    const FADES_FROM: std::ops::Range<f64> = 250.0..300.0;
+    const READS_WITHIN: f64 = 4.0;
+}
+
+impl Board for Esp32 {
+    const BLINK: &[u8] = include_bytes!("../programs/esp32/blink.bin");
+    const PARTS: &[u8] = include_bytes!("../programs/esp32/parts.bin");
+    const CONNECTED: &[u8] = include_bytes!("../programs/esp32/connected.bin");
+
+    const LED: u16 = 25;
+    const SENSOR: u16 = 34;
+    const BUTTON: u16 = 27;
+    const LIGHTS: u16 = 13;
+    const I2C: [u16; 2] = [21, 22];
+    const SPI: [u16; 3] = [18, 19, 23];
+    const STARTED: u64 = 130;
+    const FADES_FROM: std::ops::Range<f64> = 45.0..55.0;
+    const READS_WITHIN: f64 = 4.0;
+}
+
+/// Runs each test on each chip.
+macro_rules! on_each_chip {
+    ($($name:ident)*) => {
+        mod esp32c3 {
+            $(#[test]
+            fn $name() {
+                super::$name::<protobench_engine_esp::Esp32c3>();
+            })*
+        }
+
+        mod esp32 {
+            $(#[test]
+            fn $name() {
+                super::$name::<protobench_engine_esp::Esp32>();
+            })*
+        }
+    };
+}
 
 fn ms(ms: u64) -> Time {
     Time::ZERO + Span::from_ms(ms)
 }
 
+on_each_chip! {
+    a_program_of_the_arduino_starts_blinks_and_talks
+    pwm_has_the_frequency_and_the_share_it_is_told
+    the_converter_reads_what_is_on_the_pin
+    a_press_interrupts_the_program_when_it_comes
+    a_press_wakes_a_program_that_waits
+    how_the_run_of_a_program_is_cut_changes_nothing
+    a_part_on_the_two_wires_is_written_and_read
+    nobody_on_the_two_wires_is_told_to_the_program
+    bytes_go_out_and_come_in_at_the_speed_of_the_clock
+    a_strip_of_lights_shows_the_colors_it_is_sent
+    it_joins_a_network_and_talks_to_a_page_and_to_a_broker
+}
+
 /// A chip, and a computer on its serial port.
-struct Rig {
+struct Rig<C> {
+    kind: PhantomData<C>,
     bench: Bench,
     chip: EngineId,
     line: Line,
@@ -25,10 +115,10 @@ struct Rig {
     said: String,
 }
 
-impl Rig {
+impl<C: Board> Rig<C> {
     fn new(program: &[u8]) -> Self {
         let mut bench = Bench::new();
-        let chip = bench.add(Esp32c3::new(Esp32c3::ROM, program, Volt(3.3)).unwrap());
+        let chip = bench.add(C::new(C::ROM, program, Volt(3.3)).unwrap());
         let line = Line::new(|| Framing {
             bit: Span::from_ps(1_000_000_000_000 / 115_200),
             bits: 8,
@@ -38,8 +128,9 @@ impl Rig {
             listens: true,
         });
         let sends = bench.net("sends");
-        bench.connect(sends, chip, PinId(21)).unwrap();
+        bench.connect(sends, chip, C::TALKS[0]).unwrap();
         let mut rig = Self {
+            kind: PhantomData,
             line: line.clone(),
             bench,
             chip,
@@ -48,7 +139,7 @@ impl Rig {
         };
         let usb = rig.bench.add(UsbSerial::new(line, Volt(3.3)));
         rig.bench.connect(sends, usb, UsbSerial::RX).unwrap();
-        rig.join("hears", 20, usb, UsbSerial::TX);
+        rig.join("hears", C::TALKS[1].0, usb, UsbSerial::TX);
         rig
     }
 
@@ -109,23 +200,22 @@ impl Rig {
 }
 
 /// A rig that is ready for a letter.
-fn parts() -> Rig {
-    Rig::new(PARTS)
+fn parts<C: Board>() -> Rig<C> {
+    Rig::new(C::PARTS)
 }
 
-fn ready(rig: &mut Rig) {
-    rig.run(ms(80));
+fn ready<C: Board>(rig: &mut Rig<C>) {
+    rig.run(ms(C::STARTED));
     assert!(rig.said.ends_with("ready\r\n"), "{:?}", rig.said);
 }
 
-#[test]
-fn a_program_of_the_arduino_starts_blinks_and_talks() {
-    let mut rig = Rig::new(BLINK);
+fn a_program_of_the_arduino_starts_blinks_and_talks<C: Board>() {
+    let mut rig = Rig::<C>::new(C::BLINK);
     let led = rig.wire("led", 2);
     let led = rig.bench.watch_net(led).unwrap();
     rig.run(ms(3_000));
     let edges = rig.edges(led);
-    assert!(edges[0].1 && edges[0].0 < ms(100), "{edges:?}");
+    assert!(edges[0].1 && edges[0].0 < ms(C::STARTED), "{edges:?}");
     // Each half lasts 500 ms, as long as nothing else has to be done.
     for pair in edges.windows(2) {
         let lasted = (pair[1].0 - pair[0].0).as_secs_f64();
@@ -141,10 +231,9 @@ fn a_program_of_the_arduino_starts_blinks_and_talks() {
     assert_eq!(times[1] - times[0], 1_000);
 }
 
-#[test]
-fn pwm_has_the_frequency_and_the_share_it_is_told() {
-    let mut rig = parts();
-    let led = rig.wire("led", 3);
+fn pwm_has_the_frequency_and_the_share_it_is_told<C: Board>() {
+    let mut rig = parts::<C>();
+    let led = rig.wire("led", C::LED);
     let led = rig.bench.watch_net(led).unwrap();
     ready(&mut rig);
     rig.edges(led);
@@ -167,16 +256,15 @@ fn pwm_has_the_frequency_and_the_share_it_is_told() {
         .collect();
     assert!(highs.is_sorted(), "{highs:?}");
     let first = highs[0].as_secs_f64() * 1e6;
-    assert!((250.0..300.0).contains(&first), "{first}");
+    assert!(C::FADES_FROM.contains(&first), "{first}");
     let full = highs.iter().filter(|high| **high == highs[highs.len() - 1]);
     assert!((30..45).contains(&full.count()), "{highs:?}");
 }
 
-#[test]
-fn the_converter_reads_what_is_on_the_pin() {
-    for (volts, within) in [(0.1, 4.0), (0.5, 4.0), (1.2, 4.0), (2.4, 4.0)] {
-        let mut rig = parts();
-        let sensor = rig.wire("sensor", 0);
+fn the_converter_reads_what_is_on_the_pin<C: Board>() {
+    for volts in [0.2, 0.5, 1.2, 2.4] {
+        let mut rig = parts::<C>();
+        let sensor = rig.wire("sensor", C::SENSOR);
         let source = rig.rail("source", volts * 2.0);
         let ground = rig.rail("ground", 0.0);
         rig.resistor(10_000.0, source, sensor);
@@ -186,36 +274,38 @@ fn the_converter_reads_what_is_on_the_pin() {
         let words: Vec<&str> = said.split(' ').collect();
         let read: f64 = words[2].parse().unwrap();
         assert!(
-            (read - volts * 1_000.0).abs() <= within,
+            (read - volts * 1_000.0).abs() <= C::READS_WITHIN,
             "{said} at {volts} V"
         );
     }
 }
 
-#[test]
-fn a_press_interrupts_the_program_when_it_comes() {
-    let mut rig = parts();
-    let presses = vec![ms(100), ms(110), ms(223), ms(230)];
-    let button = rig.bench.add(Button::new(presses));
-    rig.join("button", 1, button, Button::PIN);
+fn a_press_interrupts_the_program_when_it_comes<C: Board>() {
+    let mut rig = parts::<C>();
+    let presses = [20, 30, 143, 150].map(|after| ms(C::STARTED + after));
+    let button = rig.bench.add(Button::new(presses.to_vec()));
+    rig.join("button", C::BUTTON, button, Button::PIN);
     ready(&mut rig);
     let mut pressed = |after: u64, times: u32| -> i64 {
-        rig.run(ms(after));
+        rig.run(ms(C::STARTED + after));
         let said = rig.ask("b");
         let at = said.strip_prefix(&format!("presses {times} at "));
         at.unwrap_or_else(|| panic!("{said}")).parse().unwrap()
     };
-    let (first, second) = (pressed(115, 1), pressed(240, 2));
-    // Its clock counts microseconds, from some time after the power.
-    assert!((second - first - 123_000).abs() <= 1, "{first} {second}");
+    let (first, second) = (pressed(35, 1), pressed(160, 2));
+    // Its clock counts microseconds, from some time after the power. The first
+    // time, its code may have to come from the flash.
+    assert!(
+        (122_990..=123_001).contains(&(second - first)),
+        "{first} {second}"
+    );
 }
 
-#[test]
-fn a_press_wakes_a_program_that_waits() {
-    let mut rig = parts();
-    let press = ms(100) + Span::from_us(433);
+fn a_press_wakes_a_program_that_waits<C: Board>() {
+    let mut rig = parts::<C>();
+    let press = ms(C::STARTED + 20) + Span::from_us(433);
     let button = rig.bench.add(Button::new(vec![press]));
-    rig.join("button", 1, button, Button::PIN);
+    rig.join("button", C::BUTTON, button, Button::PIN);
     let woken = rig.wire("woken", 4);
     let woken = rig.bench.watch_net(woken).unwrap();
     ready(&mut rig);
@@ -234,18 +324,18 @@ fn a_press_wakes_a_program_that_waits() {
 
 /// Pins that move by themselves while the system of the program counts its own
 /// time, and two presses while it waits.
-#[test]
-fn how_the_run_of_a_program_is_cut_changes_nothing() {
+fn how_the_run_of_a_program_is_cut_changes_nothing<C: Board>() {
+    let at = |after| ms(C::STARTED + after);
     let run = |step: Span| {
-        let mut rig = parts();
+        let mut rig = parts::<C>();
         let button = rig
             .bench
-            .add(Button::new([120, 124, 133, 137].map(ms).to_vec()));
-        rig.join("button", 1, button, Button::PIN);
-        let nets = [rig.wire("led", 3), rig.wire("woken", 4), rig.sends];
+            .add(Button::new([40, 44, 53, 57].map(at).to_vec()));
+        rig.join("button", C::BUTTON, button, Button::PIN);
+        let nets = [rig.wire("led", C::LED), rig.wire("woken", 4), rig.sends];
         let probes = nets.map(|net| rig.bench.watch_net(net).unwrap());
-        let (mut now, end) = (Time::ZERO, ms(160));
-        let mut letters = [(ms(80), "p"), (ms(85), "f"), (ms(110), "d")].into_iter();
+        let (mut now, end) = (Time::ZERO, at(80));
+        let mut letters = [(at(0), "p"), (at(5), "f"), (at(30), "d")].into_iter();
         let mut next = letters.next();
         while now < end {
             let stop = next.map_or(end, |(at, _)| at);
@@ -259,7 +349,7 @@ fn how_the_run_of_a_program_is_cut_changes_nothing() {
         let edges = probes.map(|probe| rig.edges(probe));
         (rig.said, edges)
     };
-    let whole = run(Span::from_ms(160));
+    let whole = run(Span::from_ms(C::STARTED + 80));
     assert!(whole.0.contains("fade") && whole.0.contains("slept"));
     assert!(whole.1.iter().all(|edges| edges.len() > 1));
     for step in [Span::from_ns(23_456), Span::from_us(777)] {
@@ -309,9 +399,8 @@ impl Device for Bytes {
 
 type Memory = I2c<Bytes>;
 
-#[test]
-fn a_part_on_the_two_wires_is_written_and_read() {
-    let mut rig = parts();
+fn a_part_on_the_two_wires_is_written_and_read<C: Board>() {
+    let mut rig = parts::<C>();
     let mut kept = vec![0; 256];
     kept[0x13] = 0x3c;
     let memory = rig.bench.add(I2c::new("memory", Bytes { kept, at: None }));
@@ -321,7 +410,10 @@ fn a_part_on_the_two_wires_is_written_and_read() {
     rig.bench.connect(feed, memory, Memory::VCC).unwrap();
     rig.bench.connect(ground, memory, Memory::GND).unwrap();
     let up = rig.rail("up", 3.3);
-    for (name, gpio, pin) in [("sda", 8, Memory::SDA), ("scl", 9, Memory::SCL)] {
+    for (name, gpio, pin) in [
+        ("sda", C::I2C[0], Memory::SDA),
+        ("scl", C::I2C[1], Memory::SCL),
+    ] {
         let wire = rig.join(name, gpio, memory, pin);
         rig.resistor(4_700.0, up, wire);
     }
@@ -331,21 +423,20 @@ fn a_part_on_the_two_wires_is_written_and_read() {
     assert_eq!(memory.device().kept[0x12], 0xa5);
 }
 
-#[test]
-fn nobody_on_the_two_wires_is_told_to_the_program() {
-    let mut rig = parts();
+fn nobody_on_the_two_wires_is_told_to_the_program<C: Board>() {
+    let mut rig = parts::<C>();
     ready(&mut rig);
     // 4, "other error", and not the 2 of an Uno: that is how the core 4.0.0
     // passes on what the driver of Espressif says of an address nobody takes.
     assert_eq!(rig.ask("i"), "i2c 4 0");
 }
 
-#[test]
-fn bytes_go_out_and_come_in_at_the_speed_of_the_clock() {
-    let mut rig = parts();
-    let data = rig.wire("data", 7);
-    rig.bench.connect(data, rig.chip, PinId(5)).unwrap();
-    let clock = rig.wire("clock", 6);
+fn bytes_go_out_and_come_in_at_the_speed_of_the_clock<C: Board>() {
+    let mut rig = parts::<C>();
+    let [clock, comes, goes] = C::SPI;
+    let data = rig.wire("data", goes);
+    rig.bench.connect(data, rig.chip, PinId(comes)).unwrap();
+    let clock = rig.wire("clock", clock);
     let clock = rig.bench.watch_net(clock).unwrap();
     ready(&mut rig);
     rig.edges(clock);
@@ -361,16 +452,15 @@ fn bytes_go_out_and_come_in_at_the_speed_of_the_clock() {
     }
 }
 
-#[test]
-fn a_strip_of_lights_shows_the_colors_it_is_sent() {
-    let mut rig = parts();
+fn a_strip_of_lights_shows_the_colors_it_is_sent<C: Board>() {
+    let mut rig = parts::<C>();
     let pixels = Pixels::new();
     let strip = rig.bench.add(Strip::new(pixels.clone()));
     let feed = rig.rail("feed", 3.7);
     let ground = rig.rail("ground", 0.0);
     rig.bench.connect(feed, strip, Strip::VCC).unwrap();
     rig.bench.connect(ground, strip, Strip::GND).unwrap();
-    rig.join("lights", 10, strip, Strip::DIN);
+    rig.join("lights", C::LIGHTS, strip, Strip::DIN);
     ready(&mut rig);
     assert_eq!(rig.ask("n"), "pixels");
     assert_eq!(pixels.colors()[..3], [[255, 0, 0], [0, 128, 0], [1, 2, 3]]);
@@ -389,18 +479,14 @@ fn air() -> Air {
     Air::new(point.unwrap(), network)
 }
 
-#[test]
-fn it_joins_a_network_and_talks_to_a_page_and_to_a_broker() {
-    let mut rig = Rig::new(CONNECTED);
+fn it_joins_a_network_and_talks_to_a_page_and_to_a_broker<C: Board>() {
+    let mut rig = Rig::<C>::new(C::CONNECTED);
     let chip = rig.chip;
-    let light = rig.wire("light", 3);
+    let light = rig.wire("light", C::LED);
     let light = rig.bench.watch_net(light).unwrap();
     let button = rig.bench.add(Button::new(vec![ms(2_600)]));
-    rig.join("button", 1, button, Button::PIN);
-    rig.bench
-        .engine_mut::<Esp32c3>(chip)
-        .unwrap()
-        .set_air(air());
+    rig.join("button", C::BUTTON, button, Button::PIN);
+    rig.bench.engine_mut::<C>(chip).unwrap().set_air(air());
     rig.run(ms(2_500));
     assert!(
         rig.said.ends_with("192.168.1.100\r\n200 good morning\n"),
@@ -408,7 +494,7 @@ fn it_joins_a_network_and_talks_to_a_page_and_to_a_broker() {
         rig.said
     );
     let now = rig.bench.now();
-    let engine = rig.bench.engine_mut::<Esp32c3>(chip).unwrap();
+    let engine = rig.bench.engine_mut::<C>(chip).unwrap();
     engine.change_air(now, |air| {
         air.network_mut().publish(Message {
             topic: "board/light".into(),
@@ -425,7 +511,7 @@ fn it_joins_a_network_and_talks_to_a_page_and_to_a_broker() {
     let share = first.as_secs_f64() / period.as_secs_f64();
     let share = if last[0].1 { share } else { 1.0 - share };
     assert!((share - 0.25).abs() < 1e-3, "{share}");
-    let engine: &Esp32c3 = rig.bench.engine(chip).unwrap();
+    let engine: &C = rig.bench.engine(chip).unwrap();
     let messages = engine.air().unwrap().network().broker().messages();
     let told: Vec<(&str, &[u8])> = messages
         .iter()

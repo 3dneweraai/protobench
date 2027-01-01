@@ -1,20 +1,22 @@
-# The ESP32-C3
+# The ESP32 and the ESP32-C3
 
-`crates/engine-esp` runs programs for the ESP32-C3 as `arduino-cli` leaves them:
+`crates/engine-esp` runs programs for these two as `arduino-cli` leaves them:
 the whole flash, with the second bootloader, the table of partitions and the
 program, and nothing in it changed. What it starts is the ROM of the chip, as
 Espressif publishes it, and the ROM starts the rest.
 
-Only the ESP32-C3 is here. The ESP32 itself has another processor, two of them,
-and is not simulated: nothing in the window offers either yet.
+The ESP32 is the one with two Xtensa LX6 processors, at revision 3, with 4 MB of
+flash, as in the modules sold as ESP32-WROOM-32E. The ESP32-C3 has one RISC-V
+processor. Nothing in the window offers either yet.
 
 ## Running a program by hand
 
 ```sh
-cargo run --release -p protobench-engine-esp --bin esp32c3 -- blink.ino.merged.bin --for 3000 --pins
+cargo run --release -p protobench-engine-esp --bin esp -- blink.ino.merged.bin --for 3000 --pins
 ```
 
-It prints what the program says on its serial port, and with `--pins` each change
+The beginning of the file says which of the two it is for. It prints what the
+program says on its serial port, and with `--pins` each change
 of a pin. `--type`, `--down` and `--up` do what a person does; `--network`,
 `--password`, `--name` and `--page` put a Wi-Fi network around the board. With no
 argument it says them all. It ends with an error at the first thing a program
@@ -22,9 +24,17 @@ does that is not simulated, and names it.
 
 ## How it is made
 
-The processor, in `riscv`, knows nothing of what is around it but a bus. It
-takes a program to pieces that run with no question in between, up to the next
+The processors, in `riscv` and `xtensa`, know nothing of what is around them but
+a bus. Each takes a program to pieces that run with no question in between, up to the next
 jump, and keeps them until the memory they came from changes.
+
+What is the same in both chips is written once, in `blocks`, and takes the map of
+its registers from the chip: `c3.rs`, or `esp32.rs` and what is beside it.
+
+The two processors of the ESP32 run one at a time, always the one that is behind.
+In memory one may be up to 256 cycles ahead of the other, by slices that begin at
+the same cycles in every run. A register is only touched by the one that is
+behind, so what they ask of the blocks comes in the order of the cycles.
 
 Time is a count of ticks of 960 MHz, of which every clock of the chip is a whole
 number. Each block says when it next does something by itself, and the processor
@@ -64,8 +74,12 @@ yet. That is weaker than what the Uno has.
 
 Its fidelity is `Instruction`: what a program does is right, and when, to about
 what a delay asks for. How many cycles each instruction takes is the usual
-number, and not one that was measured. What waits for the flash is not counted
-as the chip has it.
+number, and not one that was measured.
+
+In the ESP32, code that is not in the cache takes 1.9 µs a line to come from the
+flash, which is counted from what goes on the wires at the speed the Arduino IDE
+sets, and was not measured. Data read from the flash does not wait, and in the
+ESP32-C3 nothing does.
 
 ## What stops a run
 
@@ -110,7 +124,7 @@ as the chip has it.
 
 ## At the start of the serial port
 
-`Serial.begin()` of the core 4.0.0 leaves GPIO21 low for some 9 µs before it
-gives it to the port. A computer at 115200 baud takes that for the start of a
+`Serial.begin()` of the core 4.0.0 leaves the pin it talks on low for some 9 µs
+in the ESP32-C3, and for longer in the ESP32, before it gives it to the port. A computer at 115200 baud takes that for the start of a
 byte, and may read the first bytes wrong. It is the program that does it, and
 the bench shows it.

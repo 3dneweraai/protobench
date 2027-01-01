@@ -1,40 +1,6 @@
-use protobench_contracts::{Drive, Ohm, Unfit, Value, Volt, state};
+use protobench_contracts::{Drive, Ohm, Volt, state};
 
-use super::{Block, bit, bits};
-
-/// The signals between the peripherals and the pins: the level of each, and
-/// whether whoever makes it drives it now.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) struct Signals {
-    pub(crate) level: u128,
-    pub(crate) driven: u128,
-}
-
-impl Value for Signals {
-    fn to_state(&self, to: &mut Vec<u8>) {
-        for all in [self.level, self.driven] {
-            [all as u64, (all >> 64) as u64].to_state(to);
-        }
-    }
-
-    fn from_state(from: &mut &[u8]) -> Result<Self, Unfit> {
-        let mut next = || {
-            let [low, high]: [u64; 2] = Value::from_state(from)?;
-            Ok(u128::from(low) | u128::from(high) << 64)
-        };
-        Ok(Self {
-            level: next()?,
-            driven: next()?,
-        })
-    }
-}
-
-impl Signals {
-    pub(crate) const fn put(&mut self, signal: u8, level: bool, driven: bool) {
-        self.level = self.level & !(1 << signal) | (level as u128) << signal;
-        self.driven = self.driven & !(1 << signal) | (driven as u128) << signal;
-    }
-}
+use super::{Block, Signals, bit, bits};
 
 /// How the pins of a chip are laid out: which signals reach which pin with
 /// nothing in between.
@@ -188,7 +154,7 @@ impl Pins {
     }
 
     /// How a pin drives, given what the peripherals do.
-    pub(crate) fn drive(&self, pin: usize, signals: Signals) -> Drive {
+    pub(crate) fn drive(&self, pin: usize, signals: &Signals) -> Drive {
         if bit(self.map.taken, pin as u32) {
             return Drive::HighZ;
         }
@@ -199,12 +165,7 @@ impl Pins {
             .direct
             .iter()
             .find(|direct| usize::from(direct.0) == pin && direct.1 == function);
-        let of = |signal: u32| {
-            (
-                signals.level >> signal & 1 != 0,
-                signals.driven >> signal & 1 != 0,
-            )
-        };
+        let of = |signal| signals.get(signal);
         let (level, driven) = match direct {
             Some(direct) if direct.3 => of(direct.2.into()),
             Some(_) => (false, false),

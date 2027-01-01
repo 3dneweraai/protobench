@@ -53,6 +53,11 @@ pub(crate) struct Dport {
 
 state!(struct Dport { kept, maps, asks, lines } leaves {});
 
+/// Which of the two caches a write tells to forget all it has.
+pub(super) fn forgets(at: u32, value: u32) -> Option<usize> {
+    CACHES.iter().position(|one| *one == at && bit(value, 4))
+}
+
 impl Dport {
     pub(crate) fn new() -> Self {
         Self {

@@ -13,13 +13,18 @@
 #![allow(clippy::match_same_arms)]
 
 pub mod riscv;
+pub mod xtensa;
 
 mod blocks;
 mod c3;
+mod chip;
+mod esp32;
 mod memory;
 mod pace;
 mod radio;
 mod rom;
 
-pub use c3::{ChipError, Esp32c3};
+pub use c3::Esp32c3;
+pub use chip::{Chip, ChipError};
+pub use esp32::Esp32;
 pub use rom::RomError;

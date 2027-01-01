@@ -1,6 +1,7 @@
 use protobench_contracts::{Drive, Ohm, Volt, state};
 
-use crate::blocks::{Block, PULL, STRENGTHS, bit, bits};
+use super::pads::Pads;
+use crate::blocks::{Block, PULL, STRENGTHS, Signals, bit, bits};
 
 /// How many pins there are, by the highest number of one.
 pub(crate) const PINS: usize = 40;
@@ -19,6 +20,10 @@ const ONLY_HEARD: u64 = 0xfc << 32;
 const TAKEN: u64 = 0x3f << 6;
 /// Those there are.
 const THERE: u64 = 0xff_0fff_ffff;
+
+/// What the converter to analog gives a voltage through, in ohms: a guess, as
+/// the datasheet has no number for it.
+const GIVER: f64 = 600.0;
 
 const INPUT: u32 = 9;
 const UP: u32 = 8;
@@ -45,48 +50,15 @@ const DIRECT: &[(u8, u32, u8, bool)] = &[
     (23, 1, 65, true),
 ];
 
-/// The levels of the 256 signals between the peripherals and the pins, and
-/// which of them are driven.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Wires {
-    level: [u64; 4],
-    driven: [u64; 4],
-}
-
-state!(value Wires { level, driven });
-
-impl Wires {
-    pub(crate) const fn new() -> Self {
-        Self {
-            level: [0; 4],
-            driven: [0; 4],
-        }
-    }
-
-    pub(crate) const fn put(&mut self, signal: u8, level: bool, driven: bool) {
-        let (word, at) = ((signal / 64) as usize, signal % 64);
-        self.level[word] = self.level[word] & !(1 << at) | (level as u64) << at;
-        self.driven[word] = self.driven[word] & !(1 << at) | (driven as u64) << at;
-    }
-
-    const fn get(&self, signal: u32) -> (bool, bool) {
-        let (word, at) = (signal as usize / 64 % 4, signal % 64);
-        (
-            self.level[word] >> at & 1 != 0,
-            self.driven[word] >> at & 1 != 0,
-        )
-    }
-}
-
-/// A resistor or the output of the always-on part on a pin, which that part
-/// says and not the settings of the pin.
+/// What the always-on part does to a pin it reaches.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub(crate) struct Pad {
-    pub(crate) up: bool,
-    pub(crate) down: bool,
-    /// It is the always-on part's: the rest of the chip does not see it.
-    pub(crate) taken: bool,
-    /// The voltage the converter to analog gives.
+    /// Its resistors up and down, which are that part's and not those of the
+    /// settings of the pin.
+    pub(crate) pulls: Option<(bool, bool)>,
+    /// The rest of the chip does not see the pin.
+    pub(crate) is_taken: bool,
+    /// How much of the supply the converter to analog gives.
     pub(crate) gives: Option<f64>,
 }
 
@@ -106,11 +78,14 @@ pub(crate) struct Pins {
     leads_out: [u32; PINS],
     straps: u32,
     /// Settings that do nothing here.
-    rest: [u32; 3],
+    rest: [u32; 4],
+    pads: Pads,
+    /// The pins that are heard, which the settings and the pads say.
+    on: u64,
 }
 
 state!(struct Pins {
-    out, enable, level, status, conf, mux, leads_in, leads_out, straps, rest,
+    out, enable, level, status, conf, mux, leads_in, leads_out, straps, rest, pads, on,
 } leaves { supply });
 
 /// Which half of a register of 40 bits a word is.
@@ -149,7 +124,9 @@ impl Pins {
             leads_in: vec![0; 256],
             leads_out: [0x100; PINS],
             straps,
-            rest: [0; 3],
+            rest: [0; 4],
+            pads: Pads::new(),
+            on: 0,
         };
         pins.reset();
         pins
@@ -159,46 +136,62 @@ impl Pins {
         (self.out, self.enable, self.status) = (0, 0, 0);
         (self.conf, self.leads_out) = ([0; PINS], [0x100; PINS]);
         self.leads_in.fill(0);
-        // Table 4-3 of the manual: each hears, some with a resistor.
+        // As the real ones were read by esp32sim (its docs, evidence of
+        // `io-mux-reset`), which is not all as the table of the manual says.
         for (pin, mux) in self.mux.iter_mut().enumerate() {
             *mux = MIDDLE
                 | match pin {
-                    0 | 1 | 3 | 5..=11 | 13..=15 => LISTENS | 1 << UP,
+                    0 | 1 | 3 | 5..=11 | 15 => LISTENS | 1 << UP,
                     2 | 4 | 12 => LISTENS | 1 << DOWN,
-                    34..=39 => 0,
+                    24..=26 | 28.. => 0,
                     _ => LISTENS,
                 };
         }
+        self.set_on();
+    }
+
+    fn set_on(&mut self) {
+        self.on = (0..PINS).fold(0, |on, pin| {
+            let is_on = bit(self.mux[pin], INPUT) && !self.pads.pad(pin).is_taken;
+            on | u64::from(is_on) << pin
+        }) & THERE;
     }
 
     /// As when power comes, with nothing outside yet.
     pub(crate) fn power(&mut self) {
         self.level = 0;
-        self.rest = [0; 3];
+        self.rest = [0; 4];
+        self.pads = Pads::new();
         self.reset();
     }
 
     /// Takes the voltage on a pin: a high level from three quarters of the
     /// supply on, a low one up to a quarter, and in between what it was.
-    pub(crate) fn hear(&mut self, pin: usize, voltage: Option<Volt>, pad: Pad) {
+    pub(crate) fn hear(&mut self, pin: usize, voltage: Option<Volt>) {
         let was = self.level;
         let up = match voltage {
             Some(voltage) if voltage.0 >= 0.75 * self.supply => true,
             Some(voltage) if voltage.0 <= 0.25 * self.supply => false,
             Some(_) => was >> pin & 1 != 0,
             // Nothing holds it but what is inside.
-            None => pad.up || bit(self.mux[pin], UP),
+            None => self.pulls(pin).0,
         };
         self.level = was & !(1 << pin) | u64::from(up) << pin;
         self.watch(was);
     }
 
+    /// Whether a pin is pulled up, and down.
+    fn pulls(&self, pin: usize) -> (bool, bool) {
+        let mux = self.mux[pin];
+        self.pads
+            .pad(pin)
+            .pulls
+            .unwrap_or((bit(mux, UP), bit(mux, DOWN)))
+    }
+
     /// What the program reads: the pins whose input is on.
-    fn seen(&self, level: u64) -> u64 {
-        let on = (0..PINS).fold(0, |on, pin| {
-            on | u64::from(self.mux[pin] >> INPUT & 1) << pin
-        });
-        level & on & THERE
+    const fn seen(&self, level: u64) -> u64 {
+        level & self.on
     }
 
     /// Raises the interrupts of the pins, given the levels before.
@@ -241,7 +234,9 @@ impl Pins {
             DIRECT
                 .iter()
                 .find(|direct| {
-                    direct.2 == signal && bits(self.mux[usize::from(direct.0)], 12, 3) == direct.1
+                    !direct.3
+                        && direct.2 == signal
+                        && bits(self.mux[usize::from(direct.0)], 12, 3) == direct.1
                 })
                 .is_none_or(|direct| level >> direct.0 & 1 != 0)
         };
@@ -249,10 +244,11 @@ impl Pins {
     }
 
     /// How a pin drives, given what the peripherals do.
-    pub(crate) fn drive(&self, pin: usize, wires: &Wires, pad: Pad) -> Drive {
+    pub(crate) fn drive(&self, pin: usize, signals: &Signals) -> Drive {
         if TAKEN >> pin & 1 != 0 || THERE >> pin & 1 == 0 {
             return Drive::HighZ;
         }
+        let pad = self.pads.pad(pin);
         if let Some(volts) = pad.gives {
             return Drive::Source {
                 voltage: Volt(volts * self.supply),
@@ -265,8 +261,8 @@ impl Pins {
             .iter()
             .find(|direct| usize::from(direct.0) == pin && direct.1 == function);
         let (level, driven) = match direct {
-            _ if pad.taken || ONLY_HEARD >> pin & 1 != 0 => (false, false),
-            Some(direct) if direct.3 => wires.get(direct.2.into()),
+            _ if pad.is_taken || ONLY_HEARD >> pin & 1 != 0 => (false, false),
+            Some(direct) if direct.3 => signals.get(direct.2.into()),
             Some(_) => (false, false),
             None if function == 2 || (function == 0 && !matches!(pin, 12..=15)) => {
                 let lead = self.leads_out[pin];
@@ -275,7 +271,7 @@ impl Pins {
                 let (level, driven) = if signal >= 0x100 {
                     (self.out >> pin & 1 != 0, enabled)
                 } else {
-                    let (level, driven) = wires.get(signal);
+                    let (level, driven) = signals.get(signal);
                     (level, if bit(lead, 10) { enabled } else { driven })
                 };
                 (level != bit(lead, 9), driven != bit(lead, 11))
@@ -290,7 +286,7 @@ impl Pins {
                 resistance: Ohm(STRENGTHS[bits(mux, 10, 2) as usize]),
             };
         }
-        match (pad.up || bit(mux, UP), pad.down || bit(mux, DOWN)) {
+        match self.pulls(pin) {
             (false, false) => Drive::HighZ,
             (true, true) => Drive::Source {
                 voltage: Volt(self.supply / 2.0),
@@ -328,24 +324,28 @@ impl Pins {
             0
         };
         self.mux[pin] = value & !none;
+        self.set_on();
         self.watch(self.level);
         Some(())
     }
 
-    /// Whether a pin asks the second processor and the first.
-    pub(crate) fn asks_of(&self) -> [bool; 2] {
-        [self.rings(15) != 0, self.rings(13) != 0]
+    /// What the always-on part does to the pins, in the block of that part.
+    pub(crate) fn read_pads(&mut self, at: u32) -> Option<u32> {
+        self.pads.read(at, 0)
     }
 
-    /// Whether one asks with the interrupt that is not held back.
-    pub(crate) fn shouts_at(&self) -> [bool; 2] {
-        [self.rings(16) != 0, self.rings(14) != 0]
+    pub(crate) fn write_pads(&mut self, at: u32, value: u32) -> Option<()> {
+        self.pads.write(at, value, 0)?;
+        self.set_on();
+        self.watch(self.level);
+        Some(())
+    }
+
+    /// Whether a pin asks with the interrupt that is not held back.
+    pub(crate) fn shouts(&self) -> bool {
+        self.rings(16) != 0 || self.rings(14) != 0
     }
 }
-
-/// What is left of the supply when the converter to analog gives a current: the
-/// datasheet has no number for it, and this is that of a buffer of this kind.
-const GIVER: f64 = 600.0;
 
 impl Block for Pins {
     fn read(&mut self, at: u32, _: u64) -> Option<u32> {
@@ -372,6 +372,9 @@ impl Block for Pins {
             0x88..0x128 => self.conf[word - 0x88 / 4],
             0x130..0x530 => self.leads_in[word - 0x130 / 4],
             0x530..0x5d0 => self.leads_out[word - 0x530 / 4],
+            // The outputs that go by how dense they are: only whether their
+            // clock is on.
+            0xf24 => self.rest[3],
             _ => return None,
         })
     }
@@ -401,8 +404,34 @@ impl Block for Pins {
             }
             0x130..0x530 => self.leads_in[word - 0x130 / 4] = value,
             0x530..0x5d0 => self.leads_out[word - 0x530 / 4] = value,
+            0xf24 => self.rest[3] = value,
             _ => return None,
         }
         Some(())
+    }
+
+    /// Whether a pin asks. Both processors hear the same line: which of them a
+    /// pin asks is for its program to look at.
+    fn asks(&self) -> bool {
+        self.rings(15) != 0 || self.rings(13) != 0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_goes_out_is_not_heard_by_who_sends_it() {
+        let mut pins = Pins::new(Volt(3.3), 0);
+        // The serial port on its own pins, 1 and 3, with no matrix between.
+        for pin in [1, 3] {
+            pins.write_mux(PLACES[pin].into(), LISTENS).unwrap();
+        }
+        pins.hear(1, Some(Volt(0.0)));
+        pins.hear(3, Some(Volt(3.3)));
+        assert!(pins.heard(14));
+        pins.hear(3, Some(Volt(0.0)));
+        assert!(!pins.heard(14));
     }
 }

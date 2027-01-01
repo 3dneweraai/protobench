@@ -1,8 +1,9 @@
 # Programs the engine is tested with
 
 Each `.bin` is what the sketch beside it becomes: the whole flash of an
-ESP32-C3, from address 0 to the last byte that is not `ff`. Nothing in them was
-changed after the build.
+ESP32-C3, or of an ESP32 in `esp32`, from address 0 to the last byte that is not
+`ff`. Nothing in them was changed after the build. The sketches of the two chips
+are the same but for the pins they use.
 
 | Program | What it is for |
 | --- | --- |
@@ -23,11 +24,13 @@ arduino-cli lib install "Adafruit NeoPixel@1.16.0" "PubSubClient@2.8"
 arduino-cli compile -b esp32:esp32:esp32c3 --output-dir out blink
 ```
 
+For those in `esp32`, the board is `esp32:esp32:esp32`.
+
 The flash is `out/blink.ino.merged.bin`, without the `ff` at its end. To run one
 by hand:
 
 ```sh
-cargo run --release -p protobench-engine-esp --bin esp32c3 -- \
+cargo run --release -p protobench-engine-esp --bin esp -- \
   crates/engine-esp/programs/blink.bin --for 3000 --pins
 ```
 

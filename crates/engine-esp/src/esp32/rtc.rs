@@ -52,9 +52,11 @@ pub(crate) struct Rtc {
     bite: Option<Bite>,
     /// The program asked to start again: all of it, or the first processor.
     again: Option<Bite>,
+    /// Or the second.
+    starts_second: bool,
 }
 
-state!(struct Rtc { kept, told, flags, dog, bite, again } leaves {});
+state!(struct Rtc { kept, told, flags, dog, bite, again, starts_second } leaves {});
 
 impl Rtc {
     pub(crate) fn new() -> Self {
@@ -88,6 +90,7 @@ impl Rtc {
             dog: Watchdog::default(),
             bite: None,
             again: None,
+            starts_second: false,
         };
         rtc.dog.count(TICKS * 1024 / SLOW);
         rtc.start(Cause::Power, 0);
@@ -141,9 +144,9 @@ impl Rtc {
         [(2, 26), (0, 20)].map(|(from, to)| bits(low, from, 2) == 2 && bits(high, to, 6) == 0x21)
     }
 
-    /// Whether the program holds the second processor at its start from here.
-    pub(crate) fn is_second_held(&self) -> bool {
-        bit(self.kept.get(OPTIONS), 4)
+    /// Whether the program asked for the second processor to start again, once.
+    pub(crate) const fn starts_second(&mut self) -> bool {
+        std::mem::replace(&mut self.starts_second, false)
     }
 
     fn set_dog(&mut self) {
@@ -175,7 +178,8 @@ impl Block for Rtc {
     fn write(&mut self, at: u32, value: u32, now: u64) -> Option<()> {
         match at {
             OPTIONS => {
-                self.kept.set(at, value & !(1 << 31 | 1 << 5));
+                self.kept.set(at, value & !(1 << 31 | 3 << 4));
+                self.starts_second |= bit(value, 4);
                 if bit(value, 31) {
                     self.again = Some(Bite::System);
                 } else if bit(value, 5) {
