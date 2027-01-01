@@ -6,7 +6,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use protobench_project::{Kind, LedColor, Terminal};
 
-use super::{sx::Sx, *};
+use super::{
+    bare::{self, bare},
+    sx::Sx,
+    *,
+};
 use crate::{
     Area, Flag, Sign, Symbol, What, look, size,
     tests::{EXAMPLES, kinds, nonsense, on_a_mega, on_a_nano},
@@ -215,7 +219,7 @@ fn joined(project: &Project) -> Nets {
             })
             .unwrap();
             let own = entry.pins[*leg].iter();
-            let drawing = library::find(entry.library, entry.name).unwrap();
+            let drawing = entry.drawing().unwrap();
             let has_inside = |number: &&String| {
                 let mut pins = drawing.pins.iter();
                 pins.any(|pin| pin.number == **number && pin.role != "no_connect")
@@ -360,7 +364,7 @@ fn every_part_on_the_shelf_has_a_symbol_and_a_footprint_with_all_its_pins() {
     for kind in kinds() {
         for is_spare_free in [true, false] {
             let entry = parts::of(kind, |_| is_spare_free).unwrap();
-            let drawing = library::find(entry.library, entry.name);
+            let drawing = entry.drawing();
             let drawing = drawing.unwrap_or_else(|| panic!("no {}", entry.name));
             assert_eq!(entry.pins.len(), kind.legs().len(), "{kind:?}");
             // Each pin is one leg, and none is left.
@@ -610,7 +614,8 @@ fn every_part_on_the_shelf_has_its_footprint_here() {
     let names: Vec<&str> = circuit.pieces.iter().map(|p| &p.reference[..]).collect();
     assert_eq!(names[names.len() - 2..], ["JP1", "J1"]);
     for piece in &circuit.pieces {
-        let text = footprint(piece.footprint).unwrap_or_else(|| panic!("{}", piece.footprint));
+        let text = piece.pattern;
+        let text = text.unwrap_or_else(|| panic!("{}", piece.footprint));
         let read = Sx::read(text).unwrap();
         let pads: BTreeSet<&str> = read.all("pad").filter_map(|pad| pad.text(1)).collect();
         for pad in &piece.pads {
@@ -708,11 +713,105 @@ fn everything_is_written_for_kicad_to_open() {
         }
     };
     for (name, text) in EXAMPLES {
-        write("clean", name, &Project::read(text).unwrap());
+        let project = Project::read(text).unwrap();
+        write("clean", name, &project);
+        // And with a symbol and a footprint made for every part.
+        write("clean", &format!("{name}-bare"), &bare(&project));
     }
+    write("clean", "all-loose-bare", &bare(&loose()));
     write("clean", "all-loose", &loose());
     for seed in 0..40 {
         let project = nonsense(seed, 1 + usize::try_from(seed).unwrap() % 24);
         write("any", &format!("nonsense-{seed}"), &project);
     }
+}
+
+#[test]
+fn a_part_nobody_drew_for_kicad_is_the_same_circuit_there() {
+    for (name, text) in EXAMPLES {
+        let project = bare(&Project::read(text).unwrap());
+        let one = is_sound(name, &project);
+        assert_eq!(Some(one), export(&project), "{name}");
+    }
+    is_sound("all of them, loose", &bare(&loose()));
+    for ends in [["5V", "GND"], ["GND", "5V"], ["D3", "A1"], ["GND", "D7"]] {
+        for kind in bare::all() {
+            let mut project = Project::empty("one", "one.hex");
+            let legs = project.loose(kind.legs().len());
+            for (n, leg) in legs.iter().enumerate() {
+                project.add_wire(Terminal::parse(ends[n % 2]).unwrap(), *leg);
+            }
+            project.add_part(kind, legs);
+            is_sound(&format!("{kind:?} on {ends:?}"), &project);
+        }
+    }
+    for seed in 0..60 {
+        let project = nonsense(seed, 1 + usize::try_from(seed).unwrap() % 24);
+        is_sound(&format!("nonsense {seed}"), &bare(&project));
+    }
+}
+
+/// The pads of a footprint: the number of each, and where it is.
+fn pads(text: &str) -> Vec<(String, (f64, f64))> {
+    let read = Sx::read(text).unwrap();
+    read.all("pad")
+        .map(|pad| {
+            let at = pad.get("at").unwrap().pair().unwrap();
+            (pad.text(1).unwrap().to_owned(), at)
+        })
+        .collect()
+}
+
+/// The holes that are made for a part are those of the footprint KiCad has for
+/// it, which may lie another way.
+#[test]
+fn the_holes_of_a_part_are_where_kicad_has_them() {
+    for id in [
+        "distance_sensor",
+        "a4988",
+        "shift_register",
+        "dht11",
+        "capacitor",
+        "resistor",
+        "oled",
+        "ds3231",
+    ] {
+        let kind = Kind::ours(id);
+        let entry = parts::of(kind, |_| false).unwrap();
+        let real = pads(entry.pads.unwrap());
+        let named = format!("ada/parts:{id}");
+        let bare = bare::all().find(|bare| bare.package().id == named);
+        let made = pads(&made::footprint(bare.unwrap(), "x", "", entry.pins));
+        assert_eq!(made.len(), real.len(), "{id}");
+        let far = |all: &[(String, (f64, f64))], one: &str, other: &str| {
+            let at = |number: &str| all.iter().find(|(own, _)| own == number).unwrap().1;
+            let ((a, b), (c, d)) = (at(one), at(other));
+            (a - c).hypot(b - d)
+        };
+        for (one, _) in &made {
+            for (other, _) in &made {
+                let [here, there] = [&made, &real].map(|all| far(all, one, other));
+                // A capacitor of KiCad is a hair narrower than two holes.
+                assert!((here - there).abs() < 0.1, "{id}: {one} to {other}");
+            }
+        }
+    }
+}
+
+#[test]
+fn what_was_made_goes_with_the_project() {
+    let project = bare(&example("parking"));
+    let export = export(&project).unwrap();
+    let symbols = file(&export, "protobench.kicad_sym");
+    let read = Sx::read(symbols).unwrap();
+    let names: BTreeSet<&str> = read.all("symbol").filter_map(|one| one.text(1)).collect();
+    for id in ["distance_sensor", "buzzer", "resistor", "seven_segment"] {
+        let name = format!("ada_parts_{id}");
+        assert!(names.contains(&name[..]), "{name}");
+        let footprint = file(&export, &format!("protobench.pretty/{name}.kicad_mod"));
+        assert_eq!(Sx::read(footprint).unwrap().text(1), Some(&name[..]));
+    }
+    // Ours are as they were.
+    let ours = super::export(&example("parking")).unwrap();
+    assert_eq!(file(&ours, "protobench.kicad_sym"), library::PROTOBENCH);
 }
