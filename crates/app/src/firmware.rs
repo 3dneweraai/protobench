@@ -19,11 +19,13 @@ use crate::{
 
 #[cfg(not(target_arch = "wasm32"))]
 mod here;
+mod kit;
 #[cfg(target_arch = "wasm32")]
 mod page;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use here::*;
+pub(crate) use kit::Kit;
 #[cfg(target_arch = "wasm32")]
 pub(crate) use page::*;
 
@@ -70,28 +72,36 @@ const NO_LOOP: [&str; 2] = [
 ];
 
 const NO_CORE: [&str; 2] = [
-    "The arduino-cli of this computer has no core for this board: `arduino-cli \
-    core install arduino:avr`.\n",
-    "O arduino-cli deste computador não tem o núcleo desta placa: `arduino-cli core install \
-    arduino:avr`.\n",
+    "The arduino-cli of this computer has no core for this board: `{core}`.\n",
+    "O arduino-cli deste computador não tem o núcleo desta placa: `{core}`.\n",
+];
+
+const ONLY_SKETCHES: [&str; 2] = [
+    "For an {chip} only a sketch is compiled, and this was taken for plain C. A sketch has \
+    setup() and loop() and no main(), or includes <Arduino.h>.",
+    "Para um {chip} só se compila um sketch, e isto pareceu C puro. Um sketch tem setup() e \
+    loop() e não tem main(), ou inclui <Arduino.h>.",
 ];
 
 const NOT_COMPILED: [&str; 2] = [
-    "Nothing is compiled here for an {chip} yet. Compile it in the Arduino IDE, with Sketch > \
-    Export Compiled Binary, and drop the .merged.bin it leaves on the window.",
-    "Aqui ainda não se compila para um {chip}. Compile na IDE do Arduino, em Sketch > Exportar \
-    Binário Compilado, e solte na janela o .merged.bin que ela deixa.",
+    "Nothing is compiled here for an {chip}: Protobench on a computer does it. Or compile it in \
+    the Arduino IDE, with Sketch > Export Compiled Binary, and put the .merged.bin it leaves on \
+    the bench.",
+    "Aqui não se compila para um {chip}: o Protobench num computador compila. Ou compile na IDE \
+    do Arduino, em Sketch > Exportar Binário Compilado, e ponha na bancada o .merged.bin que ela \
+    deixa.",
 ];
 
-/// Whether a source can be compiled here for a board, or why not.
-pub(crate) fn compiles(board: Board, language: Language) -> Result<(), String> {
-    let chip = board.chip();
-    if chip.avr().is_some() {
-        return Ok(());
+/// Why nothing is compiled for a board where there is only the compiler of an
+/// AVR: in a page, and on a server for strangers.
+pub(crate) fn avr_only(board: Board, language: Language) -> Result<(), String> {
+    let chip = board.chip().called();
+    match Kit::of(board) {
+        Kit::Avr => Ok(()),
+        Kit::Espressif => Err(language
+            .pick(NOT_COMPILED[0], NOT_COMPILED[1])
+            .replace("{chip}", chip)),
     }
-    Err(language
-        .pick(NOT_COMPILED[0], NOT_COMPILED[1])
-        .replace("{chip}", chip.called()))
 }
 
 /// How firmware is written.
@@ -162,6 +172,10 @@ static WAYS: Mutex<Vec<Way>> = Mutex::new(Vec::new());
 /// compiler left beside the program. With nothing there that can be read the
 /// program runs all the same, and has no lines.
 pub(super) fn remember(board: Board, code: &str, hex: &str, elf: &[u8]) {
+    // The steps of a program are of an AVR.
+    if Kit::of(board) != Kit::Avr {
+        return;
+    }
     let mine = Written::of(code).file();
     let mine = mine.rsplit_once('/').map_or(mine, |(_, name)| name);
     let (Some(map), Ok(program)) = (Map::read(elf, mine), parse_hex(hex)) else {
@@ -254,6 +268,7 @@ fn has(code: &str, name: &str) -> bool {
 /// What to say before the errors of code that did not compile. `there` tells
 /// the libraries there are, when one is missing.
 pub(super) fn hint(
+    kit: Kit,
     written: Written,
     code: &str,
     said: &str,
@@ -268,12 +283,14 @@ pub(super) fn hint(
         Written::Sketch if said.contains("not installed") => NO_CORE,
         Written::Sketch => {
             let missing = libraries::missing(said);
-            return missing
-                .map_or_else(String::new, |header| no_library(header, &there(), language));
+            return missing.map_or_else(String::new, |header| {
+                no_library(header, &there(), kit, language)
+            });
         }
         Written::C => ["", ""],
     };
-    language.pick(hint[0], hint[1]).to_owned()
+    let hint = language.pick(hint[0], hint[1]);
+    hint.replace("{core}", kit.get_core())
 }
 
 /// What to say of code that did not compile, from what the tools said: its
@@ -295,7 +312,7 @@ pub(super) fn refused(
         Some(told) if plain.is_empty() || written == Written::C => told,
         told => format!(
             "{}{}{}\n{}",
-            hint(written, code, &plain, language, there),
+            hint(Kit::of(board), written, code, &plain, language, there),
             told.unwrap_or_default(),
             language.pick("the firmware does not compile:", "o programa não compila:"),
             brief(&plain)
@@ -622,8 +639,11 @@ mod tests {
     #[test]
     fn code_that_does_not_compile_is_told_what_it_was_taken_for() {
         let sketch = "void setup() { pinMode(13, OUTPUT); }\n";
-        let hint =
-            |written, code, said| hint(written, code, said, ENGLISH, libraries::in_the_container);
+        let hint = |written, code, said| {
+            hint(Kit::Avr, written, code, said, ENGLISH, || {
+                libraries::in_the_container(Kit::Avr)
+            })
+        };
         assert!(hint(Written::C, sketch, "").contains("compiled as plain C"));
         assert_eq!(hint(Written::C, "int main(void) { return x; }", ""), "");
         let missing = "sketch.ino:1:10: fatal error: PubSubClient.h: No such file or directory";

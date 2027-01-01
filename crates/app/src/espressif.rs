@@ -13,6 +13,7 @@ use crate::{
     app::tests::picture,
     explain::explain,
     feature,
+    firmware::avr_only,
     sim::Sim,
     text::{Language, tr},
 };
@@ -54,15 +55,43 @@ fn a_project_of_it_is_opened_from_its_files() {
 }
 
 #[test]
-fn a_program_of_another_chip_is_refused_and_a_source_is_not_compiled() {
-    let board = opened().project.board;
-    let error = crate::firmware::compile(board, "void setup() {}\nvoid loop() {}\n").unwrap_err();
+fn where_there_is_only_the_compiler_of_an_avr_it_says_what_to_do() {
+    let error = avr_only(opened().project.board, Language::English).unwrap_err();
     assert!(
         error.contains("ESP32-C3") && error.contains(".merged.bin"),
         "{error}"
     );
-    let uno = Board::default();
-    assert_eq!(crate::firmware::compiles(uno, Language::English), Ok(()));
+    assert_eq!(avr_only(Board::default(), Language::English), Ok(()));
+}
+
+/// A sketch goes the whole way: the core of Espressif, its compiler and what
+/// puts the flash together, and then the bench.
+#[test]
+#[ignore = "needs arduino-cli with the core of Espressif, or its container"]
+fn a_sketch_is_compiled_and_runs() {
+    let board = opened().project.board;
+    let sketch = include_str!("../../engine-esp/programs/first.ino");
+    let (hex, said) = crate::firmware::compile(board, sketch).unwrap();
+    assert_eq!(said, "");
+    let program = protobench_engine_avr::parse_hex(&hex).unwrap();
+    assert!(board.chip().starts(&program));
+    let project = opened().project;
+    let mut built = protobench_project::build(&project, &program).unwrap();
+    let until = protobench_contracts::Time::ZERO + protobench_contracts::Span::from_ms(400);
+    built.bench.run_until(until).unwrap();
+    let told = String::from_utf8(built.serial.take()).unwrap();
+    assert!(told.contains("hello"), "{told}");
+    // What is wrong is told as for any other, with the line it is at.
+    let broken = sketch.replace("void loop() {", "void loop() {\n  nothing();");
+    let error = crate::firmware::compile(board, &broken).unwrap_err();
+    assert!(
+        error.contains("sketch.ino:") && error.contains("nothing"),
+        "{error}"
+    );
+    assert!(
+        !error.contains("/work") && !error.contains("/opt"),
+        "{error}"
+    );
 }
 
 #[test]

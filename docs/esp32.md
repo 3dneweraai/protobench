@@ -34,7 +34,36 @@ with the name ending in `.merged.bin`, and that is what is dropped on the window
 Beside a project it is kept as Intel HEX, as every program is, and a file with
 the program alone is refused. What only looks inside an AVR is not there on this
 board: the debugger, its steps and its marks, and what talks to a real board by
-the bootloader of an Arduino. Nothing is compiled for it here yet.
+the bootloader of an Arduino.
+
+## Compiling for it
+
+A sketch is compiled on the computer Protobench runs on, by the window, by
+`protobench test` and by an assistant alike. What does it is looked for in this
+order:
+
+1. the program named by `PROTOBENCH_ARDUINO_CLI`;
+2. `arduino-cli` on the path, when it has the core of Espressif:
+   `arduino-cli core install esp32:esp32 --additional-urls
+   https://espressif.github.io/arduino-esp32/package_esp32_index.json`;
+3. Docker, with the image `protobench-esp-tools`, or the one named by
+   `PROTOBENCH_ESP_IMAGE`. It runs with no network.
+
+`protobench doctor --fix --esp32` makes that image, from the Dockerfile that
+comes inside the program; from a checkout it is `docker build -t
+protobench-esp-tools tools/esp-tools`. It has the core 4.0.0, what an ESP32-C3
+needs of it and nothing of the other chips, and the libraries its Dockerfile
+lists, each at one version and seen to compile. It fetches about 1 GB and takes
+@DISK@ on the disk. The core and the largest libraries are already compiled in
+it, those of the network among them.
+
+What the compiler leaves is the flash as the Arduino IDE exports it. Plain C,
+with its own `main()`, is compiled for an AVR only. The page and the hosted
+server have no compiler for this chip, and say so: there a program comes as a
+`.merged.bin`.
+
+`tools/esp-tools/try` is a project that goes the whole way, tried in the CI when
+the image changes or how it is asked: `protobench test tools/esp-tools/try`.
 
 ## Running a program by hand
 
