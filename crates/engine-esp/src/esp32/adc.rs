@@ -55,9 +55,11 @@ pub(super) struct Adc {
     kept: Kept,
     ends: [u64; 2],
     millivolts: [f64; 40],
+    /// The pins it measured since power came, a bit for each.
+    pub(super) measured: u64,
 }
 
-state!(struct Adc { kept, ends, millivolts } leaves {});
+state!(struct Adc { kept, ends, millivolts, measured } leaves {});
 
 /// What a converter reads.
 #[allow(clippy::cast_sign_loss)] // It is not under zero.
@@ -100,13 +102,15 @@ impl Adc {
             ),
             ends: [NEVER; 2],
             millivolts: [0.0; 40],
+            measured: 0,
         }
     }
 
     pub(super) fn reset(&mut self) {
-        let millivolts = self.millivolts;
+        let (millivolts, measured) = (self.millivolts, self.measured);
         *self = Self {
             millivolts,
+            measured,
             ..Self::new()
         };
     }
@@ -121,13 +125,14 @@ impl Adc {
         self.millivolts[pin] = 1_000.0 * volts;
     }
 
-    fn measure(&self, which: usize) -> u32 {
+    fn measure(&mut self, which: usize) -> u32 {
         let settings = self.kept.get(SETTINGS[which]);
         // Of more than one channel it would read what is between them.
         let asked = bits(self.kept.get(STARTS[which]), 19, 12).trailing_zeros();
         let Some(pin) = CHANNELS[which].get(asked as usize) else {
             return 0;
         };
+        self.measured |= 1 << pin;
         let attenuation = bits(self.kept.get(ATTENUATIONS[which]), 2 * asked, 2);
         let read = reads(self.millivolts[*pin], which, attenuation as usize);
         // It counts down from the end unless it is told to turn that round.

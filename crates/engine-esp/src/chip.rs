@@ -1,7 +1,7 @@
 use std::fmt;
 
 use protobench_air::Air;
-use protobench_contracts::{Engine, PinId, Time, Volt};
+use protobench_contracts::{Engine, PinId, PinUse, Time, Volt};
 
 use crate::RomError;
 
@@ -59,6 +59,9 @@ pub trait Chip: Engine + Sized {
 
     /// How many frames came with no room for them in the program's memory.
     fn frames_lost(&self) -> u32;
+
+    /// What the program does with a pin, since power came on.
+    fn pin_use(&self, pin: PinId) -> PinUse;
 }
 
 /// Bytes of the flash beside a chip, as on nearly every board.

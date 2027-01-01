@@ -13,7 +13,7 @@ pub use words::{Pick, Words, fill, nominal, quantity};
 
 use std::mem::discriminant;
 
-use protobench_engine_avr::Reads;
+use protobench_contracts::Reads;
 
 use crate::{Facts, Kind, Project, Reversed, SUPPLY_LIMIT, Terminal};
 use wiring::{How, Way, Wiring};
