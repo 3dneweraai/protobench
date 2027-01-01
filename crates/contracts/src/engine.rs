@@ -125,6 +125,14 @@ pub enum Output {
         /// How it drives from now on.
         drive: Drive,
     },
+    /// A part that it opens and closes by itself, and that no pin is, resists
+    /// something else from now on.
+    Resists {
+        /// Which, by the number it was lent with.
+        branch: u16,
+        /// How much.
+        resistance: Ohm,
+    },
 }
 
 /// Why [`Engine::advance`] returned.

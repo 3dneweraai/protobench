@@ -129,6 +129,9 @@ pub(super) struct Legs {
     was: f64,
     burst: Option<Burst>,
     bus: Option<(OnBus, I2c<Talk>)>,
+    /// The contacts it closes by itself, and what each resists, as the bench
+    /// knows: 0 for one it was never told of.
+    closes: Vec<(usize, f64)>,
     /// What each leg does, as the bench knows, and when what it should do last
     /// changed.
     shown: Vec<Drive>,
@@ -196,6 +199,7 @@ impl Legs {
             was: 0.0,
             burst: None,
             bus: None,
+            closes: code.at_once.iter().map(|branch| (*branch, 0.0)).collect(),
             shown: vec![Drive::HighZ; legs],
             changed: Time::ZERO,
             now: Time::ZERO,
@@ -272,6 +276,13 @@ impl Legs {
     fn left(&self, guest: &Guest) -> Option<Time> {
         let left = self.is_fed && guest.leaves.iter().any(Leave::is_left);
         self.moved.filter(|_| left)
+    }
+
+    /// Whether a contact it closes by itself is not as it says.
+    #[allow(clippy::float_cmp)]
+    fn is_ajar(&self, guest: &Guest) -> bool {
+        let mut closes = self.closes.iter();
+        closes.any(|(branch, told)| guest.ohms(*branch) != *told)
     }
 
     /// Whether what a leg does is not what it should.
@@ -458,9 +469,10 @@ impl Engine for Legs {
         let wakes = guest.wakes;
         let left = self.left(&guest);
         let now = self.now.max(guest.reached);
+        let ajar = self.is_ajar(&guest).then_some(now);
         drop(guest);
         let bus = self.bus.as_ref().and_then(|(_, talk)| talk.next_event());
-        let all = [pulls, wakes, left, bus, self.rests_at()];
+        let all = [ajar, pulls, wakes, left, bus, self.rests_at()];
         all.into_iter().flatten().min().map(|at| at.max(now))
     }
 
@@ -483,6 +495,20 @@ impl Engine for Legs {
                 continue;
             }
             let mut guest = lock(&self.guest);
+            if self.is_ajar(&guest) {
+                for (branch, told) in &mut self.closes {
+                    let ohms = guest.ohms(*branch);
+                    // The same number, to the last bit, is nothing to tell.
+                    #[allow(clippy::float_cmp)]
+                    if ohms != std::mem::replace(told, ohms) {
+                        out.push(Output::Resists {
+                            branch: u16::try_from(*branch).unwrap_or(u16::MAX),
+                            resistance: Ohm(ohms),
+                        });
+                    }
+                }
+                return Ok(Stop::Output);
+            }
             if self.left(&guest).is_some() {
                 drop(guest);
                 self.moved = None;
@@ -553,6 +579,7 @@ impl Engine for Legs {
         if let Some((_, talk)) = &mut self.bus {
             talk.reset();
         }
+        self.closes.iter_mut().for_each(|(_, told)| *told = 0.0);
         self.shown = vec![Drive::HighZ; legs];
         (self.changed, self.now) = (Time::ZERO, Time::ZERO);
         let mut guest = lock(&self.guest);
@@ -585,6 +612,9 @@ impl Engine for Legs {
         if !self.leaves.is_empty() {
             self.moved.to_state(to);
         }
+        for (_, told) in &self.closes {
+            told.to_state(to);
+        }
         self.shown.to_state(to);
         self.changed.to_state(to);
         self.now.to_state(to);
@@ -612,6 +642,9 @@ impl Engine for Legs {
         }
         if !self.leaves.is_empty() {
             self.moved = Value::from_state(from)?;
+        }
+        for (_, told) in &mut self.closes {
+            *told = Value::from_state(from)?;
         }
         self.shown = Value::from_state(from)?;
         self.changed = Value::from_state(from)?;

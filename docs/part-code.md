@@ -47,7 +47,9 @@ Only `interface` has to be there.
   The last is the way out for what the others cannot say: with it a part follows
   any wire edge by edge. It is dear, above all in a page.
 - `passes`: it does something as time goes by, once a millisecond. What its
-  branches resist changes only there.
+  branches resist changes only there, but for a contact of a chip: a branch whose
+  `how` is `contact` and that says `"at_once": true` changes at the moment any
+  call says so. A relay takes milliseconds and needs none of that.
 - `after`: how many seconds after something changes its legs move, as a chip
   takes from a clock to its output.
 - `hair`: by how little, in volts, what a leg is pulled to may move and the leg

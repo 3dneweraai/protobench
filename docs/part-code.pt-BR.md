@@ -47,7 +47,9 @@ Só `interface` é obrigatório.
   O último é a saída para o que os outros não dizem: com ele uma peça acompanha
   qualquer fio, borda a borda. É caro, ainda mais numa página.
 - `passes`: ela faz algo conforme o tempo passa, uma vez por milissegundo. O que
-  os ramos dela resistem só muda ali.
+  os ramos dela resistem só muda ali, menos o contato de um chip: um ramo cujo
+  `how` é `contact` e que diz `"at_once": true` muda na hora em que qualquer
+  chamada disser. Um relé demora milissegundos e não precisa disso.
 - `after`: quantos segundos depois de algo mudar as pernas dela mexem, como um
   chip demora do relógio até a saída.
 - `hair`: quão pouco, em volts, pode andar aquilo para que uma perna é puxada sem

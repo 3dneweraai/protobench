@@ -879,6 +879,16 @@ fn make(bench: &mut Bench, part: &Part, legs: &[NetId]) -> Result<Made, Problem>
         for (leg, net) in legs.iter().enumerate() {
             bench.connect(*net, engine, pin_of(leg))?;
         }
+        let code = kind.package().code.as_ref();
+        for branch in code.map_or(&[][..], |code| &code.at_once) {
+            // Some of those before it are nothing on the bench.
+            let before = kind.package().branches.iter().take(*branch);
+            let laid = before.filter(|branch| !matches!(branch.is, Is::Base | Is::Pushes));
+            let part = branches.get(laid.count());
+            if let (Some(part), Ok(number)) = (part, u16::try_from(*branch)) {
+                bench.lend(engine, number, *part)?;
+            }
+        }
     }
     Ok(Made {
         kind,

@@ -786,6 +786,8 @@ struct WrittenBranch {
     closed: Formula,
     #[serde(default)]
     strong: Formula,
+    #[serde(default)]
+    at_once: bool,
 }
 
 #[derive(Deserialize)]
@@ -1021,7 +1023,7 @@ impl Package {
         let i2c = written.i2c.map(|bus| bus.read(&legs)).transpose()?;
         let code = written.code;
         let code = code.map(|code| code.read(files.code, &legs, i2c));
-        let code = code
+        let mut code = code
             .transpose()
             .map_err(|wrong| format!("`code`: {wrong}"))?;
         let mut branches: Vec<Branch> = Vec::new();
@@ -1037,6 +1039,16 @@ impl Package {
             };
             let is = told.read(branch.how, is_after, &is_number, &choice);
             let is = is.map_err(|what| format!("branch {}: {what}", branches.len() + 1))?;
+            if branch.at_once {
+                let code = code.as_mut().filter(|_| branch.how == How::Contact);
+                let code = code.ok_or_else(|| {
+                    format!(
+                        "branch {}: `at_once` is of a `contact` that the code of the part closes",
+                        branches.len() + 1
+                    )
+                })?;
+                code.at_once.push(branches.len());
+            }
             branches.push(Branch {
                 how: branch.how,
                 is,
@@ -1336,6 +1348,46 @@ mod tests {
         assert_eq!((lamp.lights, lamp.taking), (1, 1));
         assert_eq!(lamp.ways(|branch| branch.how == How::Metal), [(1, 2)]);
         assert_eq!(lamp.amperes(&[]), None);
+    }
+
+    #[test]
+    fn a_contact_that_its_code_closes_says_whether_it_is_at_once() {
+        let chip = |how: &str, has_code: bool| {
+            let code = "\"code\": {\"interface\": 1, \"passes\": true}, \"stands\"";
+            let part = GOOD.replacen("\"metal\"", how, 1);
+            let part = if has_code {
+                part.replacen("\"stands\"", code, 1)
+            } else {
+                part
+            };
+            Package::read(&Files {
+                part: &part,
+                symbol: SYMBOL,
+                drawing: DRAWING,
+                guide: GUIDE,
+                practice: "void setup() {}",
+                code: has_code.then_some(b"code"),
+            })
+        };
+        let closes = |how, has_code| {
+            let chip = chip(how, has_code)?;
+            Ok::<_, String>(chip.code.map(|code| code.at_once))
+        };
+        assert_eq!(closes("\"contact\"", true), Ok(Some(vec![])));
+        assert_eq!(
+            closes("\"contact\", \"at_once\": true", true),
+            Ok(Some(vec![1]))
+        );
+        for (how, has_code) in [
+            ("\"contact\", \"at_once\": true", false),
+            ("\"metal\", \"at_once\": true", true),
+        ] {
+            let wrong = closes(how, has_code).unwrap_err();
+            assert!(
+                wrong.contains("branch 2: `at_once` is of a `contact`"),
+                "{wrong}"
+            );
+        }
     }
 
     #[test]

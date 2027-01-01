@@ -44,6 +44,9 @@ pub struct Code {
     pub told_as: Option<String>,
     /// What it has to be looked at or listened to, if it has any.
     pub shows: Option<Face>,
+    /// The branches that are contacts and close when it says so, and not a
+    /// millisecond after.
+    pub at_once: Vec<usize>,
 }
 
 /// Between which legs a part is fed, and how much it needs.
@@ -367,6 +370,7 @@ impl Written {
             hair: self.hair,
             told_as: self.told_as,
             shows: self.shows,
+            at_once: Vec::new(),
         })
     }
 }
