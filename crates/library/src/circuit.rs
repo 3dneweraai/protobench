@@ -179,8 +179,8 @@ pub(crate) struct Told {
 }
 
 impl Told {
-    /// What it comes to, `after` what the branch before it is, `is_number` which settings there are, and `choice` what can
-    /// be chosen.
+    /// What it comes to, `after` what the branch before it is, `is_number`
+    /// which settings there are, and `choice` what can be chosen.
     pub(crate) fn read(
         self,
         how: How,

@@ -1413,7 +1413,7 @@ mod tests {
         ];
         let mut circuit = solved(5, elements, &drives);
         let amps = |c: &Resistive| c.current(ElementId(1)).0;
-        let mut go = |circuit: &mut Resistive, drive, nanos: u64| {
+        let go = |circuit: &mut Resistive, drive, nanos: u64| {
             circuit
                 .change(Change::Drive {
                     port: PortId(2),
