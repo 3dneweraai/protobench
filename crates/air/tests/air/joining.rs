@@ -36,7 +36,11 @@ fn another_password_never_gets_in() {
 fn who_asks_in_the_wrong_way_is_told_so() {
     let mut station = Station::new(air(Some(PASSWORD), Crossing::Clear));
     assert!(station.look_for("another").is_none());
+    assert!(station.look_for("another").is_none());
     assert!(station.look_for("").is_some(), "whoever is there");
+    let sought = station.air.point().sought();
+    let names: Vec<&str> = sought.iter().map(|one| &one.name[..]).collect();
+    assert_eq!(names, ["another"], "once, and not the one that is here");
     let out = station.associate(NAME, &PROTECTION);
     assert_eq!(out, Err(Away::SentAway(9)), "it did not say who it is");
     assert_eq!(station.authenticate(3), 13, "WPA3 is not here");
