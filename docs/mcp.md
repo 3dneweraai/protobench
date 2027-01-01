@@ -25,7 +25,7 @@ there:
 protobench 0.1.0
 
 Firmware: ready. Protobench's own avr-gcc, in /home/ada/.local/share/protobench/avr-gcc/bin, compiled a test program.
-Sketches: ready, by arduino-cli in a container of the image protobench-avr-tools. Its libraries, by what a sketch includes: AccelStepper.h, Adafruit_GFX.h, Adafruit_ILI9341.h, Adafruit_MPU6050.h, Adafruit_NeoPixel.h, Adafruit_Sensor.h, Adafruit_SSD1306.h, Adafruit_ST7735.h, DHT.h, EEPROM.h, Encoder.h, FastLED.h, IRremote.hpp, Keypad.h, LiquidCrystal.h, LiquidCrystal_I2C.h, MPU6050.h, NewPing.h, RTClib.h, SD.h, Servo.h, SoftwareSerial.h, SPI.h, Stepper.h, U8g2lib.h, Wire.h
+Sketches: ready, by arduino-cli in a container of the image protobench-avr-tools. Its libraries, by what a sketch includes: AccelStepper.h, Adafruit_ADS1X15.h, Adafruit_AHTX0.h, Adafruit_BME280.h, Adafruit_BMP280.h, Adafruit_GFX.h, Adafruit_HMC5883_U.h, Adafruit_HTU21DF.h, Adafruit_ILI9341.h, Adafruit_INA219.h, Adafruit_MCP23X17.h, Adafruit_MCP4725.h, Adafruit_MPU6050.h, Adafruit_NeoPixel.h, Adafruit_PCF8574.h, Adafruit_PWMServoDriver.h, Adafruit_Sensor.h, Adafruit_SH110X.h, Adafruit_SHT31.h, Adafruit_SSD1306.h, Adafruit_ST7735.h, Adafruit_TCS34725.h, Adafruit_VL53L0X.h, ADS1X15.h, AHT20.h, BH1750.h, DallasTemperature.h, DHT.h, EEPROM.h, Encoder.h, FastLED.h, GyverBME280.h, HX711.h, INA219_WE.h, IRremote.hpp, Keypad.h, LedControl.h, LiquidCrystal.h, LiquidCrystal_I2C.h, M2M_LM75A.h, MCP23017.h, MCP4725.h, MD_MAX72xx.h, MD_Parola.h, MPU6050.h, NewPing.h, OneWire.h, PCF8574.h, QMC5883LCompass.h, RTClib.h, SD.h, Servo.h, SHT31.h, SoftwareSerial.h, SPI.h, Stepper.h, TM1637Display.h, U8g2lib.h, VL53L0X.h, Wire.h
 Window: ready. It is drawn by a graphics card (Vulkan).
 GitHub: no account connected. The window asks for one when it opens, to keep your projects; an assistant needs none.
 
@@ -230,6 +230,14 @@ These are there too, and a sketch with them builds, but what they talk to is not
 on the bench yet: SD (`SD.h`), Adafruit ST7735
 (`Adafruit_ST7735.h`), Adafruit ILI9341 (`Adafruit_ILI9341.h`), Adafruit MPU6050
 (`Adafruit_MPU6050.h`), MPU6050 (`MPU6050.h`) and IRremote (`IRremote.hpp`).
+
+So are those for what parts of a library bring, each under the name of its chip:
+Adafruit's for the BME280, BMP280, AHT10 and AHT20, SHT31, HTU21D, ADS1115,
+INA219, MCP4725, MCP23017, PCF8574, PCA9685, TCS34725, VL53L0X, HMC5883L and
+SH1106; BH1750, QMC5883LCompass, VL53L0X of Pololu, LM75A, GyverBME280, and
+AHT20, SHT31, ADS1X15, INA219_WE, MCP4725, MCP23017 and PCF8574 of others;
+OneWire and DallasTemperature, HX711, TM1637, LedControl, MD_MAX72XX and
+MD_Parola. The page has them from the next build of its compiler on.
 
 `examples/sketches` has one for each part, on the circuit of an example, and
 `read` answers them with the example. Each of them is compiled and run by a
