@@ -147,6 +147,8 @@ Para começar:
 - [Testar um projeto sozinho](docs/scenarios.md), em um terminal ou no GitHub.
 - [Peças suas](docs/your-own-parts.pt-BR.md), ou de qualquer pessoa, de um
   repositório no GitHub.
+- [Programas que rodam em placas de verdade](docs/real-programs.pt-BR.md), de outras
+  pessoas, rodam aqui sem nenhuma mudança: quantos, e quais não.
 - [Peça qualquer coisa](docs/palette.md): um campo só, com Ctrl+K, para todo o
   resto.
 
