@@ -24,7 +24,7 @@ use crate::{
     files::{copy, one_line},
     monitor::Heard,
     selftest::errand::{Errand, Word},
-    text::tr,
+    text::{board_name, tr},
     theme::{self, Glass, Tokens, icon},
 };
 
@@ -125,13 +125,46 @@ impl What {
         }
     }
 
+    /// The board it is, when it tells for sure.
+    fn board(&self) -> Option<OfProject> {
+        OfProject::named(match self {
+            Self::Uno => "uno",
+            Self::Mega => "mega",
+            _ => return None,
+        })
+    }
+
     /// Whether it is the board of a project for sure.
     fn is_of(&self, board: OfProject) -> bool {
-        match self {
-            Self::Uno => board.id() == "uno",
-            Self::Mega => board.id() == "mega",
-            _ => false,
+        self.board() == Some(board)
+    }
+
+    /// Whether what is made for the board of a project is for another chip than
+    /// the one this has for sure.
+    pub(crate) fn has_another_chip(&self, board: OfProject) -> bool {
+        self.board().is_some_and(|own| own.chip() != board.chip())
+    }
+
+    /// Why nothing can be sent to it from a project on a board.
+    fn refusal(&self, board: OfProject) -> Option<String> {
+        let is = tr("This is an", "Este é um");
+        if let Self::Other(name) = self {
+            let only = tr(
+                "programs can only be sent to an Uno, a Nano or a Mega from here, for now.",
+                "por enquanto, daqui só dá para enviar programas a um Uno, um Nano ou um Mega.",
+            );
+            return Some(format!("{is} {name}: {only}"));
         }
+        self.has_another_chip(board).then(|| {
+            let why = tr(
+                "and the project is on an {board}, so its program is for another chip. To send \
+                 one, change the board of the project.",
+                "e o projeto está em um {board}: o programa dele é para outro chip. Para enviar, \
+                 troque a placa do projeto.",
+            );
+            let why = why.replace("{board}", board_name(board));
+            format!("{is} {}, {why}", self.name())
+        })
     }
 
     /// The most likely to be the board of the project first. A Nano has no name
@@ -1201,13 +1234,9 @@ impl App {
             way(ui, t, part, words);
             return;
         }
-        if let What::Other(name) = picked.what {
-            let only = tr(
-                "programs can only be sent to an Uno, a Nano or a Mega from here, for now.",
-                "por enquanto, daqui só dá para enviar programas a um Uno, um Nano ou um Mega.",
-            );
-            let is = tr("This is an", "Este é um");
-            let words = format!("{is} {name}: {only}");
+        let refusal = picked.what.refusal(self.sim.opened.project.board);
+        let is_refused = refusal.is_some();
+        if let Some(words) = refusal {
             ui.label(RichText::new(words).color(t.ink_dim));
         } else {
             self.board_harm(ui, t);
@@ -1228,7 +1257,7 @@ impl App {
             }
         }
         self.board_outcome(ui, t);
-        if !matches!(picked.what, What::Other(_)) {
+        if !is_refused {
             self.selftest_section(ui, t, &picked.name);
         }
     }
@@ -1754,6 +1783,19 @@ mod tests {
         assert!(uno_first < then && then < last);
         let [uno_then, first, last] = ranks(nano);
         assert!(first < uno_then && uno_then < last);
+        // What is made for an Uno goes to no Mega, nor the other way round.
+        let mega = OfProject::named("mega").unwrap();
+        for (what, of, is_refused) in [
+            (&What::Mega, OfProject::default(), true),
+            (&What::Mega, nano, true),
+            (&What::Mega, mega, false),
+            (&What::Uno, mega, true),
+            (&What::Uno, nano, false),
+            (&bridge, mega, false),
+            (&other, OfProject::default(), true),
+        ] {
+            assert_eq!(what.refusal(of).is_some(), is_refused, "{what:?} {of:?}");
+        }
         // A Mega tells itself, and is the one only for a project on one.
         let ports = [What::of(0x2341, 0x42, None), uno.clone(), bridge.clone()];
         let first = |board| ports.iter().min_by_key(|what| what.rank(board)).unwrap();
@@ -2169,13 +2211,19 @@ mod tests {
     #[test]
     #[ignore = "needs a GPU, or lavapipe"]
     fn another_board_is_named_and_nothing_can_be_sent_to_it() {
-        let ports = vec![port("/dev/ttyACM0", 0x2341, 0x0042)];
-        let (mut harness, _bench) = bench(vec2(1360.0, 860.0), Theme::Dark, ports);
-        open(&mut harness);
-        assert!(shows(&harness, "Arduino Mega 2560"));
-        let name = tr("Send to the board", "Enviar para a placa");
-        assert!(harness.query_by_label(name).is_none());
-        picture(&mut harness, "board-other.png");
+        // One nothing can be sent to, and one the program of an Uno is not for.
+        for (product, called, name) in [
+            (0x8036, "Arduino Leonardo", "other"),
+            (0x0042, "Arduino Mega 2560", "another-chip"),
+        ] {
+            let ports = vec![port("/dev/ttyACM0", 0x2341, product)];
+            let (mut harness, _bench) = bench(vec2(1360.0, 860.0), Theme::Dark, ports);
+            open(&mut harness);
+            assert!(shows(&harness, called));
+            let send = tr("Send to the board", "Enviar para a placa");
+            assert!(harness.query_by_label(send).is_none(), "{called}");
+            picture(&mut harness, &format!("board-{name}.png"));
+        }
     }
 
     #[test]
