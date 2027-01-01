@@ -380,7 +380,11 @@ impl<'a> Trace<'a> {
         let known = self.known(|f| {
             let is_loose = matches!(
                 f.trouble,
-                Trouble::LooseLegs { .. } | Trouble::Unjoined | Trouble::Bypassed
+                Trouble::LooseLegs { .. }
+                    | Trouble::Unjoined
+                    | Trouble::Bypassed
+                    | Trouble::NoCommonGround
+                    | Trouble::CrossedCoils
             );
             is_loose && f.parts.contains(&part)
         });
@@ -605,6 +609,12 @@ impl<'a> Trace<'a> {
                     return Some(());
                 };
                 let deed = *deed;
+                let bridges = self.kind(part).package().bridges();
+                let is_bridge = bridges.iter().any(|(a, b)| *a == leg || *b == leg);
+                // A coil with its current is only held: to turn, what gives it
+                // has to be told.
+                let before = self.is_proven;
+                self.is_proven &= !is_bridge;
                 // What it takes for its outputs to say anything.
                 let goes = self.meet_some(part, deed, needs, |need| {
                     matches!(
@@ -616,8 +626,14 @@ impl<'a> Trace<'a> {
                             | Need::Told(..)
                     )
                 });
-                if !self.is_proven {
+                self.is_proven = before;
+                if !self.is_proven || is_bridge {
                     goes?;
+                }
+                // Each end of a coil is high and low by turns, and by little:
+                // it is its current that is held.
+                if is_bridge {
+                    return Some(());
                 }
                 let range = self.lately.leg(part, leg);
                 let (is_so, volts) = if high {
@@ -1166,8 +1182,10 @@ impl<'a> Trace<'a> {
                 (true, (speed > 0.01).then_some(Proof::Share(speed)))
             }
             Some(Shows::Angle) => {
+                let steps = self.built.steps(part).unwrap_or_default();
+                let is_there = steps.lost.abs() < 1.0 && !steps.is_clashing;
                 let angle = self.built.moves(part).angle;
-                (true, Some(Proof::Degrees(angle)))
+                (is_there, Some(Proof::Degrees(angle)))
             }
             Some(Shows::Pull) => {
                 let is_pulled = self.record.history.was_closed(part, true);

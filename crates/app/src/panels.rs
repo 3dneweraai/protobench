@@ -11,7 +11,7 @@ use crate::{
     EXAMPLES, Example,
     app::{App, Carry, NARROW, SCOPE},
     bars::{Bar, OnBar, Under},
-    boards, card, explain,
+    boards, card, dated, explain,
     feature::{Action, Feature, Section, Sign},
     files::one_line,
     guide::{say, words_of},
@@ -814,6 +814,8 @@ fn measured(range: &Range, at: f64) -> String {
     match range.unit {
         Some(Unit::Farad) => capacitance(at),
         Some(Unit::Ohm) => nominal(at, "Ω"),
+        Some(Unit::Volt) => nominal(at, "V"),
+        Some(Unit::Ampere) => nominal(at, "A"),
         _ => format!("{at}"),
     }
 }
@@ -840,6 +842,11 @@ fn by_hand(ui: &mut Ui, range: &'static Range, hand: &'static Hand, at: f64) -> 
                 }
             });
             to
+        }
+        Some(Unit::Date) => {
+            let name = say(words_of(&hand.name));
+            ui.label(egui::RichText::new(name).small().color(t.ink_dim));
+            dated::field(ui, name, at, range.reach()?)
         }
         unit => {
             let [from, to] = range.reach()?;

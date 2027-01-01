@@ -91,6 +91,7 @@ What is set, by the part:
 | Light sensor | `light: 20%` |
 | Temperature sensor | `celsius: 31` |
 | DHT11, DHT22 | `celsius: 24`, `humidity: 70%` |
+| Clock | `time: 2027-01-01T06:59:55`, `battery: no`, `celsius: 31` |
 | Distance sensor | `cm: 12` |
 | Motion sensor | `moving: yes` |
 | Switch | `closed: yes` |

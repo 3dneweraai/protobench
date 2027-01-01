@@ -10,6 +10,8 @@ use crate::{Built, Kind, Terminal, build::pin_of};
 
 /// What a pin of the chip takes, in amperes.
 pub const PIN_LIMIT: f64 = 0.040;
+/// The most volts a pin of the chip stands, fed with 5 V.
+pub const PIN_VOLTS: f64 = 5.5;
 /// What all the pins of the chip together give, or take, at most, in amperes.
 pub const CHIP_LIMIT: f64 = 0.200;
 /// The most the board gives all there is on the bench, from a USB port, in
@@ -106,16 +108,19 @@ impl Heeds {
         }
     }
 
-    /// Watches a part, with these branches and what drives its legs.
+    /// Watches a part, with these branches and what drives its legs. Where it
+    /// has no limit of its own, it takes too much when it takes more than what
+    /// feeds it `gives`.
     pub(crate) fn part(
         &mut self,
         bench: &mut Bench,
         kind: Kind,
         branches: &[PartId],
         engine: Option<EngineId>,
+        gives: f64,
     ) {
         let is_pushed = |way: &Branch| way.is == Element::Pushes;
-        let limit = kind.limit().unwrap_or(SUPPLY_LIMIT);
+        let limit = kind.limit().unwrap_or(gives);
         let taking = branches.iter().take(kind.taking());
         let all = taking.map(|part| Watched::Part(*part)).collect();
         let all = bench.watch(all, limit);
