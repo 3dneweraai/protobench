@@ -268,7 +268,10 @@ dentro dos limites, ou dizer algo falso. Por isso:
 - Antes de carregar pela primeira vez uma biblioteca que não é nossa, a janela diz
   de quem é, qual versão, quantas peças tem e quantas levam código, que ninguém no
   Protobench a conferiu, e o que ela não alcança. Abrir um projeto que cita uma
-  pergunta o mesmo.
+  pergunta o mesmo. A resposta fica guardada naquele computador, pelo nome da
+  biblioteca e pelo hash do arquivo: um projeto que cita outro arquivo da mesma
+  biblioteca pergunta de novo, e uma versão mais nova que a própria pessoa pediu,
+  não.
 - As peças dela levam o nome da biblioteca onde quer que apareçam.
 - Palavras são texto simples, com tamanho máximo: sem links e sem formatação. As
   formas e as imagens têm limite de pontos e de tamanho.
@@ -294,19 +297,15 @@ O programa busca o arquivo com o login do GitHub da própria pessoa e passa adia
 só os bytes. A chave nunca entra num projeto, no código de uma biblioteca nem no
 servidor hospedado, que recusa uma biblioteca privada e diz por quê.
 
-Quem adiciona uma biblioteca privada tem dois caminhos, nesta ordem, com o que cada
-um deixa o programa fazer dito antes da escolha:
+Quem adiciona uma biblioteca privada dá **uma chave só para esta biblioteca**. Ela
+deixa o Protobench ler aquele repositório. Não consegue escrever nele, nem ver
+nenhum outro. A janela abre a página do GitHub onde ela é feita e diz o que marcar
+ali: só este repositório, e *Contents: read-only*.
 
-1. **Uma chave só para esta biblioteca.** Ela deixa o Protobench ler aquele
-   repositório. Não consegue escrever nele, nem ver nenhum outro. A janela abre a
-   página do GitHub onde ela é feita e diz o que marcar ali: só este repositório, e
-   *Contents: read-only*.
-2. **Entrar de novo, permitindo repositórios privados.** É mais rápido, e dá mais:
-   o GitHub não separa ler de escrever aqui, então o Protobench poderia ler e mudar
-   todos os repositórios privados da pessoa. Ele só leria bibliotecas, mas a
-   permissão tem esse tamanho.
-
-O login que todo mundo tem continua pedindo só `public_repo`.
+O login que todo mundo tem continua pedindo só `public_repo`. Entrar de novo
+permitindo mais seria mais rápido, mas o GitHub não separa ler de escrever ali: o
+Protobench poderia mudar todos os repositórios privados da pessoa, só para ler uma
+biblioteca. Por isso não é oferecido.
 
 A chave fica onde está a do login, naquele computador ou naquele navegador, pelo
 nome da biblioteca, e não vai a lugar nenhum além de `api.github.com`. Sair do

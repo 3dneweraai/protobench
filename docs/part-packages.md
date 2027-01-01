@@ -268,7 +268,10 @@ or say something false. So:
 - Before a library that is not ours is loaded for the first time, the window
   says whose it is, which version, how many parts it has and how many carry
   code, that nobody at Protobench checked it, and what it cannot reach. Opening
-  a project that names one asks the same.
+  a project that names one asks the same. The answer is kept on that computer,
+  by the name of the library and the hash of its file: a project that names
+  another file of the same library asks again, and a newer version that the
+  person asked for does not.
 - Its parts carry the name of their library wherever they are listed.
 - Words are plain text with a length: no links and no formatting. Its shapes
   and pictures have a limit of points and of size.
@@ -293,19 +296,15 @@ The program fetches the file with the person's own GitHub sign-in and hands on
 its bytes. The key never goes into a project, a library's code or the hosted
 server, which refuses a private library and says why.
 
-Whoever adds a private library is offered two ways, in this order, with what each
-lets the program do said before the choice:
+Whoever adds a private library gives **a key for this library only**. It lets
+Protobench read that one repository. It cannot write to it, nor see any other.
+The window opens the page of GitHub where it is made and says what to mark
+there: only this repository, and *Contents: read-only*.
 
-1. **A key for this library only.** It lets Protobench read that one repository.
-   It cannot write to it, nor see any other. The window opens the page of GitHub
-   where it is made and says what to mark there: only this repository, and
-   *Contents: read-only*.
-2. **To sign in again, allowing private repositories.** It is quicker, and it
-   gives more: GitHub does not separate reading from writing here, so Protobench
-   could read and change every private repository of that person. It would only
-   read libraries, but the permission is that wide.
-
-The sign-in that everybody has goes on asking only for `public_repo`.
+The sign-in that everybody has goes on asking only for `public_repo`. Signing in
+again with more would be quicker, but GitHub does not separate reading from
+writing there: Protobench could then change every private repository of that
+person, only to read a library. So it is not offered.
 
 The key is kept where the one of the sign-in is, on that computer or in that
 browser, by the name of the library, and goes nowhere but to `api.github.com`.

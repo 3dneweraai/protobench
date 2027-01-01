@@ -194,7 +194,24 @@ fn pace(current: f64) -> f32 {
 
 impl Sim {
     pub(crate) fn new(opened: Opened) -> Result<Self, String> {
-        let mut built = opened.build()?;
+        let built = opened.build()?;
+        Ok(Self::on(built, opened))
+    }
+
+    /// The bench of a window, which also shows a project with parts of a
+    /// library that is not here: it stands still until they come.
+    pub(crate) fn to_see(opened: Opened) -> Result<Self, String> {
+        let built = opened.build_to_see()?;
+        Ok(Self::on(built, opened))
+    }
+
+    /// Whether it waits for parts nothing is known of. Without them it is
+    /// another circuit, and nothing goes on on it.
+    pub(crate) fn waits(&self) -> bool {
+        !self.opened.project.is_whole()
+    }
+
+    fn on(mut built: Built, opened: Opened) -> Self {
         built.write_down(&opened.project);
         let scene = Scene::new(&opened.project);
         let mut buttons = 0;
@@ -261,7 +278,7 @@ impl Sim {
             scene,
         };
         sim.counted.push_back(sim.count());
-        Ok(sim)
+        sim
     }
 
     /// Back to power-on, keeping the pace.
@@ -292,7 +309,7 @@ impl Sim {
             self.opened = opened;
             return Ok(());
         }
-        let mut fresh = Self::new(opened)?;
+        let mut fresh = Self::to_see(opened)?;
         fresh.lets_burn = self.lets_burn;
         for (part, by) in self.burnt_in(&fresh.opened) {
             fresh.burn(part, Some(by));
@@ -583,7 +600,7 @@ impl Sim {
     /// Advances by a frame that took `seconds`. Faster than this computer
     /// goes, it goes as far as it gets, and the pace it reached is told.
     pub(crate) fn frame(&mut self, seconds: f64) {
-        if !self.running || self.error.is_some() {
+        if !self.running || self.error.is_some() || self.waits() {
             // Stopped, it owes nothing: it goes on from here.
             self.owed = 0.0;
             return;
@@ -679,7 +696,7 @@ impl Sim {
         self.counted.clear();
         self.counted.push_back(self.count());
         let mut left = span.as_ps();
-        while left > 0 && self.error.is_none() && self.debug.why.is_none() {
+        while left > 0 && self.error.is_none() && self.debug.why.is_none() && !self.waits() {
             let step = left.min(STEP.as_ps());
             self.step(Span::from_ps(step));
             left -= step;
@@ -833,7 +850,7 @@ impl Sim {
 
     /// Every buzzer that sounds now: none while time stands still.
     pub(crate) fn voices(&self) -> Vec<Voice> {
-        if !self.running || self.error.is_some() {
+        if !self.running || self.error.is_some() || self.waits() {
             return Vec::new();
         }
         let parts = 0..self.opened.project.parts.len();

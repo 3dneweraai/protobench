@@ -1,6 +1,8 @@
 //! Keeping the project between visits, in a browser, and how it is looked at
 //! and in what language, there and on a desktop.
 
+use std::collections::BTreeMap;
+
 use protobench_project::Region;
 #[cfg(not(target_arch = "wasm32"))]
 use protobench_publish::Memory;
@@ -699,6 +701,51 @@ pub(crate) fn save_account(account: Option<&protobench_publish::Account>) {
         None => storage.remove_item(ACCOUNT),
     };
 }
+
+/// The keys that read private libraries, by the name of each, that were given
+/// here.
+#[cfg(all(not(target_arch = "wasm32"), not(test)))]
+pub(crate) fn load_library_keys() -> BTreeMap<String, String> {
+    protobench_publish::native::kept_library_keys()
+}
+
+/// Keeps them for the next time, where the account is, or forgets them.
+#[cfg(all(not(target_arch = "wasm32"), not(test)))]
+pub(crate) fn save_library_keys(keys: &BTreeMap<String, String>) {
+    if let Err(error) = protobench_publish::native::keep_library_keys(keys) {
+        eprintln!("protobench: the key of a library was not kept: {error}");
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+const LIBRARY_KEYS: &str = "protobench.library-keys";
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn load_library_keys() -> BTreeMap<String, String> {
+    let kept = storage().and_then(|storage| storage.get_item(LIBRARY_KEYS).ok()?);
+    kept.and_then(|kept| serde_json::from_str(&kept).ok())
+        .unwrap_or_default()
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn save_library_keys(keys: &BTreeMap<String, String>) {
+    let Some(storage) = storage() else {
+        return;
+    };
+    let _ = match serde_json::to_string(keys) {
+        Ok(text) if !keys.is_empty() => storage.set_item(LIBRARY_KEYS, &text),
+        _ => storage.remove_item(LIBRARY_KEYS),
+    };
+}
+
+/// A test has none, and keeps none.
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(crate) fn load_library_keys() -> BTreeMap<String, String> {
+    BTreeMap::new()
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(crate) fn save_library_keys(_: &BTreeMap<String, String>) {}
 
 #[cfg(target_arch = "wasm32")]
 const PROGRAM: &str = "protobench.program";

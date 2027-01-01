@@ -2,6 +2,7 @@
 //! keeping the account that was connected.
 
 use std::{
+    collections::BTreeMap,
     fs::{File, TryLockError},
     io::{self, Write as _},
     path::{Path, PathBuf},
@@ -272,7 +273,29 @@ pub fn keep_account(account: Option<&Account>) -> io::Result<()> {
     write_account(&folder.join(ACCOUNT), account)
 }
 
+/// The keys that read private libraries on this computer, by the name of each.
+pub fn kept_library_keys() -> BTreeMap<String, String> {
+    let read = || std::fs::read_to_string(folder()?.join(LIBRARY_KEYS)).ok();
+    let kept = read().and_then(|text| serde_json::from_str(&text).ok());
+    kept.unwrap_or_default()
+}
+
+/// Keeps them for the next time, as the account is, or forgets them when there
+/// is none.
+pub fn keep_library_keys(keys: &BTreeMap<String, String>) -> io::Result<()> {
+    let folder = folder().ok_or_else(|| io::Error::other("no folder for settings"))?;
+    let file = folder.join(LIBRARY_KEYS);
+    if keys.is_empty() {
+        return match std::fs::remove_file(file) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        };
+    }
+    write_private(&file, &serde_json::to_string(keys)?)
+}
+
 const ACCOUNT: &str = "account.json";
+const LIBRARY_KEYS: &str = "library-keys.json";
 
 fn read_account(file: &Path) -> Option<Account> {
     serde_json::from_str(&std::fs::read_to_string(file).ok()?).ok()
