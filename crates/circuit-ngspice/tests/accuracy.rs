@@ -16,8 +16,8 @@ use std::{
 use protobench_accuracy::{Case, Measure, Reference, Unit};
 use protobench_circuit_ngspice::Ngspice;
 use protobench_contracts::{
-    Ampere, Change, Circuit, DiodeModel, Drive, Element, ElementId, EngineError, Farad, Netlist,
-    NodeId, Ohm, PortId, Span, Time, TransistorModel, Volt,
+    Ampere, Change, Circuit, DiodeModel, Drive, Element, ElementId, EngineError, Farad, FieldModel,
+    Netlist, NodeId, Ohm, PortId, Span, Time, TransistorModel, Volt,
 };
 use protobench_core::{Bench, Resistive};
 use protobench_engine_avr::parse_hex;
@@ -88,6 +88,18 @@ const SWITCH: TransistorModel = TransistorModel {
     gain: 200.0,
     reverse_gain: 3.0,
 };
+
+/// A 2N7000, and a power MOSFET of logic level.
+const GATES: [FieldModel; 2] = [
+    FieldModel {
+        threshold: Volt(2.1),
+        steepness: 0.1,
+    },
+    FieldModel {
+        threshold: Volt(1.5),
+        steepness: 15.0,
+    },
+];
 
 /// The nodes that something holds.
 fn held(netlist: &Netlist, drives: &[Drive], solved: &dyn Circuit) -> Vec<bool> {
@@ -341,6 +353,33 @@ fn the_circuits_of_a_textbook_are_as_in_ngspice() {
         }
     }
     cases.extend(switch.cases());
+
+    // The same with a voltage in place of a current. Both are the square law
+    // well over the threshold; right under it ngspice has nothing at all.
+    let mut gated = Compared::new("a field-effect transistor as a switch");
+    for model in GATES {
+        for load in [10.0, 60.0, 220.0, 1e3, 10e3] {
+            for level in [0.0, 1.0, 2.5, 3.3, 5.0] {
+                let netlist = Netlist {
+                    nodes: 4,
+                    elements: vec![
+                        resistor(0, 2, load),
+                        Element::Field {
+                            drain: NodeId(2),
+                            gate: NodeId(3),
+                            source: NodeId(1),
+                            model,
+                        },
+                    ],
+                    ports: vec![NodeId(0), NodeId(1), NodeId(3)],
+                };
+                let drives = [source(5.0, 0.5), pin[1], source(level, 25.0)];
+                let what = format!("{} A/V², {load} Ω, {level} V", model.steepness);
+                gated.at(&mut theirs, (&netlist, &drives), &[], &what);
+            }
+        }
+    }
+    cases.extend(gated.cases());
 
     let mut charge = Compared::new("a capacitor that charges");
     for ohms in [1e3, 10e3, 100e3] {

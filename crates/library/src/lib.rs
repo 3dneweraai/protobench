@@ -23,6 +23,7 @@ mod ours;
 mod package;
 mod packed;
 mod shelf;
+mod steered;
 pub mod symbol;
 
 pub use blank::Placed;
@@ -30,7 +31,7 @@ pub use board::{
     Board, BoardPin, Buses, Gives, InKicad, Light, OnDesk, Piece, PieceKind, Program, Supply, Usb,
 };
 pub use boards::{OUR_BOARDS, our_boards};
-pub use circuit::{Diode, Element, Junction, Lit, Model, Npn};
+pub use circuit::{Diode, Element, Field, Junction, Lit, Model, Npn};
 pub use code::{Across, Code, Ear, Face, Fed, INTERFACE, Threshold};
 pub use formula::{Formula, Setting};
 pub use needs::{Deed, Need, Talk};
@@ -47,3 +48,4 @@ pub use shelf::{
     MOST_LIBRARIES, NotThis, Pin, check_pinned, find, hash, is_repository, is_version, shelve,
     shelve_pinned, shelved,
 };
+pub use steered::{Inside, Reach, Steered};

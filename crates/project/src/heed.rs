@@ -124,24 +124,28 @@ impl Heeds {
         let taking = branches.iter().take(kind.taking());
         let all = taking.map(|part| Watched::Part(*part)).collect();
         let all = bench.watch(all, limit);
-        let mut one = |what| bench.watch(vec![what], limit);
-        let ways = match (kind, engine) {
+        let one = |what| bench.watch(vec![what], limit);
+        let package = kind.package();
+        let is_coded = engine.is_some() && package.branches.iter().any(is_pushed);
+        // Its lights, or the first way through it: but what its code pulls is
+        // told by what its legs give, in the order of that and each once.
+        let count = if is_coded { 0 } else { kind.lights().max(1) };
+        let mut ways: Vec<Watched> = Vec::new();
+        if let Some(engine) = engine.filter(|_| is_coded) {
+            let given = package.ways(is_pushed).into_iter().map(|(_, to)| to);
+            let given = given.filter(|leg| package.legs[*leg].pushes);
+            ways.extend(given.map(|leg| Watched::Pin(engine, pin_of(leg))));
+        }
+        // And each side of a leg that is steered.
+        let laid = package.branches.iter().filter(|way| way.is.is_laid());
+        let each = laid.zip(branches).enumerate();
+        let each = each.filter(|(n, (way, _))| *n < count || way.is.is_steered());
+        ways.extend(each.map(|(_, (_, part))| Watched::Part(*part)));
+        if package.is_store() {
             // The rush that fills it is over before anything warms.
-            (kind, _) if kind.package().is_store() => Vec::new(),
-            // Any of its outputs.
-            (kind, Some(engine)) if kind.package().branches.iter().any(is_pushed) => {
-                // In the order of what they give, each once.
-                let package = kind.package();
-                let given = package.ways(is_pushed).into_iter().map(|(_, to)| to);
-                let given = given.filter(|leg| package.legs[*leg].pushes);
-                let pins = given.map(pin_of);
-                pins.map(|pin| one(Watched::Pin(engine, pin))).collect()
-            }
-            _ => {
-                let ways = branches.iter().take(kind.lights().max(1));
-                ways.map(|part| one(Watched::Part(*part))).collect()
-            }
-        };
+            ways.clear();
+        }
+        let ways = ways.into_iter().map(one).collect();
         self.parts.push((all, ways));
     }
 }

@@ -1,0 +1,62 @@
+{
+  "name": {
+    "name": [
+      "Wants ten volts",
+      "Quer dez volts"
+    ]
+  },
+  "short": "Power",
+  "search": "mosfet transistor",
+  "shelf": "chips",
+  "hint": [
+    "For the tests",
+    "Para os testes"
+  ],
+  "what": [
+    "For the tests.",
+    "Para os testes."
+  ],
+  "how": [
+    "It opens by the voltage on its gate.",
+    "Ele abre pela tensão na porta."
+  ],
+  "note": "for the tests",
+  "facts": [
+    "5 V"
+  ],
+  "needs": [
+    [
+      "A pin on its gate",
+      "Um pino na porta"
+    ]
+  ],
+  "practice": [
+    "It opens.",
+    "Ele abre."
+  ],
+  "wiring": {
+    "rows": [
+      {
+        "pin": "9",
+        "legs": [
+          "G"
+        ]
+      },
+      {
+        "pin": "5V",
+        "through": [
+          "220 Ω"
+        ],
+        "legs": [
+          "D"
+        ]
+      },
+      {
+        "pin": "GND",
+        "legs": [
+          "S"
+        ]
+      }
+    ]
+  }
+}

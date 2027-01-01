@@ -28,6 +28,8 @@ const HIGH: f64 = 2.5;
 const RAISED: f64 = 1.0;
 /// Less than this is no current.
 const LEAKS: f64 = 1e-5;
+/// With less than this its light opens nothing in an optocoupler.
+const GLIMMER: f64 = 1e-4;
 /// What lasts no longer than this in all, in seconds, is only what happens
 /// between two instructions of a program that starts.
 const GLIMPSE: f64 = 1e-6;
@@ -685,9 +687,21 @@ impl<'a> Trace<'a> {
         self.whole(way.part)?;
         match way.how {
             How::Contact => self.closes(way.part, way.branch),
+            // What opens it is what goes through the first way of the part: the
+            // light of an optocoupler.
+            How::Channel if self.is_steered(way) => {
+                self.current(way.part, Deed::LetsThrough, 1, GLIMMER, true)
+            }
             How::Channel => self.opens(way.part),
             _ => Some(()),
         }
+    }
+
+    fn is_steered(&self, way: Way) -> bool {
+        let branches = &self.kind(way.part).package().branches;
+        branches
+            .get(way.branch)
+            .is_some_and(|way| way.is.is_steered())
     }
 
     fn closes(&mut self, part: usize, branch: usize) -> Goes {
@@ -715,6 +729,13 @@ impl<'a> Trace<'a> {
 
     fn opens(&mut self, part: usize) -> Goes {
         self.load(part, 1, true)?;
+        if let Some((gate, source, threshold)) = self.kind(part).package().gate() {
+            let (gate, source) = (self.lately.leg(part, gate), self.lately.leg(part, source));
+            let volts = gate.high - source.low;
+            let mut step = Step::of(Check::Opens, part);
+            step.proof = Some(volts).filter(|v| v.is_finite()).map(Proof::Volts);
+            return self.check(volts > threshold, step);
+        }
         let base = self.lately.base(part);
         let is_open = base > LEAKS || self.lately.way(part, 0).on.as_secs_f64() > GLIMPSE;
         let step = Step::of(Check::Opens, part).proof(Proof::Amps(base));
