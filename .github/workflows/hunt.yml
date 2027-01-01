@@ -20,9 +20,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: |
           cp .github/benches-dump.rs /tmp/dump.rs
-          for b in origin/main origin/claude/field-effect origin/claude/steered origin/claude/part-watts; do
+          for b in 1a1a9df6 origin/claude/field-effect origin/claude/steered origin/claude/part-watts origin/claude/coils; do
             git checkout -q -f --detach $b; n=/tmp/out/$(basename $b); mkdir -p $n
             cp /tmp/dump.rs crates/project/tests/benches_dump.rs; touch crates/*/src/lib.rs
             DUMP=$n cargo test --release --locked -p protobench-project --test benches_dump -- --nocapture 2>&1 | grep -E "SPENT|test |error" ; rm crates/project/tests/benches_dump.rs
-            echo "$b $(git rev-parse --short HEAD) $(wc -l < $n/run) lines"; cmp /tmp/out/main/run $n/run && echo "$b: the same bytes as main"
+            echo "$b $(git rev-parse --short HEAD) $(wc -l < $n/run) lines"; cmp /tmp/out/1a1a9df6/run $n/run && echo "$b: the same bytes as main"
           done
