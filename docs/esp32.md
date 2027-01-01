@@ -56,16 +56,16 @@ Random numbers come from a fixed seed, and the address of the chip is fixed.
 
 | What | With | Where |
 | --- | --- | --- |
-| How each instruction reads | the disassembler of GCC, over the 341,044 instructions of a program with Wi-Fi | `riscv/named.rs`, by hand |
-| What each instruction does | the QEMU of Espressif: every short one there is, and long ones drawn at random | `riscv/against.rs`, by hand |
-| The start and the text on the serial port | the same QEMU, with the same image | by hand |
+| How each instruction reads | the disassembler of GCC, over the 341,044 instructions of a program with Wi-Fi in the ESP32-C3, and the 221,692 of a program and of the ROM in the ESP32 | `riscv/named.rs` and `xtensa/named.rs`, by hand |
+| What each instruction does | the QEMU of Espressif: every short one there is, and long ones drawn at random | `riscv/against.rs` and `xtensa/against.rs`, by hand |
+| The start and the text on the serial port | the same QEMU, with the same image. In the ESP32 one word of it is another, which tells how GPIO0 was | by hand |
 | Pins, PWM, I²C, SPI, a strip of lights, the converter | the parts of the bench, which are the ones the Uno is on | `tests/bench.rs`, in the CI |
 | Wi-Fi, HTTP and MQTT | the library of Espressif in the program on one side, and what the server and the broker were told on the other | `tests/bench.rs`, in the CI |
 | The same run on Linux and in WebAssembly | each other, by all of the state | `scripts/same.sh`, in the CI |
 
 The programs of the tests are built with the core 4.0.0 of the Arduino. The same
-sketches built with the core 3.3.13 run too and say the same, which was seen by
-hand and is not in the CI: that core joins a Wi-Fi network through the DMA, and
+sketches built with the core 3.3.13 run too in the ESP32-C3 and say the same, which
+was seen by hand and is not in the CI: that core joins a Wi-Fi network through the DMA, and
 4.0.0 does not.
 
 The QEMU of Espressif has no pins, PWM, I²C, SPI, converter or radio. For those
@@ -96,6 +96,9 @@ ESP32-C3 nothing does.
 - Pins that are held as they are, and pins the processor drives by itself
   (dedicated GPIO).
 - Bluetooth.
+- In the ESP32, too: the old timers (FRC), the touch pads, the small processor of
+  the always-on part (ULP), outputs by density (sigma-delta), the SD cards, the
+  Ethernet, and bytes read from or written to memory that only takes whole words.
 
 ## What is not as in the chip, and says nothing
 
@@ -119,6 +122,11 @@ ESP32-C3 nothing does.
   times. Both change from one chip to the next.
 - In the air nothing is lost unless the network is told to lose it, and what is
   sent takes the time of 24 Mb/s.
+- The instructions of the ESP32 that guess at a division or a root, and the one
+  that multiplies and adds for them, are not in QEMU. The division the compiler
+  makes of them is exact over 20,000 pairs of numbers; the root was held to
+  nothing, and a guess by itself may not be the one the chip makes.
+- Blocks of the radio of which nothing is known keep what they are told.
 - Two registers of a set that is only kept give back what was written, where the
   chip may give something else.
 

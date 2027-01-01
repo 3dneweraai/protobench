@@ -123,7 +123,7 @@ pub enum Kind {
     Any,
     /// Booleans: whether all of the `imm` from `rs1` are set.
     All,
-    /// Multiplies half words into the accumulator: see [`Mac`].
+    /// Multiplies half words into the accumulator: see `Mac`.
     Mac,
     /// Loads the word at `rs1 + 4` into the multiplier's register `rd`, and leaves `rs1` there.
     Ldinc,
@@ -207,7 +207,7 @@ pub enum Kind {
     Rfr,
     /// The bits of `rs1`, as a number with a point.
     Wfr,
-    /// The adjustment of a division: see [`super::float`].
+    /// The adjustment of a division: see `float`.
     MkdadjS,
     /// The adjustment of a square root.
     MksadjS,
@@ -257,7 +257,7 @@ pub enum Kind {
     Bltz,
     /// Goes to `imm` when `rs1 >= 0`.
     Bgez,
-    /// Goes to `imm` when `rs1` is the constant `rs2`: see [`SIGNED`].
+    /// Goes to `imm` when `rs1` is the constant `rs2`: see `SIGNED`.
     Beqi,
     /// Goes to `imm` when `rs1` is not the constant `rs2`.
     Bnei,
@@ -265,7 +265,7 @@ pub enum Kind {
     Blti,
     /// Goes to `imm` when `rs1` is not less than the constant `rs2`.
     Bgei,
-    /// The same as [`Kind::Blti`] with no signs: see [`UNSIGNED`].
+    /// The same as [`Kind::Blti`] with no signs: see `UNSIGNED`.
     Bltui,
     /// The same as [`Kind::Bgei`] with no signs.
     Bgeui,
