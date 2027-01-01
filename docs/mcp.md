@@ -223,7 +223,7 @@ with the part it drives:
 | SPI | `SPI.h` | `shift_register` | |
 | Stepper | `Stepper.h` | `stepper` | `Stepper(2048, IN1, IN3, IN2, IN4)`: the two in the middle swapped, and `setSpeed(15)` at most |
 | AccelStepper | `AccelStepper.h` | `stepper`, or `nema17` on an `a4988` | `AccelStepper(AccelStepper::FULL4WIRE, IN1, IN3, IN2, IN4)`, or `AccelStepper(AccelStepper::DRIVER, STEP, DIR)` |
-| RTClib | `RTClib.h` | `ds3231` | `RTC_DS3231`. The bench sets it to its `time`, never to that of the computer |
+| RTClib | `RTClib.h` | `ds3231`, `ds1307` | `RTC_DS3231`, `RTC_DS1307`. The bench sets it to its `time`, never to that of the computer |
 | Wire, EEPROM, SoftwareSerial | `Wire.h`, `EEPROM.h`, `SoftwareSerial.h` | | |
 
 These are there too, and a sketch with them builds, but what they talk to is not

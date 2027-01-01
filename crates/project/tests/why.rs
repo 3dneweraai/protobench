@@ -924,3 +924,22 @@ fn a_clock_is_heard_once_the_program_asks_it_the_time() {
     let step = run.stops("U1", Deed::IsHeard);
     assert_eq!(step.check, Check::Answers);
 }
+
+#[test]
+fn the_older_clock_is_not_heard_on_three_volts() {
+    let hex = include_str!("../../../examples/alarm/alarm.hex");
+    let program = parse_hex(hex).unwrap();
+    let on = |kind, feeds| {
+        let wires = [
+            ["GND", "U1.GND"],
+            [feeds, "U1.VCC"],
+            ["A4", "U1.SDA"],
+            ["A5", "U1.SCL"],
+        ];
+        Run::new(table(&[("U1", Kind::ours(kind))], &wires), &program).after(300)
+    };
+    on("ds1307", "5V").works("U1", Deed::IsHeard);
+    on("ds3231", "3V3").works("U1", Deed::IsHeard);
+    let step = on("ds1307", "3V3").stops("U1", Deed::IsHeard);
+    assert_eq!(step.check, Check::Powered { least: 4.5 });
+}

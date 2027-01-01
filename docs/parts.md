@@ -5,7 +5,7 @@ electrolytic capacitors, diode, NPN transistor, push button, switch, rotary
 encoder with its button (KY-040), membrane keypad of 4 × 4 keys, light,
 temperature, distance (HC-SR04) and motion (HC-SR501) sensors, temperature and
 humidity on one wire (DHT11 and DHT22), a clock with its battery and its alarms
-(DS3231) on I²C, LEDs, RGB LED, a strip of eight lights
+(DS3231), an older one (DS1307) on I²C, LEDs, RGB LED, a strip of eight lights
 of any color (WS2812, sold as NeoPixel), 7-segment display, a 16 × 2 LCD and a
 128 × 64 OLED (SSD1306) on I²C, a buzzer that beeps by itself and a passive
 one that plays the note it is given, servo, DC motor, stepper motor

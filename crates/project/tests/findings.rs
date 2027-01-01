@@ -702,7 +702,7 @@ fn a_display_goes_on_the_two_pins_of_its_bus() {
             ],
         )
     };
-    for kind in ["lcd", "oled", "ds3231"].map(Kind::ours) {
+    for kind in ["lcd", "oled", "ds1307", "ds3231"].map(Kind::ours) {
         is_right(&on(kind, "A4", "A5"), None);
         let found = only(&on(kind, "A5", "A4"), None);
         let is_swapped = true;

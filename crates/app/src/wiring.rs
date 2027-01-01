@@ -450,6 +450,7 @@ mod tests {
                 "dht11" | "dht22" | "relay" => &["NC"],
                 "seven_segment" => &["DP"],
                 "shift_register" => &["Q7S"],
+                "ds1307" => &["SQW"],
                 "ds3231" => &["SQW", "32K"],
                 "a4988" => &["ENABLE", "MS1", "MS2", "MS3"],
                 _ => &[],

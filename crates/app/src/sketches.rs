@@ -842,4 +842,32 @@ mod tests {
         let [_, second] = table.built.screen(lcd).unwrap().lines();
         assert_eq!(second, " Set the clock  ");
     }
+
+    /// The older clock in the place of the other: it has no alarm, and stands
+    /// still once it forgot.
+    #[test]
+    #[ignore = "needs arduino-cli, or the container of tools/avr-tools"]
+    fn rtclib_reads_the_older_clock_and_knows_that_it_stopped() {
+        let code = "#include <LiquidCrystal_I2C.h>\n#include <RTClib.h>\nRTC_DS1307 rtc;\n\
+                    LiquidCrystal_I2C lcd(0x27, 16, 2);\nvoid setup() {\n  lcd.init();\n  \
+                    rtc.begin();\n}\nvoid loop() {\n  lcd.setCursor(0, 0);\n  \
+                    lcd.print(rtc.isrunning() ? \"runs  \" : \"stands\");\n  \
+                    lcd.setCursor(0, 1);\n  \
+                    lcd.print(rtc.now().timestamp(DateTime::TIMESTAMP_TIME));\n  delay(100);\n}\n";
+        let older = circuit("alarm")
+            .replace("ds3231", "ds1307")
+            .replace(", \"celsius\": 25", "")
+            .replace(", \"c26\"]", "]");
+        let forgot = older.replace("\"battery\": true", "\"battery\": false");
+        for (text, shows) in [
+            (older, ["runs            ", "06:59:56        "]),
+            (forgot, ["stands          ", "00:00:00        "]),
+        ] {
+            let mut table = Table::new(&text, code);
+            let lcd = table.part("LCD1");
+            table.wait(1_500);
+            assert_eq!(table.built.screen(lcd).unwrap().lines(), shows);
+            table.is_safe();
+        }
+    }
 }

@@ -175,6 +175,7 @@ fn ours(id: &str, settings: &[Setting]) -> Option<Box<dyn Works>> {
         "motor" => Box::new(moves::Motor::default()),
         "relay" => Box::new(moves::Relay::default()),
         "supply" => Box::new(gives::Supply::new(settings)),
+        "ds1307" => Box::new(keeps::Hours::new(ClockChip::Ds1307, settings)),
         "ds3231" => Box::new(keeps::Hours::new(ClockChip::Ds3231, settings)),
         "encoder" => Box::new(moves::Encoder::new(settings)),
         "lcd" => Box::new(shows::Characters::new()),

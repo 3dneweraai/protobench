@@ -2,7 +2,7 @@
   "name": {"name": ["Real-time clock", "Relógio de tempo real"]},
   "short": "DS3231",
   "tag": "DS3231",
-  "search": "ds3231 rtc ds1307 clock relogio hora time date data calendar calendario alarm alarme despertador zs-042 i2c battery bateria",
+  "search": "ds3231 rtc clock relogio hora time date data calendar calendario alarm alarme despertador zs-042 i2c battery bateria",
   "shelf": "inputs",
   "hint": [
     "Keeps the date and the time, even with the board off",
@@ -51,6 +51,7 @@
   "goes_with": [
     {"part": "lcd", "tie": "with", "why": ["Shows the time on the same two wires", "Mostra a hora nos mesmos dois fios"]},
     {"part": "oled", "tie": "with", "why": ["Draws a clock on the same two wires", "Desenha um relógio nos mesmos fios"]},
-    {"part": "buzzer", "tie": "with", "why": ["Wakes somebody up", "Acorda quem está dormindo"]}
+    {"part": "buzzer", "tie": "with", "why": ["Wakes somebody up", "Acorda quem está dormindo"]},
+    {"part": "ds1307", "tie": "instead", "why": ["Older, with no alarm", "Mais antigo, sem alarme"]}
   ]
 }

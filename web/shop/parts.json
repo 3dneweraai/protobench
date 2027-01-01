@@ -36,6 +36,7 @@
   "oled": {"name": ["OLED display 128 × 64, I²C (SSD1306)", "Display OLED 128 × 64, I²C (SSD1306)"], "search": ["oled 128x64 i2c ssd1306 0.96", "display oled 128x64 i2c ssd1306 0.96"], "picture": "oled.png"},
   "dht11": {"name": ["Temperature and humidity sensor DHT11", "Sensor de temperatura e umidade DHT11"], "search": ["dht11 sensor", "sensor dht11"], "picture": "dht11.png"},
   "dht22": {"name": ["Temperature and humidity sensor DHT22", "Sensor de temperatura e umidade DHT22"], "search": ["dht22 sensor", "sensor dht22"], "picture": "dht22.png"},
+  "ds1307": {"name": ["Real-time clock DS1307, with battery holder", "Relógio de tempo real DS1307, com suporte de bateria"], "search": ["ds1307 rtc module", "módulo rtc ds1307"], "picture": "ds1307.png"},
   "ds3231": {"name": ["Real-time clock DS3231, with battery holder", "Relógio de tempo real DS3231, com suporte de bateria"], "search": ["ds3231 rtc module zs-042", "módulo rtc ds3231 zs-042"], "picture": "ds3231.png"},
   "encoder": {"name": ["Rotary encoder KY-040", "Encoder rotativo KY-040"], "search": ["rotary encoder ky-040", "encoder rotativo ky-040"], "picture": "encoder.png"},
   "keypad": {"name": ["Membrane keypad 4 × 4", "Teclado de membrana 4 × 4"], "search": ["4x4 membrane keypad arduino", "teclado de membrana 4x4 arduino"], "picture": "keypad.png"},
