@@ -16,7 +16,7 @@ use protobench_contracts::{
     Descriptor, Engine, EngineError, Input, Output, PinId, Span, Stop, Time, snapshots, state,
 };
 
-use crate::modules::{describe, hear};
+use crate::pins::{describe, hear};
 
 /// How a rotor answers its field, in steps of the motor and seconds.
 #[derive(Debug, Clone, Copy, PartialEq)]

@@ -53,7 +53,7 @@ runs:
         ARCH: ${{ runner.arch }}
       run: |
         cd "$GITHUB_ACTION_PATH"
-        made_of=$(find Cargo.toml Cargo.lock rust-toolchain.toml crates examples tools/avr-tools -type f -print0 |
+        made_of=$(find Cargo.toml Cargo.lock rust-toolchain.toml crates library examples tools/avr-tools -type f -print0 |
           LC_ALL=C sort -z | xargs -0 cat | git hash-object --stdin)
         ending=
         if [ "$OS" = Windows ]; then ending=.exe; fi

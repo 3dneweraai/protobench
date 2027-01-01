@@ -22,7 +22,7 @@ use protobench_contracts::{
 };
 
 use crate::Own;
-use crate::modules::{describe, hear};
+use crate::pins::{describe, hear};
 
 /// A remote control, and the finger on it. Cloned, it is the same remote.
 #[derive(Debug, Clone, Default)]

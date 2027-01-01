@@ -57,7 +57,8 @@ mod tests {
         for (board, id) in our_boards().iter().zip(OUR_BOARDS) {
             assert_eq!(board.id, *id);
             // What each has printed on it is found by its name.
-            assert!(!crate::OURS.contains(id), "{id} is a part too");
+            let is_part = crate::ours().iter().any(|part| part.id == *id);
+            assert!(!is_part, "{id} is a part too");
             let stands = matches!(board.stands, crate::OnDesk::Breadboard(_));
             assert_eq!(board.drawing.is_some(), stands, "{id}");
         }

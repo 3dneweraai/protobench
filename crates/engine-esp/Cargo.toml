@@ -16,6 +16,7 @@ protobench-contracts.workspace = true
 [dev-dependencies]
 protobench-conformance.workspace = true
 protobench-core.workspace = true
+protobench-library.workspace = true
 protobench-parts.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]

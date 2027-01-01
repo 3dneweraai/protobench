@@ -3,12 +3,13 @@ use glam::{Mat4, Vec3, Vec4};
 use wgpu::util::DeviceExt;
 
 use crate::{
-    Camera, Ghost, Scene, Suffering, Thing, decal,
+    Camera, Ghost, Scene, Suffering, Thing,
     glass::{Glass, Panes},
     harm::{Drawn, Puff},
     lcd::{Dots, MAX_SCREENS},
     mesh::{Mesh, Vertex},
     oled::{Glow, MAX_PANELS},
+    print::Print,
 };
 
 /// What the picture is drawn in. The shader writes sRGB values itself: egui
@@ -98,7 +99,7 @@ pub struct Renderer {
     shadow: wgpu::RenderPipeline,
     globals: wgpu::Buffer,
     globals_group: wgpu::BindGroup,
-    look_group: wgpu::BindGroup,
+    print: Print,
     shadow_map: wgpu::TextureView,
     solids: Solids,
     /// What is being carried, if anything.
@@ -204,13 +205,13 @@ impl Renderer {
             wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
         )
         .create_view(&wgpu::TextureViewDescriptor::default());
-        let (look_layout, look_group) = look(device, queue, &shadow_map);
+        let print = Print::new(device, queue, &shadow_map);
 
         let pipelines = Pipelines {
             device,
             shader: &shader,
             globals: &globals_layout,
-            look: &look_layout,
+            look: &print.layout,
         };
         Self {
             solid: pipelines.make("solid", Kind::Solid),
@@ -220,7 +221,7 @@ impl Renderer {
             shadow: pipelines.make("shadow", Kind::Shadow),
             globals,
             globals_group,
-            look_group,
+            print,
             shadow_map,
             solids: Solids::new(device, &scene.mesh),
             ghost: None,
@@ -273,6 +274,7 @@ impl Renderer {
         ghost: &Ghost,
         side: u32,
     ) -> wgpu::TextureView {
+        self.print.refresh(device, queue);
         let size = (side, side);
         let middle = (ghost.body.min + ghost.body.max) / 2.0;
         let camera = Camera {
@@ -326,6 +328,7 @@ impl Renderer {
         size: (u32, u32),
         frame: &Frame<'_>,
     ) -> Snapshot {
+        self.print.refresh(device, queue);
         let size = (size.0.max(1), size.1.max(1));
         queue.write_buffer(
             &self.globals,
@@ -363,6 +366,7 @@ impl Renderer {
         size: (u32, u32),
         frame: &Frame<'_>,
     ) -> (&wgpu::TextureView, bool) {
+        self.print.refresh(device, queue);
         let size = (size.0.max(1), size.1.max(1));
         let fresh = self.target.as_ref().is_none_or(|t| t.size != size);
         if fresh {
@@ -416,7 +420,7 @@ impl Renderer {
             ..Default::default()
         });
         pass.set_bind_group(0, &self.globals_group, &[]);
-        pass.set_bind_group(1, &self.look_group, &[]);
+        pass.set_bind_group(1, &self.print.group(), &[]);
         pass.set_pipeline(&self.solid);
         for solids in solids {
             solids.draw(&mut pass);
@@ -732,90 +736,6 @@ fn depth_attachment(view: &wgpu::TextureView) -> wgpu::RenderPassDepthStencilAtt
         }),
         stencil_ops: None,
     }
-}
-
-/// The decals and the shadows, as the shader takes them.
-fn look(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    shadows: &wgpu::TextureView,
-) -> (wgpu::BindGroupLayout, wgpu::BindGroup) {
-    let side = u32::from(decal::SIZE);
-    let levels = decal::halves(decal::paint());
-    let printed = device.create_texture_with_data(
-        queue,
-        &wgpu::TextureDescriptor {
-            label: Some("decals"),
-            size: wgpu::Extent3d {
-                width: side,
-                height: side,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: u32::try_from(levels.len()).unwrap_or(1),
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8UnormSrgb,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-        },
-        wgpu::util::TextureDataOrder::LayerMajor,
-        &levels.concat(),
-    );
-    let printed = printed.create_view(&wgpu::TextureViewDescriptor::default());
-    let smooth = device.create_sampler(&wgpu::SamplerDescriptor {
-        mag_filter: wgpu::FilterMode::Linear,
-        min_filter: wgpu::FilterMode::Linear,
-        mipmap_filter: wgpu::MipmapFilterMode::Linear,
-        anisotropy_clamp: 16,
-        ..Default::default()
-    });
-    let compare = device.create_sampler(&wgpu::SamplerDescriptor {
-        mag_filter: wgpu::FilterMode::Linear,
-        min_filter: wgpu::FilterMode::Linear,
-        compare: Some(wgpu::CompareFunction::LessEqual),
-        ..Default::default()
-    });
-    let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
-        binding,
-        visibility: wgpu::ShaderStages::FRAGMENT,
-        ty,
-        count: None,
-    };
-    let sampled = |sample_type| wgpu::BindingType::Texture {
-        sample_type,
-        view_dimension: wgpu::TextureViewDimension::D2,
-        multisampled: false,
-    };
-    let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("look"),
-        entries: &[
-            entry(
-                0,
-                sampled(wgpu::TextureSampleType::Float { filterable: true }),
-            ),
-            entry(
-                1,
-                wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-            ),
-            entry(2, sampled(wgpu::TextureSampleType::Depth)),
-            entry(
-                3,
-                wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
-            ),
-        ],
-    });
-    let bound = |binding, resource| wgpu::BindGroupEntry { binding, resource };
-    let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("look"),
-        layout: &layout,
-        entries: &[
-            bound(0, wgpu::BindingResource::TextureView(&printed)),
-            bound(1, wgpu::BindingResource::Sampler(&smooth)),
-            bound(2, wgpu::BindingResource::TextureView(shadows)),
-            bound(3, wgpu::BindingResource::Sampler(&compare)),
-        ],
-    });
-    (layout, group)
 }
 
 #[derive(Clone, Copy, PartialEq)]

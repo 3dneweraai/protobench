@@ -185,7 +185,7 @@ fn target(asked: &Asked) -> Result<Target, String> {
         let first = scenarios.start();
         let read = native::run(first, |answer| scenarios.answer(answer));
         return Ok(Target {
-            opened,
+            opened: opened.whole()?,
             folder: None,
             scenarios: read.map_err(|problem| problem.to_string())?,
         });
@@ -200,6 +200,8 @@ fn target(asked: &Asked) -> Result<Target, String> {
     } else {
         Opened::from_file(&file)?
     };
+    // To tell its scenarios takes none of its parts.
+    let opened = if asked.list { opened } else { opened.whole()? };
     Ok(Target {
         opened,
         scenarios: beside(&file)?,

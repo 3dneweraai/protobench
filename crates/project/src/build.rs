@@ -14,8 +14,7 @@ use protobench_core::{Bench, BenchError, EngineId, NetId, PartId, ProbeId};
 use protobench_engine_avr::{AnyAvr, FlashError};
 use protobench_library::{Element as Is, How, OPEN};
 use protobench_parts::{
-    Asked, Framing, I2c, Keys, Knob, Line, Load, Oled, Panel, Pixels, Screen, Tone, UsbSerial,
-    Works,
+    Asked, Framing, Keys, Knob, Line, Load, Panel, Pixels, Screen, Tone, UsbSerial, Works,
 };
 
 pub use protobench_parts::Moves;
@@ -79,23 +78,9 @@ struct Made {
     engine: Option<EngineId>,
 }
 
-impl Made {
-    /// The pin of what drives its legs that is this one.
-    fn pin(&self, leg: usize) -> PinId {
-        pin_of(self.kind, leg)
-    }
-}
-
-/// The pin that is a leg of a part, of what drives its legs: the same number,
-/// but on a bus, where the clock may come before the data. What runs the code
-/// of a part has its legs as they are.
-pub(crate) fn pin_of(kind: Kind, leg: usize) -> PinId {
-    let package = kind.package();
-    match &package.i2c.as_ref().filter(|_| package.code.is_none()) {
-        Some(bus) if bus.scl == leg => I2c::<Oled>::SCL,
-        Some(bus) if bus.sda == leg => I2c::<Oled>::SDA,
-        _ => PinId(u16::try_from(leg).unwrap_or(u16::MAX)),
-    }
+/// The pin that is a leg of a part, of what drives its legs: the same number.
+pub(crate) fn pin_of(leg: usize) -> PinId {
+    PinId(u16::try_from(leg).unwrap_or(u16::MAX))
 }
 
 /// Why the code of a part goes no further.
@@ -241,7 +226,7 @@ impl Built {
         };
         let amps = |id| self.bench.part_current(id).map_or(0.0, |i| i.0);
         let given = |leg| {
-            let current = self.bench.current(made.engine?, made.pin(leg));
+            let current = self.bench.current(made.engine?, pin_of(leg));
             Some(current.map_or(0.0, |i| i.0))
         };
         let package = made.kind.package();
@@ -629,13 +614,24 @@ pub fn build(project: &Project, program: &[u16]) -> Result<Built, Problem> {
     build_on(Bench::new(), project, program)
 }
 
+/// The same for a project with parts nothing is known of, which are there and
+/// join nothing. It is for a window to show while their library comes: it is
+/// another circuit, and time is not to go by on it. See [`Project::is_whole`].
+pub fn build_to_see(project: &Project, program: &[u16]) -> Result<Built, Problem> {
+    assemble(Bench::new(), project, program)
+}
+
 /// The same on an empty bench of one's own, such as one with another solver.
-pub fn build_on(mut bench: Bench, project: &Project, program: &[u16]) -> Result<Built, Problem> {
-    project.check().map_err(Problem::Unsound)?;
+pub fn build_on(bench: Bench, project: &Project, program: &[u16]) -> Result<Built, Problem> {
     let unknown = project.unknown();
     if !unknown.is_empty() {
         return Err(Problem::Missing(unknown));
     }
+    assemble(bench, project, program)
+}
+
+fn assemble(mut bench: Bench, project: &Project, program: &[u16]) -> Result<Built, Problem> {
+    project.check().map_err(Problem::Unsound)?;
     let mut joined = Joined::default();
     let board = project.board;
     for terminal in [Terminal::Ground, Terminal::Five, board.light()] {
@@ -838,7 +834,7 @@ fn make(bench: &mut Bench, part: &Part, legs: &[NetId]) -> Result<Made, Problem>
     let engine = engine.map(|engine| bench.add_boxed(engine));
     if let Some(engine) = engine {
         for (leg, net) in legs.iter().enumerate() {
-            bench.connect(*net, engine, pin_of(kind, leg))?;
+            bench.connect(*net, engine, pin_of(leg))?;
         }
     }
     Ok(Made {

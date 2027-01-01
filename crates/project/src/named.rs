@@ -9,16 +9,19 @@ impl Kind {
     /// listed in. One that is chosen, such as an LED by its color, is there
     /// once for each thing it can be.
     pub fn all_new() -> Vec<Self> {
-        let each = |package: &'static Package| {
-            let one = Self::of(package);
-            let choice = package.choices.first();
-            let each = choice.into_iter().flat_map(move |choice| {
-                let all = choice.of.iter();
-                all.map(move |is| one.with_chosen(&choice.name, &is.is))
-            });
-            each.chain(choice.is_none().then_some(one))
-        };
-        ours().iter().flat_map(each).collect()
+        ours().iter().flat_map(Self::each_of).collect()
+    }
+
+    /// A part as it comes out of the box, once for each of what it is chosen
+    /// by, such as the colors of an LED.
+    pub(crate) fn each_of(package: &'static Package) -> impl Iterator<Item = Self> {
+        let one = Self::of(package);
+        let choice = package.choices.first();
+        let each = choice.into_iter().flat_map(move |choice| {
+            let all = choice.of.iter();
+            all.map(move |is| one.with_chosen(&choice.name, &is.is))
+        });
+        each.chain(choice.is_none().then_some(one))
     }
 
     /// Whether it is what comes out of the box in what is chosen of it, such
