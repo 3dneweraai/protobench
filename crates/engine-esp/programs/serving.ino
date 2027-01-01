@@ -53,8 +53,9 @@ void setup() {
   HTTPClient web;
   web.begin("http://api.example.com/level");
   int code = web.GET();
-  Serial.printf("%d %s\n", code, web.getString().c_str());
-  if (code == 200) dim(web.getString().toInt());
+  String text = web.getString();
+  Serial.printf("%d %s\n", code, text.c_str());
+  if (code == 200) dim(text.toInt());
   web.end();
 
   broker.setServer("mqtt.example.com", 1883);
