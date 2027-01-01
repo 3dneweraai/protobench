@@ -1,7 +1,7 @@
 use alloc::{string::String, vec::Vec};
 use core::{any::Any, fmt};
 
-use crate::{Drive, Time, Volt};
+use crate::{Drive, Ohm, Time, Volt};
 
 /// A pin of one engine: its index in [`Descriptor::pins`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

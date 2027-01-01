@@ -1377,7 +1377,7 @@ mod tests {
                 drawing: DRAWING,
                 guide: GUIDE,
                 practice: "void setup() {}",
-                code: has_code.then_some(b"code"),
+                code: has_code.then_some(&b"code"[..]),
             })
         };
         let closes = |how, has_code| {
