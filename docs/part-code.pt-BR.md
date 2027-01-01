@@ -58,6 +58,9 @@ Só `interface` é obrigatório.
   pelo `id`.
 - `shows`: o que ela tem para se ver ou ouvir: `characters`, `dots`, `lights`,
   `tone`, `asked`, `knob`, `steps` ou `hours`.
+- `size`: quantos `characters` são, ou `dots`, na largura e na altura, como em
+  `"size": [20, 4]`. Sem ele são 16 por 2, e 128 por 64. São no máximo 40
+  caracteres por linha, 4 linhas e 80 ao todo, e 128 pontos por 64.
 
 ## O que ele exporta
 
@@ -119,8 +122,8 @@ qualquer outra coisa a simulação para.
 
 | `shows` | Bytes |
 | --- | --- |
-| `characters` | 40 `u32`, um bit para cada um de 80 por 16 pontos; 32 bytes, o caractere de cada lugar; um byte, se a luz de trás está acesa |
-| `dots` | 256 `u32`, um bit para cada um de 128 por 64 pontos; um `u32`, o brilho, até 256, ou 0 para apagado |
+| `characters` | 40 `u32`, um bit para cada um de 80 por 16 pontos; 32 bytes, o caractere de cada lugar; um byte, se a luz de trás está acesa. De outro `size`, cada caractere toma 40 pontos e um byte, e as duas partes acabam em um `u32` inteiro |
+| `dots` | 256 `u32`, um bit para cada um de 128 por 64 pontos; um `u32`, o brilho, até 256, ou 0 para apagado. De outro `size` são tantos quantos, e uma linha ainda começa 128 depois da de cima |
 | `lights` | 8 `u32`, `0xRRGGBB`; três `u32`, quantas vezes foram mostradas, quantos pulsos não eram bit nenhum, e quanto durou o último desses, em nanossegundos |
 | `tone` | Três `u64`, quantas vezes a tensão subiu, quando subiu por último e quanto depois da vez anterior; um `u32`, em quantos milivolts |
 | `asked` | Três `u32`: quantas vezes respondeu, foi perguntada rápido demais, e cedo demais |

@@ -6,7 +6,7 @@ use crate::{
     Camera, Ghost, Scene, Suffering, Thing,
     glass::{Glass, Panes},
     harm::{Drawn, Puff},
-    lcd::{Dots, MAX_SCREENS},
+    lcd::{self, Dots, MAX_SCREENS},
     mesh::{Mesh, Vertex},
     oled::{Glow, MAX_PANELS},
     print::Print,
@@ -20,6 +20,8 @@ const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 const SAMPLES: u32 = 4;
 const SHADOW_SIZE: u32 = 3072;
 const MAX_LAMPS: usize = 64;
+/// How many vectors of four words hold the dots of a display of characters.
+const FOURS: usize = lcd::WORDS / 4;
 const MAX_SPINS: usize = 32;
 /// A keypad alone has sixteen.
 const MAX_BUTTONS: usize = 64;
@@ -83,10 +85,12 @@ struct Globals {
     spins: [Vec4; MAX_SPINS],
     focus: [Vec4; MAX_ITEMS / 4],
     harm: [Vec4; MAX_ITEMS / 4],
-    screens: [[u32; 4]; MAX_SCREENS * 10],
+    screens: [[u32; 4]; MAX_SCREENS * FOURS],
     screen_lit: Vec4,
+    screen_size: [Vec4; MAX_SCREENS],
     panels: [[u32; 4]; MAX_PANELS * 64],
     panel_level: Vec4,
+    panel_size: [Vec4; MAX_PANELS],
 }
 
 /// Draws a scene into a texture of its own.
@@ -536,19 +540,22 @@ impl Renderer {
                 four[item % 4] = -1.0;
             }
         }
-        let mut screens = [[0; 4]; MAX_SCREENS * 10];
-        let mut screen_lit = Vec4::ZERO;
+        let size = |[across, down]: [u8; 2]| Vec4::new(across.into(), down.into(), 0.0, 0.0);
+        let mut screens = [[0; 4]; MAX_SCREENS * FOURS];
+        let (mut screen_lit, mut screen_size) = (Vec4::ZERO, [Vec4::ZERO; MAX_SCREENS]);
         for (index, shown) in frame.screens.iter().take(MAX_SCREENS).enumerate() {
             let (fours, _) = shown.dark.as_chunks();
-            screens[index * 10..][..10].copy_from_slice(fours);
+            screens[index * FOURS..][..FOURS].copy_from_slice(fours);
+            screen_size[index] = size(shown.size);
             screen_lit[index] = f32::from(u8::from(shown.is_lit));
         }
         let mut panels = [[0; 4]; MAX_PANELS * 64];
-        let mut panel_level = Vec4::ZERO;
+        let (mut panel_level, mut panel_size) = (Vec4::ZERO, [Vec4::ZERO; MAX_PANELS]);
         for (index, shown) in frame.panels.iter().take(MAX_PANELS).enumerate() {
             let (fours, _) = shown.lit.as_chunks();
             panels[index * 64..][..64].copy_from_slice(fours);
             panel_level[index] = shown.level.clamp(0.0, 1.0);
+            panel_size[index] = size(shown.size);
         }
         let fading = f32::from(u8::from(!frame.focus.is_empty()));
         #[allow(clippy::cast_precision_loss)]
@@ -581,8 +588,10 @@ impl Renderer {
             harm: hurt,
             screens,
             screen_lit,
+            screen_size,
             panels,
             panel_level,
+            panel_size,
         }
     }
 }

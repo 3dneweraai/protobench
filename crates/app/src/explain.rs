@@ -400,18 +400,23 @@ fn read_now(read: &'static Now, n: usize, kind: Kind, sim: &Sim) -> Vec<Line> {
 
 fn lines_now(n: usize, sim: &Sim) -> Vec<Line> {
     let screen = sim.built.screen(n);
-    let [first, second] = screen.map(Screen::lines).unwrap_or_default();
+    let lines = screen.map(Screen::lines).unwrap_or_default();
     let is_lit = screen.is_some_and(Screen::is_lit);
     let light = if is_lit {
         tr("on", "acesa")
     } else {
         tr("off", "apagada")
     };
-    vec![
-        (tr("First line", "Primeira linha"), written(&first)),
-        (tr("Second line", "Segunda linha"), written(&second)),
-        (tr("Light", "Luz de fundo"), light.to_owned()),
-    ]
+    let names = [
+        tr("First line", "Primeira linha"),
+        tr("Second line", "Segunda linha"),
+        tr("Third line", "Terceira linha"),
+        tr("Fourth line", "Quarta linha"),
+    ];
+    let lines = names.into_iter().zip(&lines);
+    let mut now: Vec<Line> = lines.map(|(name, line)| (name, written(line))).collect();
+    now.push((tr("Light", "Luz de fundo"), light.to_owned()));
+    now
 }
 
 fn keys_now(n: usize, sim: &Sim) -> Vec<Line> {
@@ -559,6 +564,7 @@ fn dots_now(n: usize, sim: &Sim) -> Vec<Line> {
     let is_on = panel.is_some_and(Panel::is_on);
     let count = panel.map_or(0, Panel::count);
     let level = panel.map_or(0.0, Panel::brightness);
+    let all: usize = panel.map(Panel::size).unwrap_or_default().iter().product();
     let glass = if is_on {
         tr("on", "ligada")
     } else {
@@ -568,7 +574,7 @@ fn dots_now(n: usize, sim: &Sim) -> Vec<Line> {
         (tr("Glass", "Tela"), glass.to_owned()),
         (
             tr("Dots lit", "Pontos acesos"),
-            format!("{count} {} 8192", tr("of", "de")),
+            format!("{count} {} {all}", tr("of", "de")),
         ),
         (tr("Brightness", "Brilho"), format!("{:.0}%", level * 100.0)),
     ]

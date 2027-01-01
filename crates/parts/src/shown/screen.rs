@@ -13,54 +13,60 @@ pub struct Screen(Arc<Shown>);
 
 #[derive(Debug)]
 struct Shown {
+    /// Characters in a line, and lines.
+    size: [usize; 2],
     /// The dots, a bit each, row after row from the top left.
-    dots: [AtomicU32; Screen::WORDS],
+    dots: Vec<AtomicU32>,
     /// The character in each place, a byte each, line after line.
-    places: [AtomicU32; 8],
+    places: Vec<AtomicU32>,
     lit: AtomicBool,
 }
 
 impl Default for Screen {
     fn default() -> Self {
-        Self::new()
+        Self::new([16, 2])
     }
 }
 
 impl Screen {
-    /// Characters in a line, and lines.
-    pub const COLUMNS: usize = 16;
-    /// See [`Screen::COLUMNS`].
-    pub const LINES: usize = 2;
-    /// Dots across and down: each character is 5 by 8, the last row being
-    /// where the cursor goes.
-    pub const ACROSS: usize = 5 * Self::COLUMNS;
-    /// See [`Screen::ACROSS`].
-    pub const DOWN: usize = 8 * Self::LINES;
-    /// Words of 32 bits that hold the dots.
-    pub const WORDS: usize = Self::ACROSS * Self::DOWN / 32;
-
-    /// A glass with nothing on it.
-    pub fn new() -> Self {
+    /// A glass with nothing on it, of so many characters in a line and so many
+    /// lines.
+    pub fn new(size: [usize; 2]) -> Self {
+        let [dots, places] = Self::words(size);
+        let words = |count, word| (0..count).map(|_| AtomicU32::new(word)).collect();
         Self(Arc::new(Shown {
-            dots: [const { AtomicU32::new(0) }; Self::WORDS],
-            places: [const { AtomicU32::new(0x2020_2020) }; 8],
+            size,
+            dots: words(dots, 0),
+            places: words(places, 0x2020_2020),
             lit: AtomicBool::new(false),
         }))
     }
 
-    /// Every dot: bit `x + 80 × y`, counting from the lowest bit of the first
-    /// word, is the one `x` from the left and `y` from the top. Set where
-    /// the dot is dark.
-    pub fn dots(&self) -> [u32; Self::WORDS] {
-        std::array::from_fn(|n| self.0.dots[n].load(Relaxed))
+    /// Words of 32 bits that hold the dots of one of this size, and those that
+    /// hold its characters. Each character is 5 dots by 8, the last row being
+    /// where the cursor goes.
+    pub(crate) fn words([columns, lines]: [usize; 2]) -> [usize; 2] {
+        let places = columns * lines;
+        [(places * 40).div_ceil(32), places.div_ceil(4)]
+    }
+
+    /// Characters in a line, and lines.
+    pub fn size(&self) -> [usize; 2] {
+        self.0.size
+    }
+
+    /// Every dot: bit `x + y × 5 × characters in a line`, counting from the
+    /// lowest bit of the first word, is the one `x` from the left and `y` from
+    /// the top. Set where the dot is dark.
+    pub fn dots(&self) -> Vec<u32> {
+        self.0.dots.iter().map(|word| word.load(Relaxed)).collect()
     }
 
     /// Whether one dot is dark.
     pub fn dot(&self, x: usize, y: usize) -> bool {
-        let bit = x + Self::ACROSS * y;
-        x < Self::ACROSS
-            && y < Self::DOWN
-            && self.0.dots[bit / 32].load(Relaxed) >> (bit % 32) & 1 == 1
+        let [across, down] = [5 * self.0.size[0], 8 * self.0.size[1]];
+        let bit = x + across * y;
+        x < across && y < down && self.0.dots[bit / 32].load(Relaxed) >> (bit % 32) & 1 == 1
     }
 
     /// Whether the light behind the glass is on.
@@ -70,16 +76,17 @@ impl Screen {
 
     /// What is written on each line. A character the program drew itself
     /// reads as `�`.
-    pub fn lines(&self) -> [String; Self::LINES] {
-        std::array::from_fn(|line| {
-            (0..Self::COLUMNS)
-                .map(|column| {
-                    let place = line * Self::COLUMNS + column;
-                    let word = self.0.places[place / 4].load(Relaxed);
-                    written(word.to_le_bytes()[place % 4])
-                })
-                .collect()
-        })
+    pub fn lines(&self) -> Vec<String> {
+        let [columns, lines] = self.0.size;
+        let line = |line| {
+            let places = (0..columns).map(|column| line * columns + column);
+            let written = places.map(|place| {
+                let word = self.0.places[place / 4].load(Relaxed);
+                written(word.to_le_bytes()[place % 4])
+            });
+            written.collect()
+        };
+        (0..lines).map(line).collect()
     }
 }
 

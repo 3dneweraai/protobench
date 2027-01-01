@@ -7,8 +7,8 @@ use protobench_library::Shows;
 
 use super::{Answer, Check, Proof, State, Step, Stray, Wish};
 use crate::{
-    Asked, Built, Deed, Facts, Finding, Kind, Need, Panel, Pixels, Project, Record, Severity, Talk,
-    Terminal, Trouble,
+    Asked, Built, Deed, Facts, Finding, Kind, Need, Panel, Pixels, Project, Record, Screen,
+    Severity, Talk, Terminal, Trouble,
     findings::wiring::{How, Way, Wiring},
     lately::{Lately, share},
 };
@@ -1193,8 +1193,9 @@ impl<'a> Trace<'a> {
             }
             Some(Shows::Text) if package.has_screen() => {
                 let screen = self.built.screen(part);
-                let lines = screen.map(|screen| screen.lines().map(|l| l.trim().to_owned()));
-                let line = lines.into_iter().flatten().find(|line| !line.is_empty());
+                let lines = screen.map(Screen::lines).unwrap_or_default();
+                let mut lines = lines.iter().map(|line| line.trim().to_owned());
+                let line = lines.find(|line| !line.is_empty());
                 let has_dots = screen.is_some_and(|s| s.dots().iter().any(|dots| *dots != 0));
                 (line.is_some() || has_dots, line.map(Proof::Text))
             }

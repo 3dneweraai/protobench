@@ -1,4 +1,4 @@
-//! The dots on the glass of a display of two lines of sixteen characters.
+//! The dots on the glass of a display of characters.
 //!
 //! The dots are not in the mesh: the glass is one face, and the shader draws
 //! each dot from a bit, so that what is written changes with no new mesh.
@@ -7,13 +7,18 @@
 /// its light on and nothing on it.
 pub(crate) const MAX_SCREENS: usize = 4;
 
+/// Words of 32 bits that hold the dots of one: 80 characters of 5 by 8.
+pub(crate) const WORDS: usize = 100;
+
 /// What a display shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Dots {
-    /// A bit for each dot that is dark: bit `x + 80 × y`, counting from the
-    /// lowest bit of the first word, is the one `x` from the left and `y`
-    /// from the top. A character is 5 wide and 8 tall.
-    pub dark: [u32; 40],
+    /// Characters in a line, and lines: 80 in all at most.
+    pub size: [u8; 2],
+    /// A bit for each dot that is dark: bit `x + y × 5 × characters in a line`,
+    /// counting from the lowest bit of the first word, is the one `x` from the
+    /// left and `y` from the top. A character is 5 wide and 8 tall.
+    pub dark: [u32; WORDS],
     /// Whether the light behind the glass is on.
     pub is_lit: bool,
 }

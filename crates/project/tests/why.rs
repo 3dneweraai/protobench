@@ -961,6 +961,6 @@ fn the_alarm_clock_says_that_no_clock_answers() {
     project.wires.retain(|wire| !bus.contains(&wire.to));
     assert_eq!(project.wires.len(), wires - 2);
     let run = Run::new(project, &parse_hex(hex).unwrap()).after(600);
-    let [_, second] = run.built.screen(run.part("LCD1")).unwrap().lines();
-    assert_eq!(second, "    No clock    ");
+    let lines = run.built.screen(run.part("LCD1")).unwrap().lines();
+    assert_eq!(lines[1], "    No clock    ");
 }

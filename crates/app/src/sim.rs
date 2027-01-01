@@ -980,7 +980,8 @@ impl Sim {
     /// What each display of the scene shows now.
     pub(crate) fn screens(&self) -> Vec<Dots> {
         let blank = Dots {
-            dark: [0; 40],
+            size: [16, 2],
+            dark: [0; 100],
             is_lit: false,
         };
         let mut all = Vec::new();
@@ -989,8 +990,13 @@ impl Sim {
                 continue;
             };
             all.resize(all.len().max(screen + 1), blank);
+            let mut dark = blank.dark;
+            for (word, now) in dark.iter_mut().zip(glass.dots()) {
+                *word = now;
+            }
             all[screen] = Dots {
-                dark: glass.dots(),
+                size: glass.size().map(narrow),
+                dark,
                 is_lit: glass.is_lit(),
             };
         }
@@ -1001,6 +1007,7 @@ impl Sim {
     pub(crate) fn panels(&self) -> Vec<Glow> {
         let dark = Glow {
             lit: [0; 256],
+            size: [128, 64],
             level: 0.0,
         };
         let mut all = Vec::new();
@@ -1011,6 +1018,7 @@ impl Sim {
             all.resize(all.len().max(panel + 1), dark);
             all[panel] = Glow {
                 lit: glass.dots(),
+                size: glass.size().map(narrow),
                 level: glass.brightness(),
             };
         }
@@ -1799,7 +1807,7 @@ mod tests {
         let [glass] = sim.screens()[..] else {
             panic!("one display");
         };
-        assert!(glass.is_lit && glass.dark == [0; 40]);
+        assert!(glass.is_lit && glass.dark == [0; 100]);
 
         sim.run_for(Span::from_ms(300));
         assert_eq!(sim.error, None);

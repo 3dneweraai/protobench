@@ -354,7 +354,7 @@ impl Guest {
             wakes: Some(Time::ZERO),
             moves: Moves::default(),
             resists: Vec::new(),
-            shown: code.shows.map(Shown::new),
+            shown: code.shows.map(|face| Shown::new(face, code.size)),
             shows: 0,
         };
         guest
@@ -484,7 +484,7 @@ impl Guest {
         };
         let wrong = |_: Unfit| EngineError::Failed("it shows what is nothing to see".into());
         if self.shows == 0 {
-            return shown.clear(face).map_err(wrong);
+            return shown.clear(face, self.code.size).map_err(wrong);
         }
         let at = i32::from_le_bytes(number(memory, self.block + block::SHOWN));
         let from = usize::try_from(at).ok().and_then(|at| memory.get(at..));

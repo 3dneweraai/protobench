@@ -7,7 +7,7 @@ use serde::Deserialize;
 use crate::{
     Deed, Element, Formula, Need, Setting,
     circuit::{Junction, Npn, Told},
-    code::{self, Code},
+    code::{self, Code, Face},
     date,
     drawing::{Drawing, Known, Rgb, maybe_color},
     guide::{self, Guide, check_filled},
@@ -1165,6 +1165,14 @@ impl Package {
     /// lights.
     pub fn has_screen(&self) -> bool {
         self.lights == 0 && self.shows.contains(&Shows::Text)
+    }
+
+    /// How many lines of characters its glass has: none, if it has no such.
+    pub fn lines(&self) -> usize {
+        let code = self.code.as_ref();
+        let code = code.filter(|code| code.shows == Some(Face::Characters));
+        code.and_then(|code| code.size)
+            .map_or(0, |[_, lines]| lines)
     }
 
     /// Whether it says something only once something happens in front of it,
