@@ -22,7 +22,12 @@ fn put_all(folder: &std::path::Path, export: &Export) -> std::io::Result<std::pa
         match std::fs::create_dir(&own) {
             Ok(()) => {
                 for file in &export.files {
-                    std::fs::write(own.join(&file.name), &file.text)?;
+                    let path = own.join(&file.name);
+                    // Its footprints are in a folder inside.
+                    if let Some(folder) = path.parent() {
+                        std::fs::create_dir_all(folder)?;
+                    }
+                    std::fs::write(path, &file.text)?;
                 }
                 let first = export.files.first().map(|file| own.join(&file.name));
                 return Ok(first.unwrap_or(own));

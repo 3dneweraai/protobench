@@ -57,13 +57,7 @@ const OWN: &[Register] = &[
 ];
 
 /// What it has that is not simulated yet.
-const LATER: &[Register] = &later::<29>(&[
-    CONVERTING,
-    serial!(0, 0xc0),
-    serial!(1, 0xc8),
-    serial!(2, 0xd0),
-    serial!(3, 0x130),
-]);
+const LATER: &[Register] = &later::<5>(&[CONVERTING]);
 
 /// A port, and which of its eight pins it has.
 const fn side(letter: char, pins: u8) -> Side {
@@ -118,6 +112,10 @@ impl Chip for M2560 {
         third!(3, 0x9c),
         third!(4, 0xac),
         third!(5, 0x12c),
+        serial!(0, 0xc0),
+        serial!(1, 0xc8),
+        serial!(2, 0xd0),
+        serial!(3, 0x130),
         COMMON,
         OWN,
         LATER,
@@ -289,8 +287,23 @@ impl Chip for M2560 {
         port: D,
         bits: [1, 0],
     };
-    const SERIAL: SerialPins = SerialPins {
-        receives: (E, 0),
-        sends: (E, 1),
-    };
+    type Serials<T: Item> = [T; 4];
+    const SERIALS: [SerialPins; 4] = [
+        SerialPins {
+            receives: (E, 0),
+            sends: (E, 1),
+        },
+        SerialPins {
+            receives: (D, 2),
+            sends: (D, 3),
+        },
+        SerialPins {
+            receives: (H, 0),
+            sends: (H, 1),
+        },
+        SerialPins {
+            receives: (J, 0),
+            sends: (J, 1),
+        },
+    ];
 }

@@ -1,6 +1,8 @@
 //! What each part is in KiCad: its symbol, its footprint, and which pin of
 //! them each of its legs is.
 
+use std::sync::LazyLock;
+
 use protobench_project::{Kind, Terminal};
 
 /// What KiCad has for one of our parts.
@@ -26,16 +28,42 @@ pub(crate) struct Entry {
 /// The library of the symbols KiCad has none for.
 pub(crate) const OWN: &str = "Protobench";
 
-/// The board.
+/// The board, which the one that is made of the project stands on.
 pub(crate) const BOARD: Entry = Entry {
     library: "MCU_Module",
     name: "Arduino_UNO_R3",
-    footprint: "Module:Arduino_UNO_R3",
+    footprint: "Protobench:Arduino_UNO_R3_Shield",
     pins: &[],
     is_backwards: false,
     is_upright: false,
     lead: 0,
 };
+
+/// Where a supply of their own comes in, for motors and all that takes much.
+pub(crate) fn supply() -> Entry {
+    Entry {
+        library: OWN,
+        name: "Supply_5V",
+        footprint: "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-1,5-2_1x02_P5.00mm_Horizontal",
+        pins: &IN_ORDER,
+        ..BOARD
+    }
+}
+
+/// What feeds them from the board instead, while it is on.
+pub(crate) fn jumper() -> Entry {
+    Entry {
+        library: "Jumper",
+        name: "Jumper_2_Open",
+        footprint: "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical",
+        pins: &IN_ORDER,
+        ..BOARD
+    }
+}
+
+/// Two pins, the first leg on the first.
+static IN_ORDER: LazyLock<Vec<Vec<String>>> =
+    LazyLock::new(|| ["1", "2"].map(|pin| vec![pin.to_owned()]).to_vec());
 
 /// The pins of the symbol of the board that a pin of ours is. KiCad has each
 /// `GND` of it, and ours is all of them.

@@ -24,6 +24,7 @@ protobench-flash = { path = "crates/flash" }
 protobench-instruments = { path = "crates/instruments" }
 protobench-library = { path = "crates/library" }
 protobench-parts = { path = "crates/parts" }
+protobench-pcb = { path = "crates/pcb" }
 protobench-project = { path = "crates/project" }
 protobench-publish = { path = "crates/publish" }
 protobench-report = { path = "crates/report" }
@@ -83,6 +84,8 @@ opt-level = 2
 [profile.dev.package.protobench-engine-avr]
 opt-level = 2
 [profile.dev.package.protobench-engine-esp]
+opt-level = 2
+[profile.dev.package.protobench-pcb]
 opt-level = 2
 [profile.dev.package.protobench-schematic]
 opt-level = 2

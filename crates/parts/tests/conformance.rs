@@ -3,8 +3,8 @@
 use protobench_conformance::{Scenario, check, trace};
 use protobench_contracts::{Engine, EngineError, Input, Ohm, PinId, Span, State, Time, Volt};
 use protobench_parts::{
-    Button, Clock, ClockChip, Dht, Dial, Ear, I2c, Lcd, Load, Moment, Motion, Oled, Panel, Pixels,
-    Ranger, Screen, ServoEar, Sort, Strip, Tone,
+    Button, Card, Clock, ClockChip, Dht, Dial, Disk, Ear, Eye, Hand, I2c, Lcd, Load, Moment,
+    Motion, Mpu6050, Oled, Panel, Pixels, Ranger, Remote, Screen, ServoEar, Sort, Spi, Strip, Tone,
 };
 
 mod wires;
@@ -333,6 +333,109 @@ fn clocks() {
         let make = || Box::new(Bus::new("clock", Clock::new(chip, Some(start)))) as Box<_>;
         check(make, &scenario).unwrap();
     }
+}
+
+#[test]
+fn mpu6050() {
+    type Bus = I2c<Mpu6050>;
+    let us = |us| Time::ZERO + Span::from_us(us);
+    let mut script = wires::Script::default();
+    script.wait(Span::from_ms(2));
+    // Awake, with a sample each millisecond that INT tells of, and read.
+    for told in [[0x6b, 0x00], [0x1a, 0x03], [0x1c, 0x01], [0x38, 0x41]] {
+        script.write(Mpu6050::ADDRESS, &told);
+    }
+    script.wait(Span::from_ms(5));
+    script.write(Mpu6050::ADDRESS, &[0x3a]);
+    script.read(Mpu6050::ADDRESS, 15);
+    // Until it is read; then power goes.
+    script.write(Mpu6050::ADDRESS, &[0x37, 0xa0]);
+    script.wait(Span::from_ms(2));
+    let cut = script.at + Span::from_ms(1);
+    script.wait(Span::from_ms(20));
+    script.write(Mpu6050::ADDRESS + 1, &[0x75]);
+    script.read(Mpu6050::ADDRESS + 1, 1);
+    let mut inputs = vec![
+        volts(Bus::GND, us(5), 0.0),
+        volts(Bus::VCC, us(10), 5.0),
+        volts(Bus::SDA, us(20), 5.0),
+        volts(Bus::SCL, us(20), 5.0),
+        volts(Bus::VCC, cut, 0.0),
+        volts(Bus::VCC, cut + Span::from_ms(10), 5.0),
+        volts(Bus::STRAP, cut + Span::from_ms(12), 5.0),
+    ];
+    inputs.extend(script.inputs(Bus::SDA, Bus::SCL));
+    inputs.sort_by_key(|(at, _)| *at);
+    let scenario = Scenario {
+        length: script.at - Time::ZERO,
+        inputs,
+    };
+    let make = || {
+        let hand = Hand::default();
+        hand.turns[0].set(30.0);
+        Box::new(Bus::new("mpu6050", Mpu6050::new(hand))) as Box<_>
+    };
+    check(make, &scenario).unwrap();
+}
+
+#[test]
+fn infrared() {
+    let us = |us| Time::ZERO + Span::from_us(us);
+    let scenario = Scenario {
+        length: Span::from_ms(260),
+        inputs: vec![
+            volts(Eye::GND, us(5), 0.0),
+            volts(Eye::VCC, us(10), 5.0),
+            volts(Eye::VCC, us(150_000), 0.0),
+            volts(Eye::VCC, us(170_000), 3.3),
+        ],
+    };
+    // Held down from after it is made, so that each run has it anew.
+    let make = || {
+        let remote = Remote::default();
+        let eye = Eye::new(remote.clone());
+        remote.press(0x45);
+        Box::new(eye) as Box<_>
+    };
+    check(make, &scenario).unwrap();
+}
+
+#[test]
+fn card() {
+    type Bus = Spi<Card>;
+    let us = |us| Time::ZERO + Span::from_us(us);
+    let mut inputs = vec![
+        volts(Bus::GND, us(5), 0.0),
+        volts(Bus::VCC, us(10), 5.0),
+        volts(Bus::CS, us(10), 5.0),
+    ];
+    // At 1 MHz: it is woken and asked what it is, and answers; and power goes
+    // in the middle of a byte.
+    let mut at = us(100);
+    inputs.push(volts(Bus::CS, at, 0.0));
+    let sent = [
+        0x40, 0, 0, 0, 0, 0x95, 0xff, 0xff, 0x48, 0, 0, 1, 0xaa, 0x87,
+    ];
+    for byte in sent.into_iter().chain([0xff; 9]) {
+        for bit in (0..8).rev() {
+            let high = if byte >> bit & 1 == 1 { 5.0 } else { 0.0 };
+            inputs.push(volts(Bus::MOSI, at, high));
+            inputs.push(volts(Bus::SCK, at + Span::from_ns(500), 5.0));
+            at = at + Span::from_us(1);
+            inputs.push(volts(Bus::SCK, at, 0.0));
+        }
+    }
+    inputs.push(volts(Bus::CS, at + Span::from_us(5), 5.0));
+    let last = at + Span::from_us(20);
+    inputs.push(volts(Bus::CS, last, 0.0));
+    inputs.push(volts(Bus::SCK, last + Span::from_us(1), 5.0));
+    inputs.push(volts(Bus::VCC, last + Span::from_us(2), 0.0));
+    let scenario = Scenario {
+        length: last + Span::from_us(10) - Time::ZERO,
+        inputs,
+    };
+    let make = || Box::new(Bus::new("card", Card::new(Disk::new([]).unwrap()))) as Box<_>;
+    check(make, &scenario).unwrap();
 }
 
 #[test]

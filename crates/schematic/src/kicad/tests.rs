@@ -256,7 +256,7 @@ fn is_sound(name: &str, project: &Project) -> Export {
 /// Checks that nothing is over anything else.
 fn is_clear(name: &str, project: &Project) {
     let netlist = Netlist::new(project);
-    let kit = Kit::new(project, &netlist).unwrap();
+    let kit = Kit::new(project, &netlist, project.parts.len()).unwrap();
     let mut told = project.clone();
     for (part, id) in told.parts.iter_mut().zip(references(&project.parts)) {
         (part.id, part.name) = (id, None);
@@ -500,9 +500,95 @@ fn its_own_symbols_go_with_the_projects_that_use_them() {
         let export = export(project).unwrap();
         export.files.into_iter().map(|file| file.name).collect()
     };
-    let blink = names(&example("blink"));
-    assert_eq!(blink.len(), 4, "{blink:?}");
-    assert!(names(&example("parking")).contains(&"sym-lib-table".to_owned()));
+    let has = |project: &str, file: &str| names(&example(project)).iter().any(|n| n == file);
+    // The one the board has, as a shield, is of ours in every project.
+    assert!(has("blink", "fp-lib-table"));
+    let shield = "protobench.pretty/Arduino_UNO_R3_Shield.kicad_mod";
+    assert!(has("blink", shield));
+    assert!(!has("blink", "sym-lib-table"));
+    assert!(has("parking", "sym-lib-table"));
+    assert!(has(
+        "parking",
+        "protobench.pretty/HC-SR04_Upright.kicad_mod"
+    ));
+}
+
+#[test]
+fn every_part_on_the_shelf_has_its_footprint_here() {
+    let mut project = loose();
+    // One with a motor that is fed has the jumper and the terminal too.
+    let motor = project
+        .parts
+        .iter()
+        .find(|part| part.kind == Kind::ours("motor"));
+    let leg = motor.unwrap().legs[0];
+    project.add_wire(leg, Terminal::Five);
+    let circuit = circuit(&project).unwrap();
+    let names: Vec<&str> = circuit.pieces.iter().map(|p| &p.reference[..]).collect();
+    assert_eq!(names[names.len() - 2..], ["JP1", "J1"]);
+    for piece in &circuit.pieces {
+        let text = footprint(piece.footprint).unwrap_or_else(|| panic!("{}", piece.footprint));
+        let read = Sx::read(text).unwrap();
+        let pads: BTreeSet<&str> = read.all("pad").filter_map(|pad| pad.text(1)).collect();
+        for pad in &piece.pads {
+            let is_there = pads.contains(&pad.number[..]);
+            assert!(is_there, "{} has no {}", piece.footprint, pad.number);
+        }
+    }
+}
+
+/// The nets of the pads of a board, by name.
+fn padded(circuit: &Circuit) -> BTreeMap<String, BTreeSet<Pin>> {
+    let mut nets: BTreeMap<String, BTreeSet<Pin>> = BTreeMap::new();
+    for piece in &circuit.pieces {
+        for pad in &piece.pads {
+            let pin = (piece.reference.clone(), pad.number.clone());
+            nets.entry(pad.net.clone()).or_default().insert(pin);
+        }
+    }
+    nets
+}
+
+#[test]
+fn a_board_has_the_nets_of_its_schematic() {
+    for (name, text) in EXAMPLES {
+        let circuit = circuit(&Project::read(text).unwrap()).unwrap();
+        let nets = padded(&circuit);
+        let shared: Nets = nets.values().filter(|net| net.len() > 1).cloned().collect();
+        let found = read(file(&circuit.export, ".kicad_sch"));
+        assert_eq!(shared, found.nets, "{name}");
+        for (net, pins) in &nets {
+            let is_alone = net.starts_with("unconnected-(");
+            assert_eq!(is_alone, pins.len() == 1, "{name}: {net}");
+        }
+    }
+}
+
+#[test]
+fn with_its_jumper_on_a_board_is_the_bench() {
+    let mut apart = 0;
+    for (name, text) in EXAMPLES {
+        let project = Project::read(text).unwrap();
+        let circuit = circuit(&project).unwrap();
+        let mut nets: Vec<BTreeSet<Pin>> = padded(&circuit).into_values().collect();
+        let on = |n: &str| ("JP1".to_owned(), n.to_owned());
+        if let Some(n) = nets.iter().position(|net| net.contains(&on("1"))) {
+            apart += 1;
+            let fed = nets.swap_remove(n);
+            assert!(fed.contains(&("A1".to_owned(), "5".to_owned())), "{name}");
+            let own = nets.iter_mut().find(|net| net.contains(&on("2"))).unwrap();
+            // Without the jumper nothing of the board is on that side.
+            assert!(own.iter().all(|(part, _)| part != "A1"), "{name}");
+            own.extend(fed);
+        }
+        let is_kept = |(part, _): &Pin| part != "JP1" && part != "J1";
+        let nets = nets
+            .into_iter()
+            .map(|net| net.into_iter().filter(is_kept).collect());
+        let nets: Nets = nets.filter(|net: &BTreeSet<Pin>| net.len() > 1).collect();
+        assert_eq!(nets, joined(&project), "{name}");
+    }
+    assert!(apart >= 3, "only {apart} have a supply of their own");
 }
 
 #[test]
@@ -533,7 +619,9 @@ fn everything_is_written_for_kicad_to_open() {
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join("all.zip"), export.zip().unwrap()).unwrap();
         for file in export.files {
-            std::fs::write(folder.join(file.name), file.text).unwrap();
+            let path = folder.join(file.name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, file.text).unwrap();
         }
     };
     for (name, text) in EXAMPLES {
