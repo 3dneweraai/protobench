@@ -32,7 +32,7 @@ struct Sheets {
     /// with the same name. A library that is known stays for good.
     places: HashMap<usize, Option<Place>>,
     /// Each sheet, and how many labels are on it.
-    sheets: Vec<(Canvas, usize)>,
+    all: Vec<(Canvas, usize)>,
     /// Where the next one goes on the last, and the row after that.
     pen: Vec2,
     next: f32,
@@ -56,7 +56,7 @@ impl Sheets {
         }
         let place = self.room(label.size.map(near).into());
         if let Some(place) = place {
-            let (canvas, count) = &mut self.sheets[place.sheet];
+            let (canvas, count) = &mut self.all[place.sheet];
             canvas.turn_to(place.at);
             printed(canvas, label);
             *count += 1;
@@ -73,15 +73,15 @@ impl Sheets {
         if self.pen.x + size.x > edge {
             self.pen = Vec2::new(APART, self.next);
         }
-        if self.sheets.is_empty() || self.pen.y + size.y > edge {
-            if self.sheets.len() == MOST {
+        if self.all.is_empty() || self.pen.y + size.y > edge {
+            if self.all.len() == MOST {
                 return None;
             }
-            self.sheets.push((Canvas::new(SIDE), 0));
+            self.all.push((Canvas::new(SIDE), 0));
             (self.pen, self.next) = (Vec2::splat(APART), APART);
         }
         let place = Place {
-            sheet: self.sheets.len() - 1,
+            sheet: self.all.len() - 1,
             at: self.pen,
         };
         self.pen.x += size.x + APART;
@@ -106,15 +106,15 @@ pub(crate) fn label(label: &'static Label, inset: f32) -> Option<[[f32; 2]; 4]> 
 
 /// How many sheets there are.
 pub(crate) fn count() -> usize {
-    with(|sheets| sheets.sheets.len())
+    with(|sheets| sheets.all.len())
 }
 
 /// Shows every sheet with more on it than was `seen`, with its smaller
 /// versions, and remembers that it was.
 pub(crate) fn changed(seen: &mut Vec<usize>, mut show: impl FnMut(usize, &[Vec<u8>])) {
     with(|sheets| {
-        seen.resize(sheets.sheets.len(), 0);
-        for (n, ((canvas, count), seen)) in sheets.sheets.iter().zip(seen).enumerate() {
+        seen.resize(sheets.all.len(), 0);
+        for (n, ((canvas, count), seen)) in sheets.all.iter().zip(seen).enumerate() {
             if count != seen {
                 show(n, &halves(canvas.pixels().to_vec(), SIDE));
                 *seen = *count;
@@ -155,8 +155,8 @@ mod tests {
             }
             assert_eq!(sheets.place(label), Some(*place));
         }
-        assert!(sheets.sheets.len() > 1);
-        let printed: usize = sheets.sheets.iter().map(|(_, count)| count).sum();
+        assert!(sheets.all.len() > 1);
+        let printed: usize = sheets.all.iter().map(|(_, count)| count).sum();
         assert_eq!(printed, all.len());
     }
 
@@ -166,6 +166,6 @@ mod tests {
         let all = labels(MOST + 3, [40.0, 40.0]);
         let places = all.iter().filter_map(|label| sheets.place(label));
         assert_eq!(places.count(), MOST);
-        assert_eq!(sheets.sheets.len(), MOST);
+        assert_eq!(sheets.all.len(), MOST);
     }
 }
