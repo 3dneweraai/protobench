@@ -14,8 +14,8 @@ use protobench_core::{Bench, BenchError, EngineId, NetId, PartId, ProbeId};
 use protobench_engine_avr::{AnyAvr, FlashError};
 use protobench_library::{Element as Is, How, OPEN};
 use protobench_parts::{
-    Asked, Framing, Hours, Keys, Knob, Line, Load, Panel, Pixels, Screen, Steps, Tone, UsbSerial,
-    Works,
+    Asked, Framing, Hours, Keys, Knob, Line, Load, Panel, Picture, Pixels, Screen, Steps, Tone,
+    UsbSerial, Works,
 };
 
 pub use protobench_parts::Moves;
@@ -438,6 +438,11 @@ impl Built {
     /// The glass of a display of dots that shine: what it shows now.
     pub fn panel(&self, part: usize) -> Option<&Panel> {
         self.works(part)?.panel()
+    }
+
+    /// The glass of a display in colours: what it shows now.
+    pub fn picture(&self, part: usize) -> Option<Picture> {
+        self.works(part)?.picture()
     }
 
     /// The lights of a strip: what each shows now.

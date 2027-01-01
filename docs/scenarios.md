@@ -114,6 +114,7 @@ Everything under one `expect` is true at the same instant.
 | Digit of seven segments | `lit`, `dark` | `shows: 7` |
 | Display of two lines | `lit`, `dark` | `shows: Hello`, on any line, or `shows: [first, second]` |
 | Display of dots | `lit`, `dark` | `dots: above 100`, how many are lit |
+| Display in colours | `lit`, `dark`: the light behind it | `color: blue`, that of most of its dots; `dots: above 100`, how many are of another |
 | Strip of lights | `lit`, `dark` | `colors: [red, any, "#0000ff"]` |
 | Servo | | `angle: 90°` |
 | Motor | `turning`, `stopped` | `speed: above 80%` |

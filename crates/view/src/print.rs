@@ -5,7 +5,9 @@ use std::cell::RefCell;
 
 use wgpu::util::DeviceExt;
 
-use crate::{decal, sheets};
+use protobench_project::Picture;
+
+use crate::{colors, decal, sheets};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 
@@ -27,6 +29,10 @@ struct Others {
     sheets: wgpu::Texture,
     /// How much of each sheet is there.
     seen: Vec<usize>,
+    /// What the displays in colours show, a layer for each.
+    pictures: wgpu::Texture,
+    /// What is on each layer.
+    shown: Vec<Picture>,
     group: wgpu::BindGroup,
 }
 
@@ -61,17 +67,20 @@ impl Print {
         });
         let layout = layout(device);
         let sheets = device.create_texture(&picture("sheets", 1, 2, 1, usage));
+        let pictures = device.create_texture(&picture("pictures", 1, 2, 1, usage));
         let shadows = shadows.clone();
         let group = group(
             device,
             &layout,
             [&ours, &shadows],
             [&smooth, &compare],
-            &sheets,
+            [&sheets, &pictures],
         );
         let others = RefCell::new(Others {
             sheets,
             seen: Vec::new(),
+            pictures,
+            shown: Vec::new(),
             group,
         });
         Self {
@@ -110,7 +119,8 @@ impl Print {
             others.seen.clear();
             let views = [&self.ours, &self.shadows];
             let samplers = [&self.smooth, &self.compare];
-            others.group = group(device, &self.layout, views, samplers, &others.sheets);
+            let many = [&others.sheets, &others.pictures];
+            others.group = group(device, &self.layout, views, samplers, many);
         }
         let texture = &others.sheets;
         sheets::changed(&mut others.seen, |sheet, levels| {
@@ -141,6 +151,63 @@ impl Print {
                 );
             }
         });
+    }
+
+    /// Takes what the displays in colours show, where it is not what they
+    /// showed the last time.
+    pub(crate) fn show(&self, device: &wgpu::Device, queue: &wgpu::Queue, pictures: &[Picture]) {
+        if pictures.is_empty() {
+            return;
+        }
+        let mut others = self.others.borrow_mut();
+        let others = &mut *others;
+        let side = u32::from(colors::SIDE);
+        if others.pictures.width() != side {
+            let layers = u32::try_from(colors::MAX_PICTURES).unwrap_or(2);
+            let usage = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST;
+            others.pictures = device.create_texture(&picture("pictures", side, layers, 1, usage));
+            others.shown.clear();
+            let views = [&self.ours, &self.shadows];
+            let samplers = [&self.smooth, &self.compare];
+            let many = [&others.sheets, &others.pictures];
+            others.group = group(device, &self.layout, views, samplers, many);
+        }
+        for (layer, picture) in pictures.iter().take(colors::MAX_PICTURES).enumerate() {
+            if others.shown.get(layer) == Some(picture) {
+                continue;
+            }
+            let side = |dots: usize| u32::try_from(dots).unwrap_or(0).min(side);
+            let (width, height) = (side(picture.across()), side(picture.down()));
+            if width > 0 && height > 0 {
+                queue.write_texture(
+                    wgpu::TexelCopyTextureInfo {
+                        texture: &others.pictures,
+                        mip_level: 0,
+                        origin: wgpu::Origin3d {
+                            x: 0,
+                            y: 0,
+                            z: u32::try_from(layer).unwrap_or(0),
+                        },
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    &colors::pixels(picture),
+                    wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(width * 4),
+                        rows_per_image: None,
+                    },
+                    wgpu::Extent3d {
+                        width,
+                        height,
+                        depth_or_array_layers: 1,
+                    },
+                );
+            }
+            others
+                .shown
+                .resize(others.shown.len().max(layer + 1), Picture::default());
+            others.shown[layer].clone_from(picture);
+        }
     }
 }
 
@@ -195,6 +262,7 @@ fn layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
             entry(2, sampled(depth, one)),
             entry(3, wgpu::BindingType::Sampler(comparison)),
             entry(4, sampled(color, many)),
+            entry(5, sampled(color, many)),
         ],
     })
 }
@@ -204,11 +272,13 @@ fn group(
     layout: &wgpu::BindGroupLayout,
     [ours, shadows]: [&wgpu::TextureView; 2],
     [smooth, compare]: [&wgpu::Sampler; 2],
-    sheets: &wgpu::Texture,
+    many: [&wgpu::Texture; 2],
 ) -> wgpu::BindGroup {
-    let sheets = sheets.create_view(&wgpu::TextureViewDescriptor {
-        dimension: Some(wgpu::TextureViewDimension::D2Array),
-        ..Default::default()
+    let [sheets, pictures] = many.map(|layers| {
+        layers.create_view(&wgpu::TextureViewDescriptor {
+            dimension: Some(wgpu::TextureViewDimension::D2Array),
+            ..Default::default()
+        })
     });
     let bound = |binding, resource| wgpu::BindGroupEntry { binding, resource };
     device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -220,6 +290,7 @@ fn group(
             bound(2, wgpu::BindingResource::TextureView(shadows)),
             bound(3, wgpu::BindingResource::Sampler(compare)),
             bound(4, wgpu::BindingResource::TextureView(&sheets)),
+            bound(5, wgpu::BindingResource::TextureView(&pictures)),
         ],
     })
 }

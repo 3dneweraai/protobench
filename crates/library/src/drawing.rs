@@ -241,6 +241,8 @@ pub enum Glass {
     Characters,
     /// 128 by 64 dots that shine.
     Dots,
+    /// Dots of any color over a light, as many as its code says.
+    Picture,
 }
 
 /// Something a part is made of.

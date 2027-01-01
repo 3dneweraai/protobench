@@ -65,7 +65,7 @@ pub use protobench_library::{
     Unit, date, guide,
 };
 pub use protobench_parts::{
-    Asked, Framing, Hours, Keys, Knob, Line, Panel, Pixels, Screen, Steps, Tone,
+    Asked, Framing, Hours, Keys, Knob, Line, Panel, Picture, Pixels, Screen, Steps, Tone,
 };
 pub use record::{Facts, Record};
 pub use recording::Recording;

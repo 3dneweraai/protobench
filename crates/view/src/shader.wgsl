@@ -42,6 +42,8 @@ struct Globals {
     panels: array<vec4<u32>, 128>,
     // How bright each of them shines, from 0 to 1.
     panel_level: vec4<f32>,
+    // Of each display in colours: its dots across and down, and its light.
+    pictures: array<vec4<f32>, 4>,
 }
 
 @group(0) @binding(0) var<uniform> g: Globals;
@@ -51,6 +53,8 @@ struct Globals {
 @group(1) @binding(3) var shadow_sampler: sampler_comparison;
 // What is printed on parts of libraries that are not ours.
 @group(1) @binding(4) var sheets: texture_2d_array<f32>;
+// What each display in colours shows, from the top left of its layer.
+@group(1) @binding(5) var pictures: texture_2d_array<f32>;
 
 struct Vertex {
     @location(0) position: vec3<f32>,
@@ -270,8 +274,38 @@ fn printed(uv: vec2<f32>) -> vec4<f32> {
     return select(ours, other, is_other);
 }
 
+/// The light that comes through a display in colours at a point of it. From
+/// close each dot is a square; from far what a pixel takes of them is one
+/// color.
+fn colored(uv: vec2<f32>, wide: vec2<f32>) -> vec3<f32> {
+    let picture = u32((uv.x - 30.0) / 2.0);
+    if picture >= 4u {
+        return vec3(0.0);
+    }
+    let size = g.pictures[picture].xy;
+    let level = g.pictures[picture].z;
+    if level <= 0.0 || size.x < 1.0 {
+        return vec3(0.0);
+    }
+    let at = vec2(uv.x - 30.5 - f32(picture) * 2.0, uv.y) * size;
+    let step = wide * size;
+    let blend = clamp(step, vec2(0.001), vec2(1.0));
+    let whole = vec2<f32>(textureDimensions(pictures));
+    var sum = vec3(0.0);
+    for (var n = 0; n < 9; n++) {
+        let here = at + vec2(f32(n % 3) - 1.0, f32(n / 3) - 1.0) / 3.0 * step;
+        // Between the middles of two dots, and sharp at the edge of them.
+        let from = floor(here - 0.5);
+        let part = clamp((here - 0.5 - from - 0.5) / blend + 0.5, vec2(0.0), vec2(1.0));
+        let dot = clamp(from + 0.5 + part, vec2(0.5), size - 0.5);
+        sum += textureSampleLevel(pictures, smooth_sampler, dot / whole, picture, 0.0).rgb;
+    }
+    return sum / 9.0 * level * 1.5;
+}
+
 @fragment
 fn fs_main(in: Varying) -> @location(0) vec4<f32> {
+    let is_picture = in.uv.x >= 30.0;
     let is_panel = in.uv.x >= 20.0;
     let is_glass = in.uv.x >= 2.0;
     let wide = fwidth(in.uv);
@@ -317,7 +351,9 @@ fn fs_main(in: Varying) -> @location(0) vec4<f32> {
         // Colored plastic lets some light through even when it is off.
         light += color * g.above.rgb * 0.35 * (1.0 - lit.a);
     }
-    if is_panel {
+    if is_picture {
+        light += colored(in.uv, wide);
+    } else if is_panel {
         // Each dot is a light of its own, a little blue.
         light += vec3(0.78, 0.92, 1.0) * 2.4 * glow(in.uv, wide);
     } else if is_glass {

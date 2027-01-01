@@ -18,6 +18,9 @@ pub const INTERFACE: u32 = 1;
 /// The most voltages a part can hear leave where they are nothing to it.
 const LEAVES: usize = 8;
 
+/// The most dots from one side to the other of a picture.
+pub const SIDE: u16 = 320;
+
 /// The most bits of a word on SPI.
 const WORD: u8 = 16;
 
@@ -164,6 +167,13 @@ pub enum Face {
     Characters,
     /// A glass of 128 by 64 dots that shine.
     Dots,
+    /// A glass of dots of any color, with a light behind it.
+    Picture {
+        /// How many from side to side.
+        across: u16,
+        /// How many from top to bottom.
+        down: u16,
+    },
     /// Lights of any color.
     Lights,
     /// The note it is given.
@@ -421,6 +431,13 @@ impl Written {
         {
             return Err(format!("it hears {LEAVES} `leaves` at most"));
         }
+        if let Some(Face::Picture { across, down }) = self.shows
+            && ![across, down].iter().all(|side| (1..=SIDE).contains(side))
+        {
+            return Err(format!(
+                "a `picture` has 1 to {SIDE} dots across and down, not {across} by {down}"
+            ));
+        }
         if !(0.0..=HAIR).contains(&self.hair) {
             return Err(format!(
                 "`hair` is from 0 to {HAIR} volts, not {}",
@@ -466,6 +483,18 @@ mod tests {
         for (name, face) in [("steps", Face::Steps), ("hours", Face::Hours)] {
             let code = read(&format!(r#"{{"interface": 1, "shows": "{name}"}}"#)).unwrap();
             assert_eq!(code.shows, Some(face));
+        }
+        let picture = |across: u16| {
+            read(&format!(
+                r#"{{"interface": 1, "shows": {{"picture": {{"across": {across}, "down": 320}}}}}}"#
+            ))
+        };
+        let (across, down) = (240, 320);
+        let shows = picture(240).unwrap().shows;
+        assert_eq!(shows, Some(Face::Picture { across, down }));
+        for across in [0, 321] {
+            let wrong = picture(across).unwrap_err();
+            assert!(wrong.contains("1 to 320 dots"), "{wrong}");
         }
         for (hair, told) in [("-0.001", "`hair`"), ("0.2", "`hair`")] {
             let wrong = read(&format!(r#"{{"interface": 1, "hair": {hair}}}"#)).unwrap_err();

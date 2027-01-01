@@ -30,7 +30,7 @@ use wasmi::{
 
 use self::face::Shown;
 use crate::{
-    Asked, Hours, Knob, Moves, Panel, Pixels, Screen, Steps, Tone,
+    Asked, Hours, Knob, Moves, Panel, Picture, Pixels, Screen, Steps, Tone,
     works::{Setting, Works},
 };
 
@@ -506,6 +506,17 @@ impl Guest {
         shown.show(from.ok_or(Unfit).map_err(wrong)?).map_err(wrong)
     }
 
+    /// The picture that is in its memory now. One that said nothing of it yet is
+    /// dark.
+    fn picture(&self, [across, down]: [usize; 2]) -> Picture {
+        let memory = self.memory.data(&self.store);
+        let at = i32::from_le_bytes(number(memory, self.block + block::SHOWN));
+        let from = usize::try_from(at).ok().and_then(|at| memory.get(at..));
+        let told = from.filter(|_| self.shows != 0);
+        let told = told.and_then(|from| Picture::read(across, down, from));
+        told.unwrap_or_else(|| Picture::dark(across, down))
+    }
+
     /// Calls it, if it is there to be called, and reads what it said.
     fn call<P: WasmParams, R: WasmResults>(
         &mut self,
@@ -807,6 +818,13 @@ impl Works for Coded {
     fn panel(&self) -> Option<&Panel> {
         match &self.shown {
             Some(Shown::Dots(panel)) => Some(panel),
+            _ => None,
+        }
+    }
+
+    fn picture(&self) -> Option<Picture> {
+        match self.shown {
+            Some(Shown::Picture(size)) => Some(lock(&self.guest).picture(size)),
             _ => None,
         }
     }

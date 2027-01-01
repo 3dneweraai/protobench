@@ -393,6 +393,8 @@ pub enum Shows {
     Text,
     /// How many dots of it are lit.
     Dots,
+    /// How many dots of a picture are not of the color of most of it.
+    Picture,
     /// The color of each of its lights.
     Colors,
     /// Where it points.

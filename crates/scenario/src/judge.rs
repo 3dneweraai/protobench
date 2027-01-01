@@ -174,6 +174,16 @@ impl Sight<'_> {
     }
 
     fn color(&self) -> [bool; 3] {
+        if let Some(picture) = self.picture() {
+            let ground = if picture.is_lit() {
+                picture.ground()
+            } else {
+                [0; 3]
+            };
+            // What is under half of the brightest only tints it.
+            let half = ground.iter().max().map_or(0, |most| most / 2);
+            return ground.map(|part| part > half);
+        }
         let ways = self.ways();
         [0, 1, 2].map(|way| ways >> way & 1 == 1)
     }
@@ -189,10 +199,18 @@ impl Sight<'_> {
         screen.map_or_else(Vec::new, |screen| screen.lines().to_vec())
     }
 
+    /// How many dots are lit, or drawn over the colour of most.
     fn dots(&self) -> u32 {
+        if let Some(picture) = self.picture() {
+            return picture.drawn().map_or(0, |(count, _)| count);
+        }
         let panel = self.part().and_then(|part| self.view.built.panel(part));
         let panel = panel.filter(|panel| panel.is_on());
         panel.map_or(0, protobench_project::Panel::count)
+    }
+
+    fn picture(&self) -> Option<protobench_project::Picture> {
+        self.view.built.picture(self.part()?)
     }
 
     fn shows(&self, what: Shows) -> bool {
@@ -207,6 +225,8 @@ impl Sight<'_> {
             screen.is_some_and(protobench_project::Screen::is_lit)
         } else if self.shows(Shows::Dots) {
             self.dots() > 0
+        } else if let Some(picture) = self.picture() {
+            picture.is_lit()
         } else if self.shows(Shows::Colors) {
             self.colors().iter().any(|color| *color != [0; 3])
         } else {

@@ -25,7 +25,7 @@ pub use infrared::{Eye, Remote};
 pub use keypad::Keys;
 pub use load::Load;
 pub use serial::{Framing, Line, UsbSerial};
-pub use shown::{Asked, Hours, Knob, Panel, Pixels, Screen, Steps, Tone};
+pub use shown::{Asked, Hours, Knob, Panel, Picture, Pixels, Screen, Steps, Tone};
 pub use spi::{Slave, Spi};
 pub use tft::{Glass, Tft, TftChip};
 pub use works::{Moves, Setting, Works, works};

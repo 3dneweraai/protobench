@@ -11,7 +11,7 @@ use std::iter;
 use protobench_contracts::{Span, Time};
 use protobench_core::{BenchError, ProbeId};
 use protobench_project::{
-    Along, Answer, Built, Did, Facts, Finding, Harm, Kind, Paths, Record, Severity, Shows,
+    Along, Answer, Built, Did, Facts, Finding, Harm, Kind, Paths, Picture, Record, Severity, Shows,
     Terminal, Wish, findings, why,
 };
 use protobench_scenario::{Act, Play, Recorder, Stage, View};
@@ -1015,6 +1015,19 @@ impl Sim {
                 lit: glass.dots(),
                 level: glass.brightness(),
             };
+        }
+        all
+    }
+
+    /// What each display in colours shows now.
+    pub(crate) fn pictures(&self) -> Vec<Picture> {
+        let mut all = Vec::new();
+        for (part, at) in self.scene.picture_of.iter().enumerate() {
+            let (Some(at), Some(picture)) = (*at, self.built.picture(part)) else {
+                continue;
+            };
+            all.resize_with(all.len().max(at + 1), Picture::default);
+            all[at] = picture;
         }
         all
     }

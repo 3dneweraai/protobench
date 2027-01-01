@@ -31,7 +31,8 @@ pub(crate) fn blank(uv: [f32; 2]) -> [f32; 2] {
     if uv[0] < 2.0 {
         return uv;
     }
-    if let Some(dark) = crate::oled::blank(uv) {
+    let dark = crate::colors::blank(uv).or_else(|| crate::oled::blank(uv));
+    if let Some(dark) = dark {
         return dark;
     }
     let across = (uv[0] - 2.0) % 2.0;

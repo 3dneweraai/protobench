@@ -4,7 +4,7 @@ use protobench_contracts::{
 use protobench_library::{Across, Code, Ear, Face, Fed, OnBus, OnSpi, Threshold};
 
 use super::{Coded, EACH, MODULE};
-use crate::works::Works;
+use crate::{Picture, works::Works};
 
 /// A part in the text of WebAssembly: `body` goes in the module, whose block
 /// is at 1024.
@@ -913,4 +913,42 @@ fn one_on_spi_that_takes_no_word_is_refused() {
     };
     let deaf = Coded::with("one", code("", vec![ear], false), 4, &[], 0).unwrap_err();
     assert!(deaf.contains("`swap`"), "{deaf}");
+}
+
+/// Two dots by two, red at first. It says so once its leg goes high, and from
+/// then on paints the last of them green with each word, saying no more.
+const PAINTS: &str = "
+    (data (i32.const 2952) \"\\00\\10\\00\\00\")
+    (data (i32.const 4096) \"\\00\\01\\00\\00\\01\\00\\00\\00\\00\\f8\\00\\f8\\00\\f8\\00\\f8\")
+    (func (export \"heard\") (param i64 i64)
+      (if (i32.load (i32.const 2956))
+        (then (i32.store16 (i32.const 4110) (i32.const 0x07e0))))
+      (i32.store (i32.const 2956) (i32.const 1)))";
+
+#[test]
+fn a_picture_is_read_where_the_code_keeps_it() {
+    let painter = code(PAINTS, vec![LEVEL], false);
+    let shows = Some(Face::Picture { across: 2, down: 2 });
+    let painter = Box::leak(Box::new(Code {
+        shows,
+        ..painter.clone()
+    }));
+    let (mut coded, mut engine) = new(painter);
+    let engine = &mut *engine;
+    assert_eq!(coded.picture().unwrap(), Picture::dark(2, 2));
+    volts(engine, 10, 0, 5.0).unwrap();
+    volts(engine, 20, 1, 5.0).unwrap();
+    runs(engine, 20).unwrap();
+    let (red, green) = ([255, 0, 0], [0, 255, 0]);
+    let dots = |coded: &Coded| coded.picture().unwrap().dots().collect::<Vec<_>>();
+    assert!(coded.picture().unwrap().is_lit());
+    assert_eq!(dots(&coded), [red; 4]);
+    let mut state = Vec::new();
+    coded.save(&mut state);
+    // It did not say that it shows something new: whoever looks sees it.
+    volts(engine, 30, 1, 0.0).unwrap();
+    runs(engine, 30).unwrap();
+    assert_eq!(dots(&coded), [red, red, red, green]);
+    coded.restore(&mut &state[..]).unwrap();
+    assert_eq!(dots(&coded), [red; 4]);
 }

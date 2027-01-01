@@ -92,7 +92,8 @@ Only `interface` has to be there.
   the circuit again, and a part that feeds others moves its own ground by that.
 - `told_as`: what a run that it stops calls it, where that is not its `id`.
 - `shows`: what it has to be looked at or listened to: `characters`, `dots`,
-  `lights`, `tone`, `asked`, `knob`, `steps` or `hours`.
+  `lights`, `tone`, `asked`, `knob`, `steps` or `hours`, or a glass in colours as
+  `{"picture": {"across": 128, "down": 160}}`, up to 320 dots a side.
 
 A part with many keys, such as a remote control, says them in the `keys` of
 `part.json`, beside `code`:
@@ -178,12 +179,21 @@ stops.
 | --- | --- |
 | `characters` | 40 `u32`, a bit for each of 80 by 16 dots; 32 bytes, the character in each place; a byte, whether the light behind it is on |
 | `dots` | 256 `u32`, a bit for each of 128 by 64 dots; a `u32`, how bright, up to 256, or 0 for off |
+| `picture` | A `u32`, how bright the light behind it is, up to 256; another, how it is shown; then a `u16` for each dot |
 | `lights` | 8 `u32`, `0xRRGGBB`; three `u32`, how many times they were shown, how many pulses were no bit, and how long the last of those was, in nanoseconds |
 | `tone` | Three `u64`, how many times the voltage went up, when it last did and how long after the time before; a `u32`, by how many millivolts |
 | `asked` | Three `u32`: how many times it answered, was asked too shortly, and too soon |
 | `knob` | Two `i64`, where it is in quarters of a click and the click it is turned to; a `u64`, for how long it waited |
 | `steps` | An `f64`, how many steps a motor was told to take and did not, less than none when it was to go backwards; a `u32`, whether coils of it that undo each other are on together |
 | `hours` | An `f64`, the time a clock shows, in seconds since 2000, or below 0 while it stands still; then the three `u32` of `asked` |
+
+The dots of a `picture` go row after row from the top left, as the glass is seen:
+five bits of red, six of green and five of blue. How it is shown is a sum of bits:
+1 for its dots to be seen, without which the glass is all white; 2 for the opposite
+of each colour; 4 for red and blue in each other's place; 8 for all or nothing of
+each of the three. It is read when somebody looks, and not when the code says it
+shows something new: once it said so the first time, it only keeps its memory
+right, and a byte that arrives costs no copy.
 
 ## How far it goes
 

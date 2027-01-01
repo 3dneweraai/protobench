@@ -27,7 +27,7 @@ consegue dizer é defeito do formato, e é o formato que muda.
 | O máximo que aguenta, como se tira a média disso, o que acontece com ela além disso, e a maior tensão que um módulo aguenta | `part.json`, `limits` |
 | O que precisam o verificador, o "por que não funciona" e o teste de ligação: por onde conduz, que perna empurra, escuta, responde ou é de um barramento, e o que ela está ali para fazer | `part.json`, `legs`, `branches` e `deeds` |
 | O que faz no tempo | `code.wasm`, e o que ela ouve e mostra em `part.json`, `code` |
-| O que um cenário enxerga dela: luz, cor, texto, pontos, ângulo, velocidade, nota, saídas | `part.json`, `shows` |
+| O que um cenário enxerga dela: luz, cor, texto, pontos, uma imagem, ângulo, velocidade, nota, saídas | `part.json`, `shows` |
 | O que se lê dela com tudo andando, na janela e por um assistente | `guide.json`, `now` e `reading` |
 | Como ela é, o que se move, brilha ou se aperta | `drawing.json` |
 | O símbolo, o tamanho dele, para que lado se lê | `symbol.json` |
@@ -176,7 +176,7 @@ a antiga continua como era.
 
 ### Lugar para o que vem depois
 
-Fora a data e a hora de um relógio, nada disto está feito. Está aqui para que a interface 1 tenha onde pôr, e cada um é
+Fora o SPI e a data e a hora de um relógio, nada disto está feito. Está aqui para que a interface 1 tenha onde pôr, e cada um é
 uma soma.
 
 | O quê | Como entra |

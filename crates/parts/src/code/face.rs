@@ -3,13 +3,16 @@
 use protobench_contracts::{State, Unfit, Value};
 use protobench_library::Face;
 
-use crate::{Asked, Hours, Knob, Panel, Pixels, Screen, Steps, Tone};
+use crate::{Asked, Hours, Knob, Panel, Picture, Pixels, Screen, Steps, Tone};
 
 /// What there is of a part to look at or to listen to.
 #[derive(Debug, Clone)]
 pub(super) enum Shown {
     Characters(Screen),
     Dots(Panel),
+    /// How many dots across and down. The dots stay in the memory of the
+    /// module, and are read there by who looks.
+    Picture([usize; 2]),
     Lights(Pixels),
     Tone(Tone),
     Asked(Asked),
@@ -23,6 +26,7 @@ impl Shown {
         match face {
             Face::Characters => Self::Characters(Screen::new()),
             Face::Dots => Self::Dots(Panel::new()),
+            Face::Picture { across, down } => Self::Picture([across, down].map(usize::from)),
             Face::Lights => Self::Lights(Pixels::new()),
             Face::Tone => Self::Tone(Tone::new()),
             Face::Asked => Self::Asked(Asked::default()),
@@ -37,6 +41,11 @@ impl Shown {
     /// - `characters`: 40 `u32` of dots, 32 bytes of characters, and a byte
     ///   for the light behind it;
     /// - `dots`: 256 `u32` of dots, and a `u32` of how bright, up to 256;
+    /// - `picture`: a `u32`, how bright the light behind it is, up to 256;
+    ///   another, how it is shown, 1 for its dots and not all the light, 2 for
+    ///   the opposite of each, 4 for red and blue swapped, 8 for all or nothing
+    ///   of each of the three; and a `u16` for each dot, row after row, five
+    ///   bits of red, six of green and five of blue;
     /// - `lights`: a `u32` for each of 8, `0xRRGGBB`, and three more: how many
     ///   times they were shown, the pulses that were neither bit, and how long
     ///   the last of those was, in nanoseconds;
@@ -55,6 +64,7 @@ impl Shown {
         match self {
             Self::Characters(_) => (Screen::WORDS + 8) * 4 + 1,
             Self::Dots(_) => (Panel::WORDS + 1) * 4,
+            Self::Picture([across, down]) => Picture::size(*across, *down),
             Self::Lights(_) => (Pixels::COUNT + 3) * 4,
             Self::Tone(_) => 28,
             Self::Asked(_) | Self::Steps(_) => 12,
@@ -69,6 +79,7 @@ impl Shown {
         match self {
             Self::Characters(screen) => screen.restore(from),
             Self::Dots(panel) => panel.restore(from),
+            Self::Picture(_) => Ok(()),
             Self::Lights(pixels) => pixels.restore(from),
             Self::Tone(tone) => tone.restore(from),
             Self::Asked(asked) => asked.restore(from),
@@ -90,6 +101,7 @@ impl Shown {
         match Self::new(face) {
             Self::Characters(screen) => screen.save(&mut blank),
             Self::Dots(panel) => panel.save(&mut blank),
+            Self::Picture(_) => {}
             Self::Lights(pixels) => pixels.save(&mut blank),
             Self::Tone(tone) => tone.save(&mut blank),
             Self::Asked(asked) => asked.save(&mut blank),

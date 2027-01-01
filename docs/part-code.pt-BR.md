@@ -95,7 +95,8 @@ Só `interface` é obrigatório.
 - `told_as`: como a peça é chamada numa simulação que ela interrompe, quando não é
   pelo `id`.
 - `shows`: o que ela tem para se ver ou ouvir: `characters`, `dots`, `lights`,
-  `tone`, `asked`, `knob`, `steps` ou `hours`.
+  `tone`, `asked`, `knob`, `steps` ou `hours`, ou uma tela colorida, como
+  `{"picture": {"across": 128, "down": 160}}`, com até 320 pontos de lado.
 
 Uma peça com muitas teclas, como um controle remoto, diz quais são no `keys` do
 `part.json`, ao lado de `code`:
@@ -181,12 +182,21 @@ qualquer outra coisa a simulação para.
 | --- | --- |
 | `characters` | 40 `u32`, um bit para cada um de 80 por 16 pontos; 32 bytes, o caractere de cada lugar; um byte, se a luz de trás está acesa |
 | `dots` | 256 `u32`, um bit para cada um de 128 por 64 pontos; um `u32`, o brilho, até 256, ou 0 para apagado |
+| `picture` | Um `u32`, o brilho da luz de trás, até 256; outro, como ela é mostrada; depois um `u16` para cada ponto |
 | `lights` | 8 `u32`, `0xRRGGBB`; três `u32`, quantas vezes foram mostradas, quantos pulsos não eram bit nenhum, e quanto durou o último desses, em nanossegundos |
 | `tone` | Três `u64`, quantas vezes a tensão subiu, quando subiu por último e quanto depois da vez anterior; um `u32`, em quantos milivolts |
 | `asked` | Três `u32`: quantas vezes respondeu, foi perguntada rápido demais, e cedo demais |
 | `knob` | Dois `i64`, onde está em quartos de clique e o clique para onde é girado; um `u64`, há quanto tempo espera |
 | `steps` | Um `f64`, quantos passos mandaram um motor dar e ele não deu, menos que zero quando era para voltar; um `u32`, se bobinas dele que se anulam estão ligadas juntas |
 | `hours` | Um `f64`, a hora que um relógio marca, em segundos desde 2000, ou abaixo de 0 enquanto está parado; depois os três `u32` de `asked` |
+
+Os pontos de uma `picture` vão linha por linha a partir do alto à esquerda, como a
+tela é vista: cinco bits de vermelho, seis de verde e cinco de azul. Como ela é
+mostrada é uma soma de bits: 1 para os pontos aparecerem, sem o que a tela fica
+toda branca; 2 para o oposto de cada cor; 4 para vermelho e azul trocados; 8
+para tudo ou nada de cada uma das três. Ela é lida quando alguém olha, e não quando o código diz que mostra algo novo: depois de
+dizer isso a primeira vez, ele só mantém a memória certa, e um byte que chega não
+custa cópia nenhuma.
 
 ## Até onde ele vai
 

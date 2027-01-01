@@ -27,7 +27,7 @@ say is a fault of the format, and the format is what changes.
 | The most it takes, how that is averaged, what happens to it past that, and the most volts a module stands | `part.json`, `limits` |
 | What the checker, "why does it not work" and the wiring test need: which way conducts, which leg pushes, listens, answers, or is of a bus, and the deeds it is there to do | `part.json`, `legs`, `branches` and `deeds` |
 | What it does in time | `code.wasm`, and what it hears and shows in `part.json`, `code` |
-| What a scenario can see of it: light, color, text, dots, angle, speed, note, outputs | `part.json`, `shows` |
+| What a scenario can see of it: light, color, text, dots, a picture, angle, speed, note, outputs | `part.json`, `shows` |
 | What is read off it while it runs, in the window and by an assistant | `guide.json`, `now` and `reading` |
 | How it looks, what moves, shines or is pressed | `drawing.json` |
 | Its symbol, how big it is, which way it reads | `symbol.json` |

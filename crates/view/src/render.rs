@@ -2,8 +2,11 @@ use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3, Vec4};
 use wgpu::util::DeviceExt;
 
+use protobench_project::Picture;
+
 use crate::{
     Camera, Ghost, Scene, Suffering, Thing,
+    colors::{self, MAX_PICTURES},
     glass::{Glass, Panes},
     harm::{Drawn, Puff},
     lcd::{Dots, MAX_SCREENS},
@@ -56,6 +59,9 @@ pub struct Frame<'a> {
     /// What each display of dots that shine shows, in the order of
     /// [`Scene::panel_of`]. One with nothing here is dark.
     pub panels: &'a [Glow],
+    /// What each display in colours shows, in the order of
+    /// [`Scene::picture_of`]. One with nothing here is dark.
+    pub pictures: &'a [Picture],
     /// What to look at: everything else fades. Nothing fades when empty.
     pub focus: &'a [Thing],
     /// What not to draw: the parts being carried, and the wires that go with
@@ -87,6 +93,7 @@ struct Globals {
     screen_lit: Vec4,
     panels: [[u32; 4]; MAX_PANELS * 64],
     panel_level: Vec4,
+    pictures: [[f32; 4]; MAX_PICTURES],
 }
 
 /// Draws a scene into a texture of its own.
@@ -291,6 +298,7 @@ impl Renderer {
             spins: &[],
             screens: &[],
             panels: &[],
+            pictures: &[],
             focus: &[],
             hidden: &[],
         };
@@ -329,6 +337,7 @@ impl Renderer {
         frame: &Frame<'_>,
     ) -> Snapshot {
         self.print.refresh(device, queue);
+        self.print.show(device, queue, frame.pictures);
         let size = (size.0.max(1), size.1.max(1));
         queue.write_buffer(
             &self.globals,
@@ -367,6 +376,7 @@ impl Renderer {
         frame: &Frame<'_>,
     ) -> (&wgpu::TextureView, bool) {
         self.print.refresh(device, queue);
+        self.print.show(device, queue, frame.pictures);
         let size = (size.0.max(1), size.1.max(1));
         let fresh = self.target.as_ref().is_none_or(|t| t.size != size);
         if fresh {
@@ -583,6 +593,7 @@ impl Renderer {
             screen_lit,
             panels,
             panel_level,
+            pictures: colors::sizes(frame.pictures),
         }
     }
 }

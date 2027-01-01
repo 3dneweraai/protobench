@@ -759,6 +759,7 @@ fn did(sim: &Sim, part: usize, read: &Now, all: f64, counted: &Counted) -> Strin
             None => format!(", its outputs let go by {let_go_by}"),
         },
         Now::Dots => shining(sim, part),
+        Now::Picture => pictured(sim, part),
         Now::Time => keeping(sim, part),
         Now::Pixels => colored(sim, part),
         Now::Answers { after } => answered(sim, part, after),
@@ -929,6 +930,32 @@ fn shining(sim: &Sim, part: usize) -> String {
         Some([left, top, right, bottom]) => format!(
             ", its glass is on, {} dots lit, from x {left} to {right} and y {top} to {bottom}",
             panel.count()
+        ),
+    }
+}
+
+/// What a display in colours shows, in a few words: how it looks is for a
+/// picture of the bench to tell.
+fn pictured(sim: &Sim, part: usize) -> String {
+    let Some(picture) = sim.built.picture(part) else {
+        return String::new();
+    };
+    if !picture.is_lit() {
+        return ", no light behind its glass".to_owned();
+    }
+    if !picture.is_on() {
+        return ", its glass is white: no program turned it on".to_owned();
+    }
+    let [red, green, blue] = picture.ground();
+    let ground = format!(
+        ", its glass is on, {} x {} dots, most of them #{red:02x}{green:02x}{blue:02x}",
+        picture.across(),
+        picture.down()
+    );
+    match picture.drawn() {
+        None => format!("{ground} and no other"),
+        Some((count, [left, top, right, bottom])) => format!(
+            "{ground}, {count} of other colours, from x {left} to {right} and y {top} to {bottom}"
         ),
     }
 }

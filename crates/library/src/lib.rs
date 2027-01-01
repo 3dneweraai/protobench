@@ -31,7 +31,7 @@ pub use board::{
 };
 pub use boards::{OUR_BOARDS, our_boards};
 pub use circuit::{Diode, Element, Junction, Lit, Model, Npn};
-pub use code::{Across, Code, Ear, Face, Fed, INTERFACE, Threshold};
+pub use code::{Across, Code, Ear, Face, Fed, INTERFACE, SIDE, Threshold};
 pub use formula::{Formula, Setting};
 pub use needs::{Deed, Need, Talk};
 pub use ours::{names, our_pin, ours};

@@ -330,6 +330,7 @@ impl App {
             .holding(&self.sim.scene.extent(), aspect);
         let (spins, screens) = (self.sim.spins(), self.sim.screens());
         let panels = self.sim.panels();
+        let pictures = self.sim.pictures();
         let frame = Frame {
             camera: &camera,
             look: Look::Day,
@@ -338,6 +339,7 @@ impl App {
             spins: &spins,
             screens: &screens,
             panels: &panels,
+            pictures: &pictures,
             focus: &[],
             hidden: &[],
         };

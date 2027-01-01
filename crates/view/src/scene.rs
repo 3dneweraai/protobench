@@ -154,6 +154,10 @@ pub struct Scene {
     pub(crate) panels: usize,
     /// Which of them each part of the project is, if it is one.
     pub panel_of: Vec<Option<usize>>,
+    /// How many displays in colours there are.
+    pub(crate) pictures: usize,
+    /// Which of them each part of the project is, if it is one.
+    pub picture_of: Vec<Option<usize>>,
     /// The cables of what stands on the desk.
     pub(crate) cables: Vec<Body>,
     /// The way of each thread of the last cable.
@@ -401,6 +405,8 @@ impl Scene {
             screen_of: Vec::new(),
             panels: 0,
             panel_of: Vec::new(),
+            pictures: 0,
+            picture_of: Vec::new(),
             cables: Vec::new(),
             threads: Vec::new(),
             desk: Vec::new(),
@@ -869,7 +875,7 @@ impl Scene {
         self.own = desk::taken(kind, stand, facing).filter(|_| facing > 0);
         let mut before = self.drawn_so_far();
         let (lamps, spinners) = (self.lamps.len(), self.spinners.len());
-        let (screens, panels) = (self.screens, self.panels);
+        let (screens, panels, pictures) = (self.screens, self.panels, self.pictures);
         let keys = self.key_bodies.len();
         let buttons = self.buttons;
         let body = self.drawn(kind, at, stand);
@@ -916,6 +922,8 @@ impl Scene {
         self.screen_of
             .push((screens < self.screens).then_some(screens));
         self.panel_of.push((panels < self.panels).then_some(panels));
+        self.picture_of
+            .push((pictures < self.pictures).then_some(pictures));
         self.bodies.push(body);
     }
 
