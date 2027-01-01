@@ -8,7 +8,7 @@ use std::{
 use protobench_project::{Good, NetKind, Netlist, Project, Terminal};
 
 use super::{
-    File, Kit, footprints,
+    File, Kit,
     library::{self, Drawing, GRID, PROTOBENCH, nearest},
     parts::{self, Entry, OWN},
 };
@@ -152,32 +152,49 @@ impl Sheet<'_> {
                 "sym-lib-table".to_owned(),
                 table("sym", "protobench.kicad_sym", "Symbols of Protobench"),
             ));
-            files.push(file(
-                "protobench.kicad_sym".to_owned(),
-                PROTOBENCH.to_owned(),
-            ));
+            files.push(file("protobench.kicad_sym".to_owned(), self.symbols()));
         }
-        let used = self.kit.parts.iter().map(|(entry, _)| entry.footprint);
-        let used: BTreeSet<&str> = used.chain([self.kit.board.0.footprint]).collect();
+        let used = self.kit.parts.iter().map(|(entry, _)| entry);
+        let used = used.chain([&self.kit.board.0]);
+        let used: BTreeMap<&str, Option<&str>> =
+            used.map(|entry| (entry.footprint, entry.pads)).collect();
         // KiCad looks for the folder of a library that is told.
-        if used.iter().any(|name| name.starts_with(OWN)) {
+        if used.keys().any(|name| name.starts_with(OWN)) {
             files.push(file(
                 "fp-lib-table".to_owned(),
                 table("fp", "protobench.pretty", "Footprints of Protobench"),
             ));
         }
-        for footprint in used {
+        for (footprint, pads) in used {
             let own = footprint
                 .strip_prefix(OWN)
                 .and_then(|name| name.strip_prefix(':'));
             if let Some(name) = own {
                 files.push(file(
                     format!("protobench.pretty/{name}.kicad_mod"),
-                    footprints::find(footprint)?.to_owned(),
+                    pads?.to_owned(),
                 ));
             }
         }
         Some(files)
+    }
+
+    /// The symbols KiCad has none of: those there always are, and the ones that
+    /// were made for the parts of this project.
+    fn symbols(&self) -> String {
+        let made = self.kit.parts.iter();
+        let made = made.filter_map(|(entry, _)| Some((entry.name, entry.made()?)));
+        let made: BTreeMap<&str, &str> = made.collect();
+        let mut out = PROTOBENCH.to_owned();
+        if let Some(end) = out.rfind(')').filter(|_| !made.is_empty()) {
+            out.truncate(end);
+            for text in made.values() {
+                out.push_str(text);
+                out.push('\n');
+            }
+            out.push_str(")\n");
+        }
+        out
     }
 
     /// A number of its own for something of this project, the same every time:
@@ -750,7 +767,7 @@ fn moved(at: Point, from: Spot) -> Point {
 }
 
 /// A length on the grid, in millimeters.
-fn millimeters(length: f64) -> String {
+pub(super) fn millimeters(length: f64) -> String {
     let text = format!("{:.4}", length * GRID);
     let text = text.trim_end_matches('0').trim_end_matches('.');
     if text == "-0" { "0" } else { text }.to_owned()
