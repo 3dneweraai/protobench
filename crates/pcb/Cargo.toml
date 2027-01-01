@@ -13,5 +13,9 @@ publish.workspace = true
 protobench-project.workspace = true
 protobench-schematic.workspace = true
 
+[dev-dependencies]
+protobench-library.workspace = true
+serde_json.workspace = true
+
 [lints]
 workspace = true
