@@ -16,7 +16,7 @@ use protobench_view::{Body, Thing};
 
 use crate::{
     app::{App, NARROW},
-    explain::pin_name,
+    explain::{other_pin, pin_name},
     feature::{Action, Feature, Section, Sign},
     select::select_a_part,
     text::tr,
@@ -276,7 +276,7 @@ impl App {
                 let pins = scene.board_pins().filter_map(|(pin, at)| match pin {
                     Thing::Pin(pin) => Some((pin_name(pin), None, at)),
                     Thing::OtherPin(name) => {
-                        let name = name.split(' ').next().unwrap_or(name);
+                        let name = other_pin(name);
                         Some((name.to_owned(), None, at))
                     }
                     _ => None,

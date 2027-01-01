@@ -292,7 +292,7 @@ impl App {
                 Thing::Pin(_) | Thing::OtherPin(_) if named == Some(Thing::Board) => continue,
                 Thing::Pin(pin) => (explain::pin_name(pin), used.contains(&pin)),
                 Thing::OtherPin(name) => {
-                    let name = name.split(' ').next().unwrap_or(name);
+                    let name = explain::other_pin(name);
                     (name.to_owned(), true)
                 }
                 Thing::Leg { part, .. } if away.contains(&Thing::Part(part)) => continue,
