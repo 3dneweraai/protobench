@@ -103,28 +103,36 @@ RUN printf '%s\n' \
     && echo '{"libraries":[]}' > /opt/arduino/data/library_index.json \
     # What does not change from one sketch to the next is compiled once, here:
     # the core, and the three largest libraries, which arduino-cli takes
-    # compiled from the folder named after the chip. Each library is seen to
-    # compile on the way, where a sketch will be, for that is written in what
-    # comes out.
+    # compiled from the folder named after the chip: that of an Uno and a Nano,
+    # and that of a Mega, for one told to be compiled is not looked into for any
+    # other, and does not compile there. Each library is seen to compile for
+    # both on the way, where a sketch will be, for that is written in what comes
+    # out.
     && mkdir -p /work/sketch /opt/arduino/built && cd /work \
     && cut -d'|' -f2 /opt/arduino/libraries | while read -r header; do \
         printf '#include <Arduino.h>\n#include <%s>\nvoid setup() {}\nvoid loop() {}\n' "$header" \
             > sketch/sketch.ino \
-        && $cli compile --fqbn arduino:avr:uno --quiet --jobs 4 --build-path build sketch || exit 1; \
+        && $cli compile --fqbn arduino:avr:uno --quiet --jobs 4 --build-path build sketch \
+        && $cli compile --fqbn arduino:avr:mega --quiet --jobs 4 --build-path mega sketch || exit 1; \
         for heavy in U8g2 FastLED Adafruit_GFX_Library; do \
             compiled=/opt/arduino/user/libraries/$heavy; \
             if [ -d "build/libraries/$heavy" ] && [ ! -d "$compiled/src/atmega328p" ]; then \
-                mkdir "$compiled/src/atmega328p" \
-                && find "build/libraries/$heavy" -name '*.o' -exec \
-                    /opt/arduino/data/packages/arduino/tools/avr-gcc/*/bin/avr-gcc-ar \
-                    rcs "$compiled/src/atmega328p/lib$heavy.a" {} + \
-                && echo 'precompiled=full' >> "$compiled/library.properties" || exit 1; \
+                for chip in build/atmega328p mega/atmega2560; do \
+                    for_it="$compiled/src/${chip#*/}"; \
+                    mkdir "$for_it" \
+                    && find "${chip%/*}/libraries/$heavy" -name '*.o' -exec \
+                        /opt/arduino/data/packages/arduino/tools/avr-gcc/*/bin/avr-gcc-ar \
+                        rcs "$for_it/lib$heavy.a" {} + || exit 1; \
+                done; \
+                echo 'precompiled=full' >> "$compiled/library.properties" || exit 1; \
+                # As a sketch will find it.
+                $cli compile --fqbn arduino:avr:mega --quiet --jobs 4 --build-path mega sketch || exit 1; \
             fi; \
         done; \
     done \
     && mv build/core /opt/arduino/built/core \
     && mv build/build.options.json /opt/arduino/build.options.json \
-    && rm -rf /work/sketch /work/build \
+    && rm -rf /work/sketch /work/build /work/mega \
     # A compile finds that core already in the folder it builds in. It was
     # compiled in /work: in any other folder, what tells where each of its
     # files is has to say that folder, or arduino-cli compiles it all again.
