@@ -12,9 +12,10 @@ use std::{
 };
 
 use protobench_library::{MOST_LIBRARIES, Package, Pin, Placed, find, shelved};
+use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
-use crate::{Project, Terminal, kind::Kind};
+use crate::{Part, Project, ReadError, Refusal, Terminal, kind::Kind};
 
 thread_local! {
     /// What parts of other libraries are, while a project is read.
@@ -136,8 +137,21 @@ fn pins(file: &Value) -> Result<Vec<Pin>, String> {
     Ok(pins)
 }
 
-/// Reads a project file with the libraries it names.
-pub(crate) fn read(file: Value) -> Result<Project, serde_json::Error> {
+/// Something with parts in it that names the libraries they are of.
+pub(crate) trait HasParts: DeserializeOwned {
+    /// Where its parts go.
+    fn parts(&mut self) -> &mut Vec<Part>;
+}
+
+impl HasParts for Project {
+    fn parts(&mut self) -> &mut Vec<Part> {
+        &mut self.parts
+    }
+}
+
+/// Reads a project file, or a copy of some of its parts, with the libraries
+/// it names.
+pub(crate) fn read<T: HasParts>(file: Value) -> Result<T, serde_json::Error> {
     use serde::de::Error;
     let pins = pins(&file).map_err(serde_json::Error::custom)?;
     if pins.is_empty() {
@@ -153,7 +167,7 @@ pub(crate) fn read(file: Value) -> Result<Project, serde_json::Error> {
         return Err(serde_json::Error::custom("`parts` is a list"));
     };
     file["parts"] = Value::Array(Vec::new());
-    let mut project: Project = serde_json::from_value(file)?;
+    let mut whole: T = serde_json::from_value(file)?;
     for part in parts {
         let legs = part.get("legs").cloned().unwrap_or_default();
         let legs: Vec<Terminal> = serde_json::from_value(legs)?;
@@ -161,11 +175,10 @@ pub(crate) fn read(file: Value) -> Result<Project, serde_json::Error> {
             pins: pins.clone(),
             placed: Some(placed(&legs)),
         };
-        project
-            .parts
-            .push(within(scope, || serde_json::from_value(part))?);
+        let part = within(scope, || serde_json::from_value(part))?;
+        whole.parts().push(part);
     }
-    Ok(project)
+    Ok(whole)
 }
 
 impl Project {
@@ -194,6 +207,48 @@ impl Project {
         all
     }
 
+    /// Whether this is a part there is to put in it: one of ours, or of a
+    /// library it names, at the version it names.
+    pub fn has_at_hand(&self, kind: Kind) -> bool {
+        let Some((from, _)) = kind.package().id.split_once(':') else {
+            return true;
+        };
+        let pin = self.libraries.iter().find(|pin| pin.from == from);
+        let its = pin.and_then(shelved).map_or(&[][..], |its| &its.parts);
+        its.iter().any(|part| std::ptr::eq(part, kind.package()))
+    }
+
+    /// Names these libraries too, the ones of parts that come from another
+    /// project. One that is here at another version stays at that.
+    pub(crate) fn name_too(&mut self, pins: &[Pin]) -> Result<(), Refusal> {
+        for pin in pins {
+            if self.libraries.iter().all(|one| one.from != pin.from) {
+                if self.libraries.len() == MOST_LIBRARIES {
+                    return Err(Refusal::Library);
+                }
+                self.libraries.push(pin.clone());
+            }
+        }
+        Ok(())
+    }
+
+    /// The same part as this project knows it, of one that is of these
+    /// libraries: where it has another version of its own, the part of that.
+    pub(crate) fn as_here(&self, kind: Kind, pins: &[Pin]) -> Result<Kind, Refusal> {
+        let Some((from, _)) = kind.package().id.split_once(':') else {
+            return Ok(kind);
+        };
+        let of = |pins: &[Pin]| pins.iter().find(|pin| pin.from == from).cloned();
+        let here = of(&self.libraries).ok_or(Refusal::Library)?;
+        if of(pins).is_some_and(|there| there.sha256 == here.sha256) {
+            return Ok(kind);
+        }
+        let read = || serde_json::from_value::<Kind>(serde_json::to_value(kind)?);
+        let other = self.within(read).map_err(|_| Refusal::Library)?;
+        let is_as_long = other.package().legs.len() == kind.package().legs.len();
+        is_as_long.then_some(other).ok_or(Refusal::Library)
+    }
+
     /// Whether every part of it is known, so that it can run.
     pub fn is_whole(&self) -> bool {
         self.unknown().is_empty()
@@ -202,9 +257,54 @@ impl Project {
     /// Every part there is to put in it: ours, and then those of each library it
     /// names that is at hand.
     pub fn at_hand(&self) -> Vec<Kind> {
+        let lent = self.lent().into_iter();
+        Kind::all_new().into_iter().chain(lent).collect()
+    }
+
+    /// The parts of the libraries it names that are at hand.
+    pub fn lent(&self) -> Vec<Kind> {
         let others = self.libraries.iter().filter_map(shelved);
-        let others = others.flat_map(|library| library.parts.iter().map(Kind::of));
-        Kind::all_new().into_iter().chain(others).collect()
+        let parts = others.flat_map(|library| library.parts.iter().flat_map(Kind::each_of));
+        parts.collect()
+    }
+
+    /// The same project with the parts of every library that is at hand in the
+    /// place of what stood for them.
+    ///
+    /// # Errors
+    ///
+    /// Returns what its libraries say is wrong with it.
+    pub fn read_again(&self) -> Result<Self, ReadError> {
+        Self::read(&self.write().map_err(ReadError::Invalid)?)
+    }
+
+    /// The same project with this library in the place of the one of the same
+    /// repository, or beside the others.
+    ///
+    /// # Errors
+    ///
+    /// Returns why its parts are not in that one as they are here.
+    pub fn with_library(&self, pin: Pin) -> Result<Self, ReadError> {
+        let mut project = self.clone();
+        match project
+            .libraries
+            .iter_mut()
+            .find(|one| one.from == pin.from)
+        {
+            Some(one) => *one = pin,
+            None => project.libraries.push(pin),
+        }
+        project.read_again()
+    }
+
+    /// The names here of the parts of a library it uses, in order.
+    pub fn parts_of(&self, from: &str) -> Vec<String> {
+        let is_its = |part: &&crate::Part| {
+            let id = &part.kind.package().id;
+            id.split_once(':').is_some_and(|(whose, _)| whose == from)
+        };
+        let its = self.parts.iter().filter(is_its);
+        its.map(|part| part.called().to_owned()).collect()
     }
 
     /// Takes the libraries it names and has no part of out of it.
@@ -258,6 +358,9 @@ mod tests {
             wrong.contains("not here: ada/lamps:lamp, ada/lamps:"),
             "{wrong}"
         );
+        // It is there to be seen all the same.
+        assert!(crate::build_to_see(&project, &[]).is_ok());
+        assert_eq!(project.parts_of("ada/lamps").len(), 2);
         // It is written as it came, with what nobody here understands.
         let written: Value = serde_json::to_value(&project).unwrap();
         let came: Value = serde_json::from_str(&lamps()).unwrap();

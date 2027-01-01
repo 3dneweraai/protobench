@@ -748,6 +748,9 @@ fn leg_at(row: u8, column: u8) -> Terminal {
 
 fn why(refusal: Refusal) -> String {
     match refusal {
+        Refusal::Library => "its library does not fit in this project: it is there at another \
+                             version, without that part, or there are too many"
+            .to_owned(),
         Refusal::Taken(hole) => format!("{hole} is taken, and a hole takes one thing"),
         Refusal::AlreadyJoined => "both ends are on holes that are already joined".to_owned(),
         Refusal::NoHole(leg) => format!("no hole beside {leg} is free for its wire"),

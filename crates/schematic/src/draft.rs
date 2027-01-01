@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use protobench_project::{Kind, NetKind, Netlist, Project};
+use protobench_project::{Board, Kind, NetKind, Netlist, Project};
 
 use crate::{
     PinOf, Sign, Tone,
@@ -15,6 +15,7 @@ use crate::{
 /// A project about to be drawn.
 #[derive(Debug)]
 pub(crate) struct Draft<'a> {
+    pub(crate) board: Board,
     pub(crate) netlist: &'a Netlist,
     /// The kind of each part.
     pub(crate) kinds: Vec<Kind>,
@@ -73,6 +74,7 @@ impl<'a> Draft<'a> {
             lines
         };
         let mut draft = Self {
+            board: project.board,
             netlist,
             kinds: project.parts.iter().map(|part| part.kind).collect(),
             labels: project.parts.iter().map(label).collect(),

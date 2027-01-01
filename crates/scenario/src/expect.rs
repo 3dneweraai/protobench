@@ -243,6 +243,8 @@ fn subject(project: &Project, name: &str, pick: Pick) -> Result<Subject, String>
             fill(said, &[("name", name)])
         })?;
         let ends = project.wires.iter().flat_map(|wire| [wire.from, wire.to]);
+        // One that stands on the breadboard has what is beside its pins.
+        let ends = ends.chain(project.seats_in_use().map(|(pin, _)| pin));
         let legs = project
             .parts
             .iter()

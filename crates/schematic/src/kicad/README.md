@@ -1,6 +1,6 @@
 # The symbols and the footprints
 
-`symbols.kicad_sym` holds 25 symbols of the
+`symbols.kicad_sym` holds 27 symbols of the
 [KiCad symbol libraries](https://gitlab.com/kicad/libraries/kicad-symbols), by
 the KiCad community, taken from version 9.0.9 as they are there: only written
 with the words of KiCad 8, and with those that extend another made whole. They

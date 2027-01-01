@@ -2,8 +2,8 @@
 
 [In English](github-actions.md)
 
-A cada push, o GitHub compila o seu programa, roda num Arduino Uno simulado com
-o seu circuito em volta, aperta os botões e olha as luzes. Sem placa, sem outra
+A cada push, o GitHub compila o seu programa, roda num Arduino simulado, o Uno
+ou o Nano do seu projeto, com o seu circuito em volta, aperta os botões e olha as luzes. Sem placa, sem outra
 conta além da do GitHub e sem pagar nada num repositório público. São dois
 arquivos e uns cinco minutos seus.
 
@@ -99,6 +99,15 @@ Volte para `lit`.
 
 - **O projeto está numa pasta**, ou são vários: `project: my-circuit`, dentro
   de `with`, diz qual, e o passo se repete para cada um.
+- **Peças da biblioteca de alguém** vêm sozinhas: o projeto diz qual é a
+  biblioteca e a versão, e não há nada a acrescentar aqui. Para uma num
+  repositório privado, dê ao passo uma chave que a leia:
+
+```yaml
+        env:
+          PROTOBENCH_LIBRARY_TOKEN: ${{ secrets.PROTOBENCH_LIBRARY_TOKEN }}
+```
+
 - **O relatório para outra ferramenta** está em `protobench-report/junit.xml` e
   `report.json`, para um passo que venha depois com `if: always()`.
 - **Um exemplo maior**: o [Maestro](https://github.com/3dneweraai/maestro-2kb),
