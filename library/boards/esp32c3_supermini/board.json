@@ -1,0 +1,48 @@
+{
+  "format": 1,
+  "is": "board",
+  "id": "esp32c3_supermini",
+  "name": ["ESP32-C3 SuperMini", "ESP32-C3 SuperMini"],
+  "shopping": ["ESP32-C3 SuperMini with its pins soldered, and a USB-C cable that carries data", "ESP32-C3 SuperMini com os pinos soldados e um cabo USB-C que passe dados"],
+  "chip": "esp32c3",
+  "clock": 160000000,
+  "program": {"flash": 1310720, "ram": 327680, "fqbn": "esp32:esp32:nologo_esp32c3_super_mini", "define": "ARDUINO_NOLOGO_ESP32C3_SUPER_MINI", "variant": "nologo_esp32c3_super_mini"},
+  "supply": {"volts": 5, "ohms": 0.05, "chip": 3.3},
+  "light": {"pin": "D8", "color": "blue", "ohms": 5100, "low": true},
+  "usb": {"hears": "D21", "tells": "D20", "inside": true},
+  "buses": {"two_wire": ["D8", "D9"], "spi": ["D4", "D6", "D5", "D7"]},
+  "size": [887, 709],
+  "stands": {"breadboard": "c"},
+  "top": 4.14,
+  "pieces": [
+    {"is": "usb", "at": [-8.13, 4.14, 0], "room": [3.7, 3.2, 4.47]},
+    {"is": "chip", "at": [4.07, 4.14, -0.7], "room": [3.6, 1, 3.6]},
+    {"is": "crystal", "at": [7.2, 4.14, 4.3], "room": [1.3, 0.7, 1.7]},
+    {"is": "reset", "at": [-1.63, 4.14, -2.7], "room": [1.6, 1.6, 2]},
+    {"is": "light", "at": [0.67, 4.14, -4.6], "room": [0.5, 0.7, 0.9]},
+    {"is": "power_light", "at": [-5.23, 4.14, 6.0], "room": [0.9, 0.7, 0.5]},
+    {"is": "regulator", "at": [2.27, 4.14, 5.2], "room": [1.3, 1.1, 1.5]}
+  ],
+  "headers": [
+    {"at": [59, 54], "pins": [
+      {"name": "D5", "chip": "GPIO5", "print": "5"},
+      {"name": "D6", "chip": "GPIO6", "print": "6"},
+      {"name": "D7", "chip": "GPIO7", "print": "7"},
+      {"name": "D8", "chip": "GPIO8", "print": "8"},
+      {"name": "D9", "chip": "GPIO9", "print": "9"},
+      {"name": "D10", "chip": "GPIO10", "print": "10"},
+      {"name": "D20", "chip": "GPIO20", "print": "20"},
+      {"name": "D21", "chip": "GPIO21", "print": "21"}
+    ]},
+    {"at": [59, 654], "pins": [
+      {"name": "5V", "gives": "supply"},
+      {"name": "GND", "gives": "ground", "print": "G"},
+      {"name": "3V3", "gives": {"volts": 3.3}, "print": "3.3"},
+      {"name": "D4", "chip": "GPIO4", "print": "4"},
+      {"name": "D3", "chip": "GPIO3", "print": "3"},
+      {"name": "D2", "chip": "GPIO2", "print": "2"},
+      {"name": "D1", "chip": "GPIO1", "print": "1"},
+      {"name": "D0", "chip": "GPIO0", "print": "0"}
+    ]}
+  ]
+}

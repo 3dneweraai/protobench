@@ -3,7 +3,7 @@
 use protobench_air::Air;
 use protobench_contracts::{
     Capability, Descriptor, Drive, Engine, EngineError, Fidelity, Input, Output, PinId, PinInfo,
-    State, Stop, Time, Volt, state,
+    PinUse, State, Stop, Time, Volt, state,
 };
 
 use crate::{
@@ -68,6 +68,7 @@ static MAP: Map = Map {
         (10, 2, 68, true),
     ],
     taken: 0x3f << 12,
+    buses: &[6..=11, 53..=54, 63..=73],
 };
 
 /// Who asks for an interrupt, by its place in the matrix.
@@ -1018,6 +1019,16 @@ impl Chip for Esp32c3 {
     fn frames_lost(&self) -> u32 {
         self.soc.radio.lost
     }
+
+    fn pin_use(&self, pin: PinId) -> PinUse {
+        let pin = usize::from(pin.0);
+        let Some(drive) = self.shown.get(pin) else {
+            return PinUse::default();
+        };
+        let pins = &self.soc.pins;
+        let is_measured = u32::from(self.soc.adc.measured) >> pin & 1 != 0;
+        pins.uses.of(pin, *drive, is_measured, pins.is_on_bus(pin))
+    }
 }
 
 impl Esp32c3 {
@@ -1112,6 +1123,10 @@ impl Esp32c3 {
             let drive = self.soc.pins.drive(pin, &self.soc.signals);
             if drive != *shown {
                 *shown = drive;
+                let pins = &mut self.soc.pins;
+                if pins.uses.is_new(pin, drive) && !pins.is_on_bus(pin) {
+                    pins.uses.drives(pin, drive);
+                }
                 out.push(Output::Drive {
                     pin: PinId(pin as u16),
                     drive,

@@ -1,6 +1,6 @@
 //! A generator on a point that something else drives too.
 
-use protobench_engine_avr::Reads;
+use protobench_contracts::Reads;
 
 use super::{Search, Severity, Trouble};
 use crate::{PIN_LIMIT, Terminal};

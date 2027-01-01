@@ -1,0 +1,42 @@
+name: Programs of real boards
+
+# Programs other people wrote, fetched where they are and run here unchanged:
+# docs/real-programs.md. It needs the network and the container of the
+# compilers, and holds no pull request but one that changes the lists.
+on:
+  pull_request:
+    paths: ["scripts/real-programs.mjs", "scripts/real-programs/**", "docs/real-programs*.md", ".github/workflows/real-programs.yml"]
+  schedule:
+    - cron: "47 4 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: real-programs-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  run:
+    name: Run them
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev
+      - run: docker build -t protobench-avr-tools tools/avr-tools
+      - run: cargo build --release -p protobench --locked
+      - run: node scripts/real-programs.mjs
+      - run: node scripts/real-programs.mjs --blank --board uno --out target/blank-programs
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: real-programs
+          path: target/real-programs/told.*

@@ -141,6 +141,8 @@ Each thing Protobench does has a page in [docs](docs/). To begin with:
   drawing it, or [from KiCad](docs/kicad.md).
 - [Try a project by itself](docs/scenarios.md), in the window, from a terminal
   or on GitHub.
+- [Programs that run on real boards](docs/real-programs.md), by other people, run
+  here with no change: how many, and which do not.
 - [Ask for anything](docs/palette.md): one field, with Ctrl+K, for all the rest.
 
 Protobench tells its makers nothing unless you say yes:
