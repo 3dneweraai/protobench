@@ -50,6 +50,8 @@ pub struct Code {
     pub told_as: Option<String>,
     /// What it has to be looked at or listened to, if it has any.
     pub shows: Option<Face>,
+    /// Whether it has a slot for a memory card.
+    pub slot: bool,
     /// Whether it hears the keys of the part.
     pub keys: bool,
 }
@@ -204,6 +206,8 @@ pub(crate) struct Written {
     hair: f64,
     told_as: Option<String>,
     shows: Option<Face>,
+    #[serde(default)]
+    slot: bool,
 }
 
 #[derive(Deserialize)]
@@ -453,6 +457,7 @@ impl Written {
             hair: self.hair,
             told_as: self.told_as,
             shows: self.shows,
+            slot: self.slot,
             keys: false,
         })
     }

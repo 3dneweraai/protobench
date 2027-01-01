@@ -4,7 +4,7 @@ use protobench_contracts::{
 use protobench_library::{Across, Code, Ear, Face, Fed, OnBus, OnSpi, Threshold};
 
 use super::{Coded, EACH, MODULE};
-use crate::{Picture, works::Works};
+use crate::{Disk, Picture, works::Works};
 
 /// A part in the text of WebAssembly: `body` goes in the module, whose block
 /// is at 1024.
@@ -26,6 +26,7 @@ fn code(body: &str, hears: Vec<Ear>, passes: bool) -> &'static Code {
         hair: 0.0,
         told_as: None,
         shows: None,
+        slot: false,
         keys: false,
     }))
 }
@@ -277,6 +278,7 @@ fn what_it_must_not_do_is_refused_before_it_runs() {
             hair: 0.0,
             told_as: None,
             shows: None,
+            slot: false,
             keys: false,
         }));
         Coded::with("one", code, 2, &[], 0).unwrap_err()
@@ -318,6 +320,7 @@ fn a_module_that_is_none_or_is_too_large_is_refused() {
             hair: 0.0,
             told_as: None,
             shows: None,
+            slot: false,
             keys: false,
         }))
     };
@@ -951,4 +954,56 @@ fn a_picture_is_read_where_the_code_keeps_it() {
     assert_eq!(dots(&coded), [red, red, red, green]);
     coded.restore(&mut &state[..]).unwrap();
     assert_eq!(dots(&coded), [red; 4]);
+}
+
+/// Reads block 5 as leg 1 goes high, and writes what it read in block 6 as it
+/// goes low.
+const COPIES: &str = "
+    (func (export \"slot\") (result i32) (i32.const 8192))
+    (func (export \"heard\") (param i64 i64)
+      (i32.store (i32.const 8196)
+        (select (i32.const 1) (i32.const 2) (i32.wrap_i64 (local.get 1))))
+      (i32.store (i32.const 8200)
+        (select (i32.const 5) (i32.const 6) (i32.wrap_i64 (local.get 1)))))";
+
+#[test]
+fn a_part_reads_and_writes_the_card_in_its_slot() {
+    let with_slot = |body| -> &'static Code {
+        Box::leak(Box::new(Code {
+            slot: true,
+            ..code(body, vec![LEVEL], false).clone()
+        }))
+    };
+    let (coded, mut engine) = new(with_slot(COPIES));
+    let disk = coded.disk().unwrap();
+    let written: [u8; 512] = std::array::from_fn(|n| n.to_le_bytes()[0]);
+    disk.write(5, &written);
+    volts(&mut *engine, 1, 0, 5.0).unwrap();
+    volts(&mut *engine, 2, 1, 5.0).unwrap();
+    assert_eq!(disk.block(6), [0; 512]);
+    let mut before = Vec::new();
+    engine.snapshot(&mut before).unwrap();
+    volts(&mut *engine, 3, 1, 0.0).unwrap();
+    assert_eq!(disk.block(6), written);
+    // What was written is of its state, and so is whether the card is in.
+    disk.set_in(false);
+    engine.rewind(&mut &before[..]).unwrap();
+    assert_eq!(disk.block(6), [0; 512]);
+    assert!(disk.is_in());
+    volts(&mut *engine, 3, 1, 0.0).unwrap();
+    assert_eq!(disk.block(6), written);
+    // As it was made, and not as it was left.
+    engine.reset();
+    assert_eq!(disk.block(6), [0; 512]);
+
+    // One that is asked for a block it has not stops the run.
+    let past = COPIES.replace("(i32.const 5)", "(i32.const 65536)");
+    let (_, mut engine) = new(with_slot(&past));
+    volts(&mut *engine, 1, 0, 5.0).unwrap();
+    let wrong = volts(&mut *engine, 2, 1, 5.0).unwrap_err().to_string();
+    assert!(wrong.contains("65536"), "{wrong}");
+
+    // And one that says nothing of where its slot is does not start.
+    let none = Coded::with("one", with_slot(FOLLOWS), 4, &[], 0).unwrap_err();
+    assert!(none.contains("`slot`"), "{none}");
 }

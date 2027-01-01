@@ -12,6 +12,7 @@ mod face;
 mod globals;
 mod legs;
 mod shift;
+mod slot;
 #[cfg(test)]
 mod tests;
 
@@ -28,9 +29,9 @@ use wasmi::{
     StoreLimitsBuilder, TrapCode, TypedFunc, WasmParams, WasmResults,
 };
 
-use self::face::Shown;
+use self::{face::Shown, slot::Slot};
 use crate::{
-    Asked, Hours, Knob, Moves, Panel, Picture, Pixels, Screen, Steps, Tone,
+    Asked, Disk, Hours, Knob, Moves, Panel, Picture, Pixels, Screen, Steps, Tone,
     works::{Setting, Works},
 };
 
@@ -228,6 +229,7 @@ struct Guest {
     resists: Vec<(usize, f64)>,
     shown: Option<Shown>,
     shows: u32,
+    slot: Option<Slot>,
 }
 
 impl fmt::Debug for Guest {
@@ -291,6 +293,24 @@ impl Guest {
                 "its block, at {block}, is not {size} bytes of its memory at a multiple of 8"
             ));
         }
+        let slot = match call_of::<(), i32>(&store, instance, "slot", code.slot)? {
+            Some(slot) if code.slot => {
+                let at = slot
+                    .call(&mut store, ())
+                    .map_err(|wrong| format!("its code does not start: {}", said(&wrong)))?;
+                let at = usize::try_from(at).unwrap_or(usize::MAX);
+                let end = at.checked_add(slot::SIZE);
+                if end.is_none_or(|end| end > memory.data_size(&store)) {
+                    let size = slot::SIZE;
+                    return Err(format!(
+                        "its slot, at {at}, is not {size} bytes of its memory"
+                    ));
+                }
+                let disk = Disk::new([]).map_err(|wrong| wrong.to_string())?;
+                Some(Slot { disk, at })
+            }
+            _ => None,
+        };
         let hears = |is: fn(&Ear) -> bool| code.hears.iter().any(is);
         let hears_i2c = hears(|ear| matches!(ear, Ear::I2c(_)));
         let calls = Calls {
@@ -370,6 +390,7 @@ impl Guest {
             resists: Vec::new(),
             shown: code.shows.map(Shown::new),
             shows: 0,
+            slot,
         };
         guest
             .set(settings)
@@ -383,6 +404,11 @@ impl Guest {
         // Whoever holds what it shows goes on seeing it, and its legs are as
         // they were.
         fresh.shown = self.shown.take();
+        // The same card, as it was made.
+        if let (Some(slot), Some(was)) = (&mut fresh.slot, self.slot.take()) {
+            was.disk.undo();
+            slot.disk = was.disk;
+        }
         fresh.volts = std::mem::take(&mut self.volts);
         fresh.levels = self.levels;
         for (leave, was) in fresh.leaves.iter_mut().zip(&self.leaves) {
@@ -424,6 +450,9 @@ impl Guest {
             memory[at..at + 8].copy_from_slice(&leave.is.to_le_bytes());
         }
         memory[block::LEVELS..block::LEVELS + 8].copy_from_slice(&self.levels.to_le_bytes());
+        if let Some(slot) = &self.slot {
+            slot.tell(self.memory.data_mut(&mut self.store));
+        }
     }
 
     /// Reads what it said, after a call that ended.
@@ -438,6 +467,9 @@ impl Guest {
             let why = why.map_or(&[][..], |why| &why[..long.min(why.len())]);
             let why = String::from_utf8_lossy(why).replace(char::is_control, " ");
             return Err(EngineError::Unsupported(why));
+        }
+        if let Some(slot) = &self.slot {
+            slot.heed(memory)?;
         }
         let wakes = i64::from_le_bytes(number(memory, block + block::WAKES));
         self.wakes = u64::try_from(wakes).ok().map(Time::from_ps);
@@ -649,6 +681,9 @@ impl State for Guest {
             kept += 1;
         }
         to[count..count + 4].copy_from_slice(&kept.to_le_bytes());
+        if let Some(slot) = &self.slot {
+            slot.disk.save(to);
+        }
         to.resize(from + (to.len() - from).next_multiple_of(EVEN), 0);
     }
 
@@ -686,6 +721,9 @@ impl State for Guest {
                 }
             }
         }
+        if let Some(slot) = &mut self.slot {
+            slot.disk.restore(from)?;
+        }
         let read = all - from.len();
         *from = from
             .get(read.next_multiple_of(EVEN) - read..)
@@ -711,6 +749,7 @@ pub(crate) struct Coded {
     guest: Arc<Mutex<Guest>>,
     /// What it shows, which the module keeps up to date.
     shown: Option<Shown>,
+    disk: Option<Disk>,
     code: &'static Code,
     legs: usize,
 }
@@ -740,6 +779,7 @@ impl Coded {
         let guest = Guest::new(id, code, &settings, numbers)?;
         Ok(Self {
             shown: guest.shown.clone(),
+            disk: guest.slot.as_ref().map(|slot| slot.disk.clone()),
             guest: Arc::new(Mutex::new(guest)),
             code,
             legs,
@@ -827,6 +867,10 @@ impl Works for Coded {
             Some(Shown::Picture(size)) => Some(lock(&self.guest).picture(size)),
             _ => None,
         }
+    }
+
+    fn disk(&self) -> Option<&Disk> {
+        self.disk.as_ref()
     }
 
     fn pixels(&self) -> Option<&Pixels> {

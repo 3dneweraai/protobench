@@ -8,7 +8,7 @@ use std::fmt;
 use protobench_contracts::{Engine, EngineError, Span, State, Time};
 use protobench_library::Package;
 
-use crate::{Asked, Hours, Knob, Panel, Picture, Pixels, Screen, Steps, Tone, code::Coded};
+use crate::{Asked, Disk, Hours, Knob, Panel, Picture, Pixels, Screen, Steps, Tone, code::Coded};
 
 /// A setting of a part and what it is at. One that is on or off is 1 or 0, and
 /// a choice is the place of what was chosen, from 0: those come after the rest.
@@ -89,6 +89,11 @@ pub trait Works: State + fmt::Debug + Send {
 
     /// The glass of a display in colours, as it is now.
     fn picture(&self) -> Option<Picture> {
+        None
+    }
+
+    /// The memory card of one with a slot, whether it is in it or not.
+    fn disk(&self) -> Option<&Disk> {
         None
     }
 
