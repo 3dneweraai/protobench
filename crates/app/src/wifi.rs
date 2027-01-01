@@ -68,3 +68,6 @@ fn sign(painter: &Painter, middle: Pos2, ink: Color32) {
         painter.add(Shape::line(arc.collect(), Stroke::new(1.5, ink)));
     }
 }
+
+#[cfg(test)]
+mod tests;
