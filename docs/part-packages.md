@@ -23,7 +23,7 @@ say is a fault of the format, and the format is what changes.
 | What it is called in a shop, by value; packs; what its cable ends in; how a leg is told from the others | `part.json`, `shopping` |
 | Settings: range, value out of the box and at rest, unit, how it is written; whether a hand moves it while it runs, how far and in what words, or the values it is chosen from | `part.json`, `settings` |
 | Legs: name, what each is for, its place on the KiCad symbol and footprint, which have to be joined, to the rest of the circuit or to each other | `part.json`, `legs` |
-| What is between the legs: resistance, capacitor, diode, transistor, contact, by formulas of the settings | `part.json`, `branches` |
+| What is between the legs: resistance, capacitor, diode, [transistor](#a-transistor), contact, by formulas of the settings | `part.json`, `branches` |
 | The most it takes, how that is averaged, what happens to it past that, and the most volts a module stands | `part.json`, `limits` |
 | What the checker, "why does it not work" and the wiring test need: which way conducts, which leg pushes, listens, answers, or is of a bus, and the deeds it is there to do | `part.json`, `legs`, `branches` and `deeds` |
 | What it does in time | `code.wasm`, and what it hears and shows in `part.json`, `code` |
@@ -51,6 +51,31 @@ fixed set of functions, the same ones and in the same order on every computer.
 There is no loop in a formula, nor anything that can fail to end. Resistors,
 LEDs, buttons, potentiometers and sensors that are a resistance need nothing
 else, and whoever writes one needs no compiler.
+
+### A transistor
+
+One of the two kinds, by what it says, and right after it the leg that opens it,
+to the same emitter or source:
+
+```json
+{"between": ["C", "E"], "how": "channel", "transistor": {"saturation": 1e-14, "gain": 200, "reverse_gain": 3}},
+{"between": ["B", "E"], "how": "diode"}
+```
+
+```json
+{"between": ["D", "S"], "how": "channel", "transistor": {"threshold": 1.5, "ohms": 0.04, "at": 5}},
+{"between": ["G", "S"], "how": "holds", "farads": 1e-9},
+{"between": ["S", "D"], "how": "diode", "junction": {"saturation": 1e-12, "emission": 1, "ohms": 0.02}}
+```
+
+The first is an NPN. The second is a MOSFET of the N kind, by three numbers of its
+datasheet: the voltage at which it begins to open, and its resistance, `ohms`,
+with the gate `at` so many volts. In between it is the square law of textbooks, so
+5 V on one that asks for 10 open it halfway, and it drops volts and heats up. Its
+gate takes no current. `farads` is what has to be filled for it to open, and may
+be left out: with it each edge of a pin is solved in some tens of steps, and a
+gate that nothing holds stays for a while where it was. The diode every power MOSFET has
+inside is a branch of its own. There is none of the P kind yet.
 
 Code is for what has a memory or a clock: a display, a servo, a sensor that
 answers a question. The code is one WebAssembly module, run by an interpreter

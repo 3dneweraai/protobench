@@ -151,6 +151,17 @@ impl Ngspice {
                     lines.push(format!(".model model{index} NPN(IS={is:e} BF={f} BR={r})"));
                     let _ = write!(saved, " @qe{index}[ic] @qe{index}[ib]");
                 }
+                Element::Field { gate, model, .. } => {
+                    let (volts, steep) = (model.threshold.0, model.steepness);
+                    lines.push(format!("Me{index} n{a} n{} n{b} n{b} model{index}", gate.0));
+                    // Its channel alone: the two diodes from its body next to
+                    // nothing.
+                    let none = "IS=1e-30 LEVEL=1";
+                    lines.push(format!(
+                        ".model model{index} NMOS({none} VTO={volts:e} KP={steep:e})"
+                    ));
+                    let _ = write!(saved, " @me{index}[id] @me{index}[ig]");
+                }
                 // `load` refuses the rest.
                 _ => {}
             }
@@ -193,14 +204,18 @@ impl Ngspice {
                 Element::Capacitor { .. } => format!("@ce{index}[i]"),
                 Element::Diode { .. } => format!("@de{index}[id]"),
                 Element::Transistor { .. } => format!("@qe{index}[ic]"),
+                Element::Field { .. } => format!("@me{index}[id]"),
                 _ => format!("@re{index}[i]"),
             })?);
         }
         // The bases after everything, in the order of their elements.
         for (index, element) in self.netlist.elements.iter().enumerate() {
-            if element.base().is_some() {
-                columns.push(self.spice.vector(&format!("@qe{index}[ib]"))?);
-            }
+            let vector = match element {
+                Element::Field { .. } => format!("@me{index}[ig]"),
+                element if element.base().is_some() => format!("@qe{index}[ib]"),
+                _ => continue,
+            };
+            columns.push(self.spice.vector(&vector)?);
         }
         if columns.iter().any(|c| c.len() != times.len()) {
             return Err("vectors of different lengths".into());
@@ -307,7 +322,8 @@ impl Circuit for Ngspice {
                 Element::Resistor { .. }
                 | Element::Capacitor { .. }
                 | Element::Diode { .. }
-                | Element::Transistor { .. } => {}
+                | Element::Transistor { .. }
+                | Element::Field { .. } => {}
                 other => return Err(EngineError::Unsupported(format!("{other:?}"))),
             }
         }

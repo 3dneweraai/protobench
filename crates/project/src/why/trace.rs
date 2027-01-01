@@ -715,6 +715,13 @@ impl<'a> Trace<'a> {
 
     fn opens(&mut self, part: usize) -> Goes {
         self.load(part, 1, true)?;
+        if let Some((gate, source, threshold)) = self.kind(part).package().gate() {
+            let (gate, source) = (self.lately.leg(part, gate), self.lately.leg(part, source));
+            let volts = gate.high - source.low;
+            let mut step = Step::of(Check::Opens, part);
+            step.proof = Some(volts).filter(|v| v.is_finite()).map(Proof::Volts);
+            return self.check(volts > threshold, step);
+        }
         let base = self.lately.base(part);
         let is_open = base > LEAKS || self.lately.way(part, 0).on.as_secs_f64() > GLIMPSE;
         let step = Step::of(Check::Opens, part).proof(Proof::Amps(base));
