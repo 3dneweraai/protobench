@@ -67,8 +67,12 @@ same versions of the libraries, compiled with 14.2.0 and with no such second
 step, so the program is a little larger. The tests that run the sketches on the
 bench pass with both.
 
+It compiles for two chips: the ATmega328P, of the Uno and of the Nano, and the
+ATmega2560 of the Mega. What is compiled ahead for the second one comes only to
+who builds for it.
+
 What is not here: a library that does not come with Protobench, more than one
-file, and a chip other than the ATmega328P of the Uno.
+file, and any other chip.
 
 ## What it costs
 

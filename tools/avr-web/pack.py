@@ -6,6 +6,8 @@ built to WebAssembly, and leaves in a folder:
 - `c.tar.gz`: the headers and the C library of the chip;
 - `arduino.tar.gz`: the Arduino core, compiled, and its headers;
 - one of these for each library, so that a sketch asks only for its own;
+- for each chip after the first, one more of each of those with what is
+  compiled for it, so that only who is on a board with it asks for that;
 - `files.json`: what each holds, which library needs which, and where the
   sources of all of it are;
 - `LICENSE-*.txt`: what all of it is given under.
@@ -51,11 +53,19 @@ LICENSES = {"GPL-2": COMMON / "GPL-2", "GPL-3": COMMON / "GPL-3", "LGPL-2.1": CO
 ARDUINO = "https://downloads.arduino.cc/libraries/library_index.json.gz"
 IS_LICENSE = re.compile(r"(licen[sc]e|copying)", re.IGNORECASE)
 
-# As the Arduino IDE compiles for an Uno, but for the optimization at link
+# The chips of the boards: the family each is compiled and linked as, the
+# variant of the Arduino core that has its pins, a board that has it, and the
+# headers only it has. The packs with no name of a chip are of the first.
+CHIPS = {
+    "atmega328p": ("avr5", "standard", "ARDUINO_AVR_UNO", ["iom328p.h"]),
+    "atmega2560": ("avr6", "mega", "ARDUINO_AVR_MEGA2560", ["iom2560.h", "iomxx0_1.h"]),
+}
+FIRST = next(iter(CHIPS))
+
+# As the Arduino IDE compiles for a board, but for the optimization at link
 # time, which needs one program to start another, and for the lines of files
 # that are not of the person.
-FLAGS = ("-Os -w -ffunction-sections -fdata-sections -mmcu=atmega328p -DF_CPU=16000000L "
-         "-DARDUINO=10607 -DARDUINO_AVR_UNO -DARDUINO_ARCH_AVR").split()
+FLAGS = "-Os -w -ffunction-sections -fdata-sections -DF_CPU=16000000L -DARDUINO=10607 -DARDUINO_ARCH_AVR".split()
 CPP = "-std=gnu++11 -fpermissive -fno-exceptions -fno-threadsafe-statics -Wno-error=narrowing".split()
 C = ["-std=gnu11"]
 
@@ -82,10 +92,14 @@ def root(folder):
     return folder / "src" if (folder / "src").is_dir() else folder
 
 
-def compile_all(name, files, includes, pool):
+def flags(chip):
+    return [*FLAGS, f"-mmcu={chip}", f"-D{CHIPS[chip][2]}"]
+
+
+def compile_all(chip, name, files, includes, pool):
     """Compiles sources into one archive, and answers it with every header
     that they reached."""
-    made = WORK / name
+    made = WORK / chip / name
     made.mkdir(parents=True)
     where = [f"-I{path}" for path in includes]
 
@@ -93,7 +107,7 @@ def compile_all(name, files, includes, pool):
         n, path = numbered
         target = made / f"{n}-{path.name}.o"
         compiler = ["avr-g++", *CPP] if path.suffix == ".cpp" else ["avr-gcc", *(C if path.suffix == ".c" else [])]
-        run(*compiler, *FLAGS, *where, "-MD", "-MF", f"{target}.d", "-c", path, "-o", target)
+        run(*compiler, *flags(chip), *where, "-MD", "-MF", f"{target}.d", "-c", path, "-o", target)
         reached = Path(f"{target}.d").read_text().replace("\\\n", " ").split()[1:]
         # A file with nothing for this chip in it, as many have, is left out.
         return target, reached
@@ -126,22 +140,29 @@ def under(folder, place, keep=lambda path: True):
 
 
 def c_files():
-    # Of the hundreds of chips, the headers of this one.
+    # Of the hundreds of chips, the headers of ours.
     io_of_another = re.compile(r"^(io[a-z]*\d.*|iox.*|iom?3000|iotn.*|ioa.*|iocan.*|iousb.*|iopwm.*|io90.*)\.h$")
-    ours = {"io.h", "iom328p.h"}
+    ours = {"io.h", *(name for _, _, _, names in CHIPS.values() for name in names)}
     files = under(GCC / "include", "gcc/include")
     files |= under(AVR / "include", "avr/include",
                    lambda path: path.name in ours or path.parent.name != "avr" or not io_of_another.match(path.name))
+    return files | c_library(FIRST)
+
+
+def c_library(chip):
+    """What a program for a chip is linked with."""
+    family = CHIPS[chip][0]
+    files = {}
     for name in ("libc.a", "libm.a", "libprintf_flt.a", "libprintf_min.a", "libscanf_flt.a", "libscanf_min.a",
-                 "crtatmega328p.o", "libatmega328p.a"):
-        files[f"lib/{name}"] = AVR / "lib/avr5" / name
-    libgcc = WORK / "libgcc.a"
-    libgcc.write_bytes((GCC / "avr5/libgcc.a").read_bytes())
+                 f"crt{chip}.o", f"lib{chip}.a"):
+        files[f"lib/{name}"] = AVR / "lib" / family / name
+    libgcc = WORK / f"libgcc-{chip}.a"
+    libgcc.write_bytes((GCC / family / "libgcc.a").read_bytes())
     run("avr-strip", "--strip-debug", "--enable-deterministic-archives", libgcc)
     files["lib/libgcc.a"] = libgcc
     # What the linker goes by, as it says it.
-    said = run("avr-ld", "-mavr5", "--verbose")
-    files["lib/avr5.ld"] = said.split("=" * 50)[1].strip().encode() + b"\n"
+    said = run("avr-ld", f"-m{family}", "--verbose")
+    files[f"lib/{family}.ld"] = said.split("=" * 50)[1].strip().encode() + b"\n"
     return files
 
 
@@ -166,18 +187,26 @@ def source(name, version, license, entry):
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     WORK.mkdir(parents=True)
-    index = {"gcc": run("avr-gcc", "-dumpfullversion").strip(), "core": CORE.name, "packs": {}, "libraries": []}
+    index = {"gcc": run("avr-gcc", "-dumpfullversion").strip(), "core": CORE.name, "packs": {}, "chips": {}, "libraries": []}
     index["packs"]["c"] = pack("c", c_files())
+    others = [chip for chip in CHIPS if chip != FIRST]
+    for chip in others:
+        index["chips"][chip] = {"packs": {"c": pack(f"c-{chip}", c_library(chip))}, "libraries": {}}
 
     core = CORE / "cores/arduino"
-    base = [core, CORE / "variants/standard"]
+    base = {chip: [core, CORE / "variants" / variant] for chip, (_, variant, _, _) in CHIPS.items()}
     with ThreadPoolExecutor(cpu_count()) as pool:
         compiled = [path for path in sources(core) if path.suffix in SOURCES]
-        archive, _ = compile_all("core", compiled, base, pool)
+        archive, _ = compile_all(FIRST, "core", compiled, base[FIRST], pool)
         files = under(core, "core", lambda path: path.suffix not in SOURCES)
         files |= under(CORE / "variants/standard", "variant")
         files["lib/libcore.a"] = archive
         index["packs"]["arduino"] = pack("arduino", files)
+        for chip in others:
+            archive, _ = compile_all(chip, "core", compiled, base[chip], pool)
+            variant = CHIPS[chip][1]
+            files = {"lib/libcore.a": archive, **under(CORE / "variants" / variant, f"variants/{variant}")}
+            index["chips"][chip]["packs"]["arduino"] = pack(f"arduino-{chip}", files)
 
         platforms = [platform for package in json.loads(Path("/opt/arduino/data/package_index.json").read_text())["packages"]
                      for platform in package["platforms"]]
@@ -208,9 +237,9 @@ def main():
             title, version, header, license = told[name]
             files = sources(folder)
             compiled = [path for path in files if path.suffix in SOURCES]
-            archive, reached = compile_all(name, compiled, [*base, *roots.values()], pool)
+            archive, reached = compile_all(FIRST, name, compiled, [*base[FIRST], *roots.values()], pool)
             reached |= {Path(path).resolve() for path in run(
-                "avr-g++", *CPP, *FLAGS, *(f"-I{path}" for path in [*base, *roots.values()]), "-M",
+                "avr-g++", *CPP, *flags(FIRST), *(f"-I{path}" for path in [*base[FIRST], *roots.values()]), "-M",
                 "-include", "Arduino.h", "-x", "c++", roots[name] / header,
             ).replace("\\\n", " ").split()[1:]}
             needs = sorted(other for other, place in roots.items()
@@ -235,6 +264,9 @@ def main():
                     packed[f"lib/lib{name}.a"] = archive
                 one["archive"] = bool(archive)
                 one["pack"] = pack(f"library-{name}", packed)
+                for chip in others if archive else []:
+                    own, _ = compile_all(chip, name, compiled, [*base[chip], *roots.values()], pool)
+                    index["chips"][chip]["libraries"][name] = pack(f"library-{name}-{chip}", {f"lib/lib{name}.a": own})
             index["libraries"].append(one)
             print(name, needs, one.get("pack", one.get("from")), flush=True)
     for name, path in LICENSES.items():

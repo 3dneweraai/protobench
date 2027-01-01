@@ -37,9 +37,9 @@ const compiled = gnu.map(({ url, sha256 }) => {
 });
 const elsewhere = index.libraries.filter(({ from }) => from).map(({ name }) => name);
 await writeFile(join(made, "NOTICE.txt"), `The compiler of the page of Protobench: avr-gcc and its binutils, built to
-WebAssembly, and what they compile a program for an Arduino Uno with. These are
-programs and libraries of others, apart from Protobench and under licenses of
-their own. The texts are beside this file, as LICENSE-*.txt.
+WebAssembly, and what they compile a program for an Arduino Uno, Nano or Mega
+with. These are programs and libraries of others, apart from Protobench and
+under licenses of their own. The texts are beside this file, as LICENSE-*.txt.
 
 THE COMPILER: cc1, cc1plus, as and ld
 
@@ -53,7 +53,7 @@ Emscripten ${emscripten} built them, and its runtime and C library are in them, 
 the MIT license and the licenses that LICENSE-emscripten.txt names:
   https://github.com/emscripten-core/emscripten/tree/${emscripten}
 
-WHAT IT COMPILES WITH: c.tar.gz, arduino.tar.gz and library-*.tar.gz
+WHAT IT COMPILES WITH: c*.tar.gz, arduino*.tar.gz and library-*.tar.gz
 
 Compiled from these sources with no change to them, by pack.py in the same folder.
 

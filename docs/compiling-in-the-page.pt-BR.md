@@ -66,8 +66,11 @@ e as mesmas versões das bibliotecas, compilados com o 14.2.0 e sem esse segundo
 passo, então o programa fica um pouco maior. Os testes que rodam os sketches na
 bancada passam com os dois.
 
-O que não há aqui: biblioteca que não vem com o Protobench, mais de um arquivo,
-e outro chip que não o ATmega328P do Uno.
+Ela compila para dois chips: o ATmega328P, do Uno e do Nano, e o ATmega2560 do
+Mega. O que já vem compilado para o segundo só chega a quem compila para ele.
+
+O que não há aqui: biblioteca que não vem com o Protobench, mais de um arquivo e
+qualquer outro chip.
 
 ## Quanto custa
 
