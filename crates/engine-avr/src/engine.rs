@@ -125,17 +125,17 @@ pub(crate) struct Avr<C: Chip> {
     /// The cycle a timer next moves a pin by itself; `u64::MAX` when none
     /// will.
     edge: u64,
-    /// The setup of the serial port, for whoever looks from outside, and
+    /// The setup of each serial port, for whoever looks from outside, and
     /// what they were last told.
-    serial: Serial,
-    told: u64,
+    serials: Vec<Serial>,
+    told: C::Serials<u64>,
     now: Time,
 }
 
-// The processor goes aside, with its flash. What the serial port tells outside
+// The processor goes aside, with its flash. What the serial ports tell outside
 // is `told`.
-kept!(struct Avr { edge, told, now } many { levels, shown } leaves {
-    descriptor, clock, pads, cpu, serial,
+kept!(struct Avr { edge, now } many { told, levels, shown } leaves {
+    descriptor, clock, pads, cpu, serials,
 });
 
 impl<C: Chip> Avr<C> {
@@ -159,12 +159,13 @@ impl<C: Chip> Avr<C> {
             Capability::I2c,
             Capability::Spi,
         ]);
-        let told = cpu.serial();
+        let told: C::Serials<u64> = cpu.serials();
+        let serial = |setup: &u64| Serial::new(Clock::new(clock), *setup);
         Ok(Self {
             descriptor,
             clock: Clock::new(clock),
             pads: Pads::new(supply),
-            serial: Serial::new(Clock::new(clock), told),
+            serials: told.all().iter().map(serial).collect(),
             told,
             cpu,
             levels: C::Ports::each(|_| 0),
@@ -177,8 +178,15 @@ impl<C: Chip> Avr<C> {
     /// The chip fused as the one of an Uno is, with a bootloader: every reset,
     /// and power coming on, starts in the last 512 bytes of the flash and not
     /// at address 0. The program it was given has to have one there.
-    pub(crate) fn with_bootloader(mut self) -> Self {
-        self.cpu.boot();
+    pub(crate) fn with_bootloader(self) -> Self {
+        self.with_bootloader_of((C::FLASH - C::BOOT) * 2)
+    }
+
+    /// The same with this many bytes at the end of the flash for it.
+    pub(crate) fn with_bootloader_of(mut self, bytes: usize) -> Self {
+        let sizes = [512, 1_024, 2_048, 4_096, 8_192];
+        assert!(sizes.contains(&bytes) && bytes < C::FLASH, "{bytes}");
+        self.cpu.boot(bytes);
         self
     }
 
@@ -198,10 +206,10 @@ impl<C: Chip> Avr<C> {
         self.edge = cycle + 1;
     }
 
-    /// The chip's serial port, to follow from outside the bench: how fast it
-    /// is, how it makes its frames, whether it is on.
-    pub(crate) fn serial(&self) -> Serial {
-        self.serial.clone()
+    /// The chip's serial ports, to follow from outside the bench: how fast
+    /// each is, how it makes its frames, whether it is on.
+    pub(crate) fn serials(&self) -> &[Serial] {
+        &self.serials
     }
 
     /// A port as the pins outside last got it.
@@ -209,13 +217,15 @@ impl<C: Chip> Avr<C> {
         self.shown[port]
     }
 
-    /// Tells whoever follows the serial port how it is set up, if that
+    /// Tells whoever follows a serial port how it is set up, if that
     /// changed.
     fn tell(&mut self) {
-        let setup = self.cpu.serial();
-        if setup != self.told {
-            self.told = setup;
-            self.serial.keep(setup);
+        let setups = self.cpu.serials();
+        for (n, setup) in setups.all().iter().enumerate() {
+            if *setup != self.told[n] {
+                self.told[n] = *setup;
+                self.serials[n].keep(*setup);
+            }
         }
     }
 
@@ -385,7 +395,9 @@ impl<C: Chip> Engine for Avr<C> {
     fn rewind(&mut self, from: &mut &[u8]) -> Result<(), EngineError> {
         State::restore(self, from)?;
         self.cpu.rewind(from)?;
-        self.serial.keep(self.told);
+        for (serial, told) in self.serials.iter().zip(self.told.all()) {
+            serial.keep(*told);
+        }
         Ok(())
     }
 }

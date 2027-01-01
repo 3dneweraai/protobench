@@ -26,12 +26,12 @@ const OWN: &[Register] = &[
     (0x69, "EICRA", OUTSIDE, Reg::Kept(0x0f)),
     // Port C has no eighth pin.
     (0x6c, "PCMSK1", CHANGES, Reg::Kept(0x7f)),
-    (0xc0, "UCSR0A", SERIAL, Reg::Serial(0)),
-    (0xc1, "UCSR0B", SERIAL, Reg::Serial(1)),
-    (0xc2, "UCSR0C", SERIAL, Reg::Serial(2)),
-    (0xc4, "UBRR0L", SERIAL, Reg::Serial(4)),
-    (0xc5, "UBRR0H", SERIAL, Reg::Serial(5)),
-    (0xc6, "UDR0", SERIAL, Reg::Serial(6)),
+    (0xc0, "UCSR0A", SERIAL, Reg::Serial(0, 0)),
+    (0xc1, "UCSR0B", SERIAL, Reg::Serial(0, 1)),
+    (0xc2, "UCSR0C", SERIAL, Reg::Serial(0, 2)),
+    (0xc4, "UBRR0L", SERIAL, Reg::Serial(0, 4)),
+    (0xc5, "UBRR0H", SERIAL, Reg::Serial(0, 5)),
+    (0xc6, "UDR0", SERIAL, Reg::Serial(0, 6)),
 ];
 
 impl Chip for M328p {
@@ -176,8 +176,9 @@ impl Chip for M328p {
         port: C,
         bits: [4, 5],
     };
-    const SERIAL: SerialPins = SerialPins {
+    type Serials<T: Item> = [T; 1];
+    const SERIALS: [SerialPins; 1] = [SerialPins {
         receives: (D, 0),
         sends: (D, 1),
-    };
+    }];
 }

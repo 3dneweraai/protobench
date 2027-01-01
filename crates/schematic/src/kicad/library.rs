@@ -18,6 +18,8 @@ pub(crate) const GRID: f64 = 1.27;
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct LibraryPin {
     pub(crate) number: String,
+    /// What it is called, or nothing.
+    pub(crate) name: String,
     /// What KiCad checks it by: `passive`, `power_in`, `output`.
     pub(crate) role: String,
     pub(crate) at: Spot,
@@ -77,8 +79,10 @@ fn pin(pin: &Sx) -> Option<LibraryPin> {
         "270" => (0, -1),
         _ => return None,
     };
+    let name = pin.get("name")?.text(1)?;
     Some(LibraryPin {
         number: pin.get("number")?.text(1)?.to_owned(),
+        name: if name == "~" { "" } else { name }.to_owned(),
         role: pin.text(1)?.to_owned(),
         at: (nearest(on_grid(x)), nearest(on_grid(-y))),
         face,

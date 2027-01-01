@@ -28,7 +28,8 @@ impl Table {
     /// With the rails of a board, and nothing on its pins.
     fn new(code: &str) -> Self {
         // What a library is warned of is its own business.
-        let (hex, _) = firmware::compile(code).unwrap_or_else(|error| panic!("{error}"));
+        let (hex, _) = firmware::compile(protobench_project::Board::default(), code)
+            .unwrap_or_else(|error| panic!("{error}"));
         let clock = Hertz::new(16_000_000).unwrap();
         let chip = Atmega328p::new(&parse_hex(&hex).unwrap(), clock, Volt(5.0)).unwrap();
         let mut bench = Bench::new();

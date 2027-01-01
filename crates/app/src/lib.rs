@@ -419,9 +419,6 @@ pub(crate) const SOURCES: [(&str, &str); 17] = [
 /// itself.
 pub(crate) const IDLE: &str = ":02000000FFCF30\n:00000001FF\n";
 
-/// Bytes of flash a program may take on an Uno: the rest is its bootloader.
-pub(crate) const FLASH: usize = 32_256;
-
 /// A project and its program, ready to be put on the bench.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Opened {

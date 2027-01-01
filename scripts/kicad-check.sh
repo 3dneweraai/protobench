@@ -28,6 +28,12 @@ done
 mkdir -p "$folder/footprints"
 cat "$folder"/*/*/*.kicad.net | grep -o '(footprint "[^"]*")' | cut -d'"' -f2 | sort -u |
   while IFS=: read -r library name; do
+    if [ "$library" = Protobench ]; then
+      # Of ours, and in each project that has it.
+      find "$folder" -path "*/protobench.pretty/$name.kicad_mod" | head -n 1 |
+        while read -r own; do cp "$own" "$folder/footprints/$library:$name"; done
+      continue
+    fi
     cp "$share/footprints/$library.pretty/$name.kicad_mod" "$folder/footprints/$library:$name" ||
       echo "KiCad has no footprint $library:$name"
   done

@@ -242,6 +242,14 @@ impl Transport for Cable {
         Ok(())
     }
 
+    async fn rate(&mut self, baud: u32) -> Result<(), Lost> {
+        // What was written goes at the speed it was written for.
+        self.port.flush().map_err(|_| Lost)?;
+        self.port.set_baud_rate(baud).map_err(|_| Lost)?;
+        let _ = self.port.clear(serialport::ClearBuffer::Input);
+        Ok(())
+    }
+
     fn clock(&self) -> Duration {
         self.start.elapsed()
     }
@@ -352,7 +360,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     fn a_program_goes_through_a_port_of_the_system() {
         use protobench_flash::fake::Fake;
-        let image = Image::from_words(&[0x1234; 300]).unwrap();
+        let image = Image::from_words(protobench_flash::Way::UNO, &[0x1234; 300]).unwrap();
         let (mut cable, there) = plugged(Fake::new());
         let sent = pollster::block_on(send(&mut cable, &image, |_| {})).unwrap();
         assert_eq!(sent.bytes, 600);
@@ -367,7 +375,7 @@ mod tests {
             Problem,
             fake::{Fake, Trouble},
         };
-        let image = Image::from_words(&[0x1234; 300]).unwrap();
+        let image = Image::from_words(protobench_flash::Way::UNO, &[0x1234; 300]).unwrap();
         for (trouble, problem) in [
             (Trouble::Unplugged(300), Problem::Unplugged),
             (Trouble::Stops(300), Problem::Stopped),
