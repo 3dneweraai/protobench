@@ -380,7 +380,7 @@ impl App {
 
     fn let_in(&mut self, errand: &Errand, brought: Result<Brought, Problem>) {
         let done = brought.and_then(|Brought { pin, file }| {
-            shelve_pinned(&pin, &file).map_err(|e| Problem::NotALibrary(e.to_string()))?;
+            shelve_pinned(&pin, &file).map_err(Problem::from)?;
             #[cfg(not(target_arch = "wasm32"))]
             crate::lent::remember(&pin, &file);
             Ok(pin)

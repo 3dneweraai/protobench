@@ -1,0 +1,29 @@
+{
+  "format": 1,
+  "id": "touch_sensor",
+  "letter": "U",
+  "shopping": {"name": ["Touch sensor TTP223", "Sensor de toque TTP223"]},
+  "settings": [
+    {"name": "touched", "rest": 0, "unit": "yes_or_no", "new": 0, "hand": {"name": ["A finger on it", "Um dedo em cima"], "ends": [["Nobody", "Ninguém"], ["A finger on it", "Um dedo em cima"]]}}
+  ],
+  "legs": [
+    {"name": "GND"},
+    {"name": "IO", "pushes": true},
+    {"name": "VCC"}
+  ],
+  "code": {"interface": 1, "fed": {"by": "VCC", "against": "GND", "volts": 2}},
+  "branches": [
+    {"between": ["VCC", "GND"], "how": "supply", "ohms": 1000000}
+  ],
+  "deeds": [
+    {"does": "is-heard", "needs": ["joined", {"power": 2}, {"pin": "IO"}, {"read": "IO"}, {"answers": "IO"}]}
+  ],
+  "words": {
+    "untried": ["Nobody touched {part}.", "Ninguém tocou em {part}."],
+    "try_it": ["Put a finger on it, and look again.", "Ponha o dedo nele, e olhe de novo."]
+  },
+  "stands": {"holes": "row", "placed": 5},
+  "assembly": [
+    {"care": ["Go by the names printed on it: the order changes from one to another.", "Vá pelos nomes impressos nele: a ordem muda de um pra outro."]}
+  ]
+}

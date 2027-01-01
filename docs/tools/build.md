@@ -61,6 +61,10 @@ front shows it to the bench as it opens, and among sides that are as good, the
 one that covers less of the rest. Which leg goes where is what `nets` say, and
 no side changes it. `read` tells the `legs` and the `quarters` of what was laid.
 
+A part of somebody's library is `owner/name:kind`, as `parts` tells it with
+`library`. The project then names that library, at the version it had that day,
+and the answer says so: whoever opens the project gets the same parts.
+
 Nothing is written when something is wrong: an unknown leg, a setting its kind
 does not have or that is out of its range, a net of one end, a part with no
 room, a program that does not compile or that is empty. The answer says what,

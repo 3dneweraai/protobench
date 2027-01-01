@@ -1,9 +1,8 @@
 //! What was seen of a project as it ran: what each part, each pin and the
 //! board itself had to take lately, and what the program did with the pins.
 
-use protobench_contracts::Time;
+use protobench_contracts::{PinUse, Time};
 use protobench_core::{BenchError, Tally};
-use protobench_engine_avr::PinUse;
 
 use crate::{
     Built, CHIP_LIMIT, Did, PIN_VOLTS, Project, Reversed, SUPPLY_LIMIT, Terminal,
@@ -166,12 +165,10 @@ impl Record {
         self.burnt.clear();
         self.burnt
             .extend((0..built.count_parts()).map(|part| built.burnt_by(part)));
-        if let Some(chip) = built.avr() {
-            let pins = built.board.pins().iter();
-            self.uses.clear();
-            self.uses
-                .extend(pins.map(|(at, pin)| (*at, chip.pin_use(*pin))));
-        }
+        let pins = built.board.pins().iter();
+        self.uses.clear();
+        self.uses
+            .extend(pins.map(|(at, pin)| (*at, built.pin_use(*pin))));
     }
 
     /// Knows again how the last seconds before where the bench is went, which
