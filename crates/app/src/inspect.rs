@@ -7,14 +7,15 @@ use eframe::egui::{
     self, Align, Align2, Color32, FontId, Key, Layout, Modifiers, Rect, Sense, Shape, Stroke,
     StrokeKind, TextFormat, Ui, Vec2, pos2, text::LayoutJob, vec2,
 };
-use protobench_engine_avr::{Atmega328p, Counts, TimerLook, Wave};
+use protobench_engine_avr::{AnyAvr, Counts, OutputLook, TimerLook, Wave};
+use protobench_project::Board;
 
 use crate::{
     app::App,
     bars::{Bar, OnBar},
     before::{About, draw_before, draw_step_back},
     column::Column,
-    debug::{self, DATA, Held, Image, Reading, Unread, Variable, Why, chip},
+    debug::{self, Held, Image, Reading, Unread, Variable, Why, chip},
     feature::{self, Action, Feature, Heard, Sign},
     monitor,
     text::{quantity, tr},
@@ -158,7 +159,7 @@ enum Section {
 }
 
 /// The inside of the chip in the window.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub(crate) struct Inside {
     /// Which sections a person opened or closed.
     sections: [Option<bool>; 9],
@@ -169,24 +170,11 @@ pub(crate) struct Inside {
     pub(crate) typed: String,
     /// Whether the variables of the libraries show too.
     libraries: bool,
-    /// Where the listings of the RAM and of the EEPROM begin.
+    /// Where the listings of the RAM and of the EEPROM begin. That of the RAM
+    /// is moved to where it has some.
     pages: [u16; 2],
     /// An address being typed for the listing of the RAM.
     address: String,
-}
-
-impl Default for Inside {
-    fn default() -> Self {
-        Self {
-            sections: [None; 9],
-            now: None,
-            before: None,
-            typed: String::new(),
-            libraries: false,
-            pages: [0x100, 0],
-            address: String::new(),
-        }
-    }
 }
 
 /// Whether something is not what it was at the stop before.
@@ -744,10 +732,10 @@ impl App {
     }
 
     /// Draws something from the chip and from what it was at the stop before.
-    fn read(&self, ui: &mut Ui, still: bool, draw: fn(&mut Ui, &Atmega328p, Option<&Image>)) {
+    fn read(&self, ui: &mut Ui, still: bool, draw: fn(&mut Ui, Board, &AnyAvr, Option<&Image>)) {
         let before = self.inside.before.as_ref().filter(|_| still);
         if let Some(avr) = self.sim.chip() {
-            draw(ui, avr, before);
+            draw(ui, self.sim.opened.project.board, avr, before);
         }
     }
 
@@ -934,7 +922,7 @@ impl App {
         };
         let pc = avr.program_counter();
         let map = self.sim.debug.map.as_deref();
-        let label = |at: u16| {
+        let label = |at: u32| {
             let map = map?;
             let n = map.labels.binary_search_by_key(&at, |(at, _)| *at).ok()?;
             Some(map.labels[n].1.as_str())
@@ -1023,13 +1011,14 @@ impl App {
         bar(ui, t, &[(0.0, size(flash) / whole, t.accent)]);
 
         let (now, most) = (
-            chip::stack(avr.stack_pointer()),
-            chip::stack(avr.deepest_stack()),
+            chip::stack(avr.model(), avr.stack_pointer()),
+            chip::stack(avr.model(), avr.deepest_stack()),
         );
         let ram = self.sim.debug.map.as_ref().map(|map| map.variables_end);
-        let taken = ram.map(|end| end.saturating_sub(0x100));
+        let taken = ram.map(|end| end.saturating_sub(avr.model().ram().start));
+        let all = f32::from(chip::ram(avr.model()));
         if let Some(taken) = taken {
-            let value = format!("{taken} bytes · {:.0}%", share(f32::from(taken), 2_048.0));
+            let value = format!("{taken} bytes · {:.0}%", share(f32::from(taken), all));
             pair(
                 ui,
                 tr("RAM of the variables", "RAM das variáveis"),
@@ -1038,7 +1027,10 @@ impl App {
             );
         }
         let before = self.inside.before.as_ref().filter(|_| self.is_still());
-        let changed = differs(&now, before.map(|image| chip::stack(image.word(0x5d))));
+        let changed = differs(
+            &now,
+            before.map(|image| chip::stack(image.model(), image.word(0x5d))),
+        );
         let at_most = tr("at most", "no máximo");
         let value = format!("{now}, {at_most} {most}");
         let name = tr("RAM of the stack", "RAM da pilha");
@@ -1048,7 +1040,7 @@ impl App {
             "Onde as funções deixam para onde voltar. Se ela encontra as variáveis, o programa \
              quebra.",
         ));
-        let part = |bytes: u16| f32::from(bytes) / 2_048.0;
+        let part = |bytes: u16| f32::from(bytes) / all;
         let mut parts = vec![
             (1.0 - part(most), 1.0, t.warn.gamma_multiply(0.45)),
             (1.0 - part(now), 1.0, t.warn),
@@ -1066,16 +1058,19 @@ impl App {
 
     /// The bytes of the RAM, or of the EEPROM, a page at a time.
     fn bytes(&mut self, ui: &mut Ui, t: Tokens, which: usize) {
-        let (first, end) = if which == 0 {
-            (0x100, DATA)
-        } else {
-            (0, 1_024)
+        let Some(avr) = self.sim.chip() else {
+            return;
         };
-        let last = end - ROW * ROWS;
-        let pointer = self.sim.chip().map_or(0, Atmega328p::stack_pointer);
+        let held = if which == 0 {
+            avr.model().ram()
+        } else {
+            0..u16::try_from(avr.eeprom().len()).unwrap_or(u16::MAX)
+        };
+        let (first, last) = (held.start, held.end - ROW * ROWS);
+        let pointer = avr.stack_pointer();
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
-            let page = self.inside.pages[which];
+            let page = self.inside.pages[which].max(first);
             let mut to = None;
             let step = ROW * ROWS;
             let label = |ui: &mut Ui, words: &str, can: bool| {
@@ -1130,7 +1125,7 @@ impl App {
                 }
             })
         };
-        let from = self.inside.pages[which];
+        let from = self.inside.pages[which].max(first);
         let font = FontId::monospace(11.0);
         let plain = |ink| TextFormat::simple(font.clone(), ink);
         ui.scope(|ui| {
@@ -1205,31 +1200,31 @@ fn bar(ui: &mut Ui, t: Tokens, parts: &[(f32, f32, Color32)]) {
 ///
 /// `size` is how many bytes the program has: after them there is nothing to
 /// see, unless it went there.
-fn around(avr: &Atmega328p, pc: u16, size: usize) -> Vec<(u16, String)> {
-    let size = u16::try_from(size).unwrap_or(u16::MAX);
-    let end = if pc < size { size } else { 0x8000 };
+fn around(avr: &AnyAvr, pc: u32, size: usize) -> Vec<(u32, String)> {
+    let size = u32::try_from(size).unwrap_or(u32::MAX);
+    let end = if pc < size { size } else { avr.model().flash() };
     // An instruction takes one word or two, and backwards nothing tells which:
     // it begins where going forward gets to the address.
     let back = pc.saturating_sub(64);
     let mut starts = (back..=pc).step_by(2);
-    let walk = |from: u16| {
+    let walk = |from: u32| {
         let mut all = Vec::new();
         let mut at = from;
         while at < pc {
             let (text, size) = avr.instruction(at);
             all.push((at, text));
-            at += size;
+            at += u32::from(size);
         }
         (at == pc).then_some(all)
     };
     let before = starts.find_map(walk).unwrap_or_default();
     let skip = before.len().saturating_sub(BEFORE);
-    let mut all: Vec<(u16, String)> = before.into_iter().skip(skip).collect();
+    let mut all: Vec<(u32, String)> = before.into_iter().skip(skip).collect();
     let mut at = pc;
     while all.len() < LINES && at < end {
         let (text, size) = avr.instruction(at);
         all.push((at, text));
-        at += size;
+        at += u32::from(size);
     }
     all
 }
@@ -1255,7 +1250,7 @@ fn flag(letter: char) -> &'static str {
 }
 
 /// The status, the 32 registers, and the pairs that point.
-fn registers(ui: &mut Ui, avr: &Atmega328p, before: Option<&Image>) {
+fn registers(ui: &mut Ui, _: Board, avr: &AnyAvr, before: Option<&Image>) {
     let t = theme::of(ui);
     let data = |at| Held::data(avr, at).unwrap_or(0);
     let was = |at| before.and_then(|image| image.data(at));
@@ -1341,15 +1336,16 @@ fn registers(ui: &mut Ui, avr: &Atmega328p, before: Option<&Image>) {
     }
 }
 
-/// The three ports, bit by bit, with the pin of the board over each.
-fn ports(ui: &mut Ui, avr: &Atmega328p, before: Option<&Image>) {
+/// The ports, bit by bit, with the pin of the board over each.
+fn ports(ui: &mut Ui, board: Board, avr: &AnyAvr, before: Option<&Image>) {
     let t = theme::of(ui);
     let mono = FontId::monospace(10.5);
     let label = 40.0;
     let cell = (ui.available_width() - label) / 8.0;
-    for (n, letter) in (0_u16..).zip(chip::PORTS) {
-        let [pin, ddr, port] = chip::port(avr, n);
-        let was = before.map(|image| chip::port(image, n));
+    for its in chip::ports(board) {
+        let letter = its.letter;
+        let [pin, ddr, port] = its.read(avr);
+        let was = before.map(|image| its.read(image));
         let rows = [
             (tr("Pin", "Pino").to_owned(), None),
             (format!("DDR{letter}"), Some((ddr, 1))),
@@ -1366,7 +1362,7 @@ fn ports(ui: &mut Ui, avr: &Atmega328p, before: Option<&Image>) {
                     .text(at, left, &name, mono.clone(), t.ink_faint);
                 for bit in (0..8_usize).rev() {
                     let (rect, response) = ui.allocate_exact_size(vec2(cell, 17.0), Sense::hover());
-                    let on_board = chip::PINS[usize::from(n)][bit];
+                    let on_board = its.pins[bit].as_str();
                     let Some((value, which)) = value else {
                         ui.painter().text(
                             rect.center(),
@@ -1409,7 +1405,7 @@ fn ports(ui: &mut Ui, avr: &Atmega328p, before: Option<&Image>) {
 }
 
 /// How the count of a timer goes, in a few words.
-fn way(look: &TimerLook) -> String {
+fn way(look: &TimerLook<Vec<OutputLook>>) -> String {
     let wave = match look.wave {
         Wave::Normal => tr("counts and wraps", "conta e dá a volta"),
         Wave::Ctc => tr("up to a match (CTC)", "até uma igualdade (CTC)"),
@@ -1423,7 +1419,7 @@ fn way(look: &TimerLook) -> String {
     }
 }
 
-fn timers(ui: &mut Ui, avr: &Atmega328p, before: Option<&Image>) {
+fn timers(ui: &mut Ui, board: Board, avr: &AnyAvr, before: Option<&Image>) {
     for (n, look) in avr.timers().iter().enumerate() {
         let was = before.map(|image| &image.timers[n]);
         let number = look.number;
@@ -1440,9 +1436,12 @@ fn timers(ui: &mut Ui, avr: &Atmega328p, before: Option<&Image>) {
             let times = tr("times around in a second", "voltas por segundo");
             count.on_hover_text(format!("{rounds:.1} {times}"));
         }
-        for (output, name) in ['A', 'B'].into_iter().enumerate() {
-            let made = &look.outputs[output];
-            let pin = chip::OUTPUTS[n][output];
+        let pins = avr.model().outputs(n);
+        for (output, name) in ['A', 'B', 'C'].into_iter().enumerate() {
+            let Some((made, pin)) = look.outputs.get(output).zip(pins.get(output)) else {
+                continue;
+            };
+            let pin = chip::number(board, *pin);
             let (compare, value) = match made.pulses {
                 Some((hertz, duty)) => (
                     format!(
@@ -1454,13 +1453,13 @@ fn timers(ui: &mut Ui, avr: &Atmega328p, before: Option<&Image>) {
                 ),
                 None => (format!("  OCR{number}{name}"), made.compare.to_string()),
             };
-            let changed = was.is_some_and(|was| was.outputs[output] != *made);
+            let changed = was.is_some_and(|was| was.outputs.get(output) != Some(made));
             pair(ui, &compare, &value, changed);
         }
     }
 }
 
-fn converter(ui: &mut Ui, avr: &Atmega328p, before: Option<&Image>) {
+fn converter(ui: &mut Ui, _: Board, avr: &AnyAvr, before: Option<&Image>) {
     let look = avr.converter();
     let name = tr("Analog converter", "Conversor analógico");
     if !look.on {

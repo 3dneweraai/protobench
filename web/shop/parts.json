@@ -1,5 +1,7 @@
 {
   "uno": {"name": ["Arduino Uno R3, with its USB cable", "Arduino Uno R3, com o cabo USB"], "search": ["arduino uno r3 usb cable", "arduino uno r3 com cabo usb"], "picture": "uno.svg"},
+  "nano": {"name": ["Arduino Nano with its pins soldered, and its USB cable", "Arduino Nano com os pinos soldados e o cabo USB"], "search": ["arduino nano v3 soldered pins usb cable", "arduino nano v3 pinos soldados cabo usb"], "note": ["Many come with the pins apart, to be soldered", "Muitos vêm com os pinos soltos, para soldar"], "picture": "nano.svg"},
+  "mega": {"name": ["Arduino Mega 2560 R3, with its USB cable", "Arduino Mega 2560 R3, com o cabo USB"], "search": ["arduino mega 2560 r3 usb cable", "arduino mega 2560 r3 com cabo usb"], "picture": "mega.svg"},
   "breadboard": {"name": ["Breadboard, 400 points", "Protoboard de 400 furos"], "search": ["breadboard 400 points", "protoboard 400 furos"], "picture": "breadboard.svg"},
   "resistor": {"name": ["Resistor {value}", "Resistor {value}"], "search": ["resistor {value} 1/4w", "resistor {value} 1/4w"], "note": ["Usually sold in packs", "Costuma vir em pacote"], "picture": "resistor.png"},
   "potentiometer": {"name": ["Potentiometer {value}", "Potenciômetro {value}"], "search": ["potentiometer {value} linear", "potenciômetro {value} linear"], "picture": "potentiometer.png"},

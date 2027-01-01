@@ -8,11 +8,11 @@
 //! lands only right where it is.
 
 use glam::Vec3;
-use protobench_project::{COLUMNS, Kind, Project, Refusal, Terminal};
+use protobench_project::{Board, COLUMNS, Kind, Project, Refusal, Terminal};
 
 use crate::{
     Ghost, Ray, Scene, Thing, legs, pins,
-    place::{BREADBOARD_TOP, HEADER_TOP, PITCH, terminal},
+    place::{BREADBOARD_TOP, HEADER_TOP, PITCH, place_on, terminal},
     standing,
 };
 
@@ -68,9 +68,9 @@ fn at_height(ray: &Ray, height: f32) -> Option<Vec3> {
     (along > 0.0 && along.is_finite()).then(|| ray.origin + ray.direction * along)
 }
 
-/// The middle of the room some legs take.
-fn middle(legs: &[Terminal]) -> Vec3 {
-    let places = legs.iter().map(|leg| terminal(*leg));
+/// The middle of the room some legs take, on the bench of this board.
+fn middle(on: Board, legs: &[Terminal]) -> Vec3 {
+    let places = legs.iter().map(|leg| place_on(on, *leg));
     let wide = (Vec3::INFINITY, Vec3::NEG_INFINITY);
     let (low, high) = places.fold(wide, |(low, high), at| (low.min(at), high.max(at)));
     (low + high) / 2.0
@@ -101,7 +101,7 @@ impl Snap<'_> {
                 return None;
             }
             let over = at_height(ray, HEADER_TOP)?;
-            let find = |by: Vec3| pins(kind, over + by, turn);
+            let find = |by: Vec3| pins(self.project.board, kind, over + by, turn);
             self.land(kind, over, find, moving)
         })
     }
@@ -116,12 +116,12 @@ impl Snap<'_> {
     ) -> Option<Landing> {
         let held = find(Vec3::ZERO)?;
         if !self.is_free {
-            let from = middle(&held);
+            let from = middle(self.project.board, &held);
             let steps = (-AROUND..=AROUND).flat_map(|x| (-AROUND..=AROUND).map(move |z| (x, z)));
             let steps = steps.map(|(x, z)| Vec3::new(f32::from(x), 0.0, f32::from(z)) * PITCH);
             let mut near: Vec<(f32, Vec<Terminal>)> = Vec::new();
             for legs in steps.filter_map(find) {
-                let at = middle(&legs);
+                let at = middle(self.project.board, &legs);
                 let far = at.distance(from) / PITCH;
                 if far > REACH || near.iter().any(|(_, other)| *other == legs) {
                     continue;
@@ -180,7 +180,7 @@ impl Snap<'_> {
         let board = standing(self.project.board);
         let others = others.filter_map(|(n, _)| self.scene.bodies.get(n));
         let others = others.chain(&board);
-        let ghost = Ghost::new(kind, legs, true, &[]);
+        let ghost = Ghost::on(self.project.board, kind, legs, true, &[]);
         ghost.is_inside(others).then_some(Blocked::InTheWay)
     }
 
@@ -216,14 +216,12 @@ impl Snap<'_> {
         }
         let is_same = |other: &Terminal| *other != at && other.is_joined_to(at);
         let is_open = |other: &Terminal| self.project.allows(&[*other], None).is_ok();
-        let grounds = [
-            Terminal::Ground,
-            Terminal::GroundAlso(2),
-            Terminal::GroundAlso(3),
-        ];
-        let same = holes().chain(grounds).filter(is_same).filter(is_open);
+        let on = self.project.board;
+        let pins = on.takes().iter().copied();
+        let same = holes().chain(pins).filter(is_same).filter(is_open);
         // In tenths of a millimeter: two as far are as far.
-        let far = |other: &Terminal| (terminal(*other).distance(terminal(at)) * 10.0).round();
+        let here = place_on(on, at);
+        let far = |other: &Terminal| (place_on(on, *other).distance(here) * 10.0).round();
         let near = same.min_by(|a, b| far(a).total_cmp(&far(b)));
         near.unwrap_or(at)
     }
@@ -295,7 +293,7 @@ mod tests {
     }
 
     fn over(names: &[&str]) -> Ray {
-        on(middle(&all(names)))
+        on(middle(Board::default(), &all(names)))
     }
 
     /// Where a part lands on a project, and why it cannot.
@@ -383,7 +381,7 @@ mod tests {
         let (landed, blocked) = landing(&project, false, kind, &held, None);
         assert_eq!((landed[0].as_str(), landed[15].as_str()), ("e4", "f4"));
         assert_eq!(blocked, None);
-        let legs = legs(kind, middle(&all(&["e4", "f11"])), 0).unwrap();
+        let legs = legs(kind, middle(Board::default(), &all(&["e4", "f11"])), 0).unwrap();
         project.add_part(kind, legs);
         // Held over its last two legs: right after it.
         let held = over(&["e10", "f17"]);
@@ -408,7 +406,8 @@ mod tests {
         let (landed, blocked) = landing(&project, false, *LED, &held, None);
         assert_eq!(blocked, None);
         let landed: Vec<Terminal> = landed.iter().map(|name| at(name)).collect();
-        let far = middle(&landed).distance(middle(&all(&["c12", "c13"])));
+        let over = |legs: &[Terminal]| middle(Board::default(), legs);
+        let far = over(&landed).distance(over(&all(&["c12", "c13"])));
         assert!(far > 0.0 && far <= REACH * PITCH, "{far}");
         assert_eq!(project.allows(&landed, None), Ok(()));
         let (landed, blocked) = landing(&project, true, *LED, &held, None);
@@ -455,7 +454,7 @@ mod tests {
         let beside = terminal(at("D5")) + Vec3::new(0.0, 0.0, -1.4 * PITCH);
         assert_eq!(end(&project, false, &on(beside), "a20"), Some(lands("D5")));
         // In the gap of the breadboard, a little to the front.
-        let gap = middle(&all(&["e7", "f7"])) + Vec3::new(0.0, 0.0, 0.3);
+        let gap = middle(Board::default(), &all(&["e7", "f7"])) + Vec3::new(0.0, 0.0, 0.3);
         assert_eq!(end(&project, false, &on(gap), "a20"), Some(lands("e7")));
         assert_eq!(end(&project, true, &on(gap), "a20"), None);
         // Back where it came from, it goes nowhere.
@@ -516,9 +515,9 @@ mod tests {
         // A part held over the board lands beside it, or not at all.
         let (legs, blocked) = landing(&project, false, *RESISTOR, &over(&["b5", "b9"]), None);
         assert_eq!((legs[0].as_str(), blocked), ("b5", None));
-        // Not where A6 is, which does nothing here and still is in its hole.
-        let (legs, _) = landing(&project, false, *RESISTOR, &over(&["b6", "b10"]), None);
-        assert_eq!(legs, ["b5", "b9"]);
+        // Not where RST is, which does nothing here and still is in its hole.
+        let (legs, _) = landing(&project, false, *LED, &over(&["b12", "b13"]), None);
+        assert_eq!(legs, ["b11", "b12"]);
         let (_, blocked) = landing(&project, true, *RESISTOR, &over(&["d6", "d10"]), None);
         assert!(matches!(
             blocked,

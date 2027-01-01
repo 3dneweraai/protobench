@@ -2,7 +2,7 @@
 
 use protobench_contracts::{Span, Time};
 use protobench_instruments::Capture;
-use protobench_project::{Project, Terminal};
+use protobench_project::Project;
 
 use crate::{Outcome, Table};
 
@@ -10,10 +10,8 @@ use crate::{Outcome, Table};
 /// every pin of the board from when it was turned on to when it ended.
 pub fn waves(project: &Project, program: &[u16], outcome: &Outcome) -> Result<Capture, String> {
     let mut table = Table::new(project.clone(), program).map_err(|e| e.to_string())?;
-    let digital = (0..14).map(Terminal::Digital);
-    let pins = digital.chain((0..6).map(Terminal::Analog));
     let (mut names, mut probes) = (Vec::new(), Vec::new());
-    for pin in pins {
+    for &(pin, _) in project.board.pins() {
         if let Some(probe) = table.watch(pin) {
             names.push(pin.to_string());
             probes.push(probe);

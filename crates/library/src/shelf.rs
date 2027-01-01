@@ -169,12 +169,29 @@ pub fn shelve(from: &str, file: &[u8]) -> Result<(String, &'static Library), Not
 /// Returns why it cannot be used: before anything of a file that is not the
 /// one that was asked for is read, too.
 pub fn shelve_pinned(pin: &Pin, file: &[u8]) -> Result<&'static Library, NotThis> {
-    let got = hash(file);
-    if got != pin.sha256 {
-        let wanted = pin.sha256.clone();
-        return Err(NotThis::Another { wanted, got });
-    }
+    is_that(pin, file)?;
     shelve(&pin.from, file).map(|(_, library)| library)
+}
+
+/// Whether a file is the library that is named, and one that can be used. It
+/// is not at hand for that: a project has none that nobody let in.
+///
+/// # Errors
+///
+/// As [`shelve_pinned`].
+pub fn check_pinned(pin: &Pin, file: &[u8]) -> Result<(), NotThis> {
+    is_that(pin, file)?;
+    Library::read(file).map_err(NotThis::Wrong)?;
+    Ok(())
+}
+
+fn is_that(pin: &Pin, file: &[u8]) -> Result<(), NotThis> {
+    let got = hash(file);
+    if got == pin.sha256 {
+        return Ok(());
+    }
+    let wanted = pin.sha256.clone();
+    Err(NotThis::Another { wanted, got })
 }
 
 /// The library that a project names, if it is at hand.

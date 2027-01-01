@@ -25,7 +25,9 @@ mod shelf;
 pub mod symbol;
 
 pub use blank::Placed;
-pub use board::{Board, BoardPin, Gives, Light, OnDesk, Piece, PieceKind, Program, Supply, Usb};
+pub use board::{
+    Board, BoardPin, Gives, InKicad, Light, OnDesk, Piece, PieceKind, Program, Supply, Usb,
+};
 pub use boards::{OUR_BOARDS, our_boards};
 pub use circuit::{Diode, Element, Junction, Lit, Model, Npn};
 pub use code::{Code, Ear, Face, Fed, INTERFACE, Threshold};
@@ -41,6 +43,6 @@ pub use package::{
 pub use packed::pack_folder;
 pub use packed::{FILE, LARGEST, Library, MOST_PARTS, pack, paths, unpack};
 pub use shelf::{
-    MOST_LIBRARIES, NotThis, Pin, find, hash, is_repository, is_version, shelve, shelve_pinned,
-    shelved,
+    MOST_LIBRARIES, NotThis, Pin, check_pinned, find, hash, is_repository, is_version, shelve,
+    shelve_pinned, shelved,
 };

@@ -19,6 +19,8 @@ pub enum Terminal {
     GroundAlso(u8),
     /// `5V` on the board.
     Five,
+    /// `5V2` and on: the board has more of the same.
+    FiveAlso(u8),
     /// `3V3` on the board.
     Three,
     /// `a1` to `j30` on the breadboard.
@@ -47,6 +49,7 @@ pub enum Terminal {
 const LAST_DIGITAL: u8 = 53;
 const LAST_ANALOG: u8 = 15;
 const LAST_GROUND: u8 = 9;
+const LAST_FIVE: u8 = 9;
 
 impl Terminal {
     /// Reads the name of a terminal.
@@ -65,6 +68,10 @@ impl Terminal {
         if let Some(rest) = text.strip_prefix("GND") {
             let more = number(rest, LAST_GROUND).filter(|n| *n > 1);
             return more.map(Self::GroundAlso);
+        }
+        if let Some(rest) = text.strip_prefix("5V") {
+            let more = number(rest, LAST_FIVE).filter(|n| *n > 1);
+            return more.map(Self::FiveAlso);
         }
         if let Some(rest) = text.strip_prefix('~') {
             let plain = !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit());
@@ -104,6 +111,7 @@ impl fmt::Display for Terminal {
             Self::GroundAlso(n) => write!(f, "GND{n}"),
             Self::Loose(n) => write!(f, "~{n}"),
             Self::Five => f.write_str("5V"),
+            Self::FiveAlso(n) => write!(f, "5V{n}"),
             Self::Three => f.write_str("3V3"),
             Self::Hole { row, column } => write!(f, "{}{column}", char::from(b'a' + row)),
             Self::Rail { top, plus, column } => {

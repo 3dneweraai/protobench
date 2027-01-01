@@ -4,10 +4,10 @@
 
 use glam::Vec3;
 use protobench_library::RealLegs;
-use protobench_project::{Kind, Terminal};
+use protobench_project::{Board, Kind, Terminal};
 use protobench_view::{Ghost, fit_across, legs, place};
 
-use crate::place::{Area, PITCH, Point, WIDE, flat, hole, point, points, strip, terminal};
+use crate::place::{Area, PITCH, Point, WIDE, hole, pin, point, points, strip, terminal};
 
 /// Where a leg is that is in no hole.
 pub(crate) const NOWHERE: usize = usize::MAX;
@@ -230,14 +230,14 @@ fn style(kind: Kind, holes: &[usize], points: &[Point], turn: u8) -> i64 {
 }
 
 /// A part that stays where it is.
-pub(crate) fn stays(kind: Kind, legs: &[Terminal], body: Area) -> Choice {
+pub(crate) fn stays(on: Board, kind: Kind, legs: &[Terminal], body: Area) -> Choice {
     let holes: Vec<usize> = legs
         .iter()
         .map(|leg| hole(*leg).unwrap_or(NOWHERE))
         .collect();
     let is_in = holes.iter().any(|hole| *hole != NOWHERE);
     let is_cable = kind.stands_apart() && is_in;
-    let points: Vec<Point> = legs.iter().map(|leg| flat(place(*leg))).collect();
+    let points: Vec<Point> = legs.iter().map(|leg| pin(on, *leg)).collect();
     let area = if is_cable { cable(&points) } else { body };
     Choice {
         strips: holes

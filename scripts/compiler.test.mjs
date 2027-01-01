@@ -7,7 +7,7 @@
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { copyFile, mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { copyFile, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { test } from "node:test";
@@ -19,10 +19,22 @@ import { here, hex } from "./page-compiler.mjs";
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 const examples = (await readdir(new URL("../examples/", import.meta.url), { recursive: true }));
 /// What is in the flash, whatever lines the file has it in.
-const bytes = (text) => text.trim().split(/\s+/).filter((line) => line.slice(7, 9) === "00").flatMap((line) => {
-  const at = parseInt(line.slice(3, 7), 16);
-  return [...Buffer.from(line.slice(9, -2), "hex")].map((byte, n) => `${(at + n).toString(16)}: ${byte.toString(16)}`);
-});
+const bytes = (text) => {
+  let high = 0;
+  return text.trim().split(/\s+/).flatMap((line) => {
+    const kind = line.slice(7, 9);
+    if (kind === "02") high = parseInt(line.slice(9, 13), 16) * 16;
+    if (kind === "04") high = parseInt(line.slice(9, 13), 16) * 0x10000;
+    if (kind !== "00") return [];
+    const at = high + parseInt(line.slice(3, 7), 16);
+    return [...Buffer.from(line.slice(9, -2), "hex")].map((byte, n) => `${(at + n).toString(16)}: ${byte.toString(16)}`);
+  });
+};
+/// What is compiled for each chip, and with which options of avr-gcc.
+const BOARDS = [
+  { chip: "atmega328p", define: "ARDUINO_AVR_UNO", variant: "standard", flash: 32_256 },
+  { chip: "atmega2560", define: "ARDUINO_AVR_MEGA2560", variant: "mega", flash: 253_952 },
+];
 
 test("what a sketch declares ahead is what the Arduino IDE does", () => {
   const code = `// void no() { }
@@ -54,6 +66,24 @@ void blink() { digitalWrite(LED, '}'); /* } */ }
   assert.deepEqual(includes('// #include <No.h>\n # include <Servo.h> // yes\n#include "Wire.h"\n'), ["Servo.h", "Wire.h"]);
 });
 
+const FAR = `#include <avr/io.h>
+#include <avr/pgmspace.h>
+#ifdef __AVR_ATmega2560__
+#define SOME 30000
+const char one[SOME] PROGMEM = {1}, two[SOME] PROGMEM = {2}, three[SOME] PROGMEM = {3};
+#else
+#define SOME 9
+const char one[SOME] PROGMEM = {1}, two[SOME] PROGMEM = {2}, three[SOME] PROGMEM = {3};
+#endif
+__attribute__((noinline)) static void on(void) { PORTB |= 1; }
+__attribute__((noinline)) static void off(void) { PORTB &= ~1; }
+void (*volatile what[])(void) = {on, off};
+int main(void) {
+  for (unsigned n = 0;; n++) {
+    what[(pgm_read_byte(one + n % SOME) + pgm_read_byte(two + n % SOME) + pgm_read_byte(three + n % SOME)) & 1]();
+  }
+}
+`;
 const all = here();
 const native = process.env.PROTOBENCH_NATIVE;
 // On GitHub nothing is left out.
@@ -63,22 +93,36 @@ test("every example in C is the same as on a computer", { skip }, async (t) => {
   assert.ok(written.length > 10);
   const folder = await mkdtemp(join(tmpdir(), "protobench-c-"));
   for (const path of written) await copyFile(new URL(`../examples/${path}`, import.meta.url), join(folder, basename(path)));
+  // One that no example here has: a program past the first 64 KB of a Mega,
+  // called by its address, which then goes by a jump the linker makes.
+  await writeFile(join(folder, "far.c"), FAR);
+  written.push("far/far.c");
   // As crates/app/src/firmware/here.rs does, with `cc1` from that folder,
   // which does not know where Debian keeps the headers.
   execFileSync("docker", ["run", "--rm", "--network", "none", "-v", `${folder}:/work`, "-v", `${native}:/native:ro`, "-w", "/work",
-    "-u", `${process.getuid()}:${process.getgid()}`, "protobench-avr-tools", "sh", "-ec", `for source in *.c; do
-      avr-gcc -B/native/ -mmcu=atmega328p -DF_CPU=16000000UL -Os -g -std=gnu11 -Wall \\
-        -isystem /usr/lib/gcc/avr/14.2.0/include -isystem /usr/lib/avr/include -o one.elf $source
-      avr-objcopy -O ihex -R .eeprom one.elf \${source%.c}.hex
-    done`]);
-  for (const path of written) {
-    await t.test(path, async () => {
-      const { elf, said } = await all.compile(await read(`examples/${path}`), false);
-      assert.ok(elf, said);
-      assert.equal(said, "");
-      const theirs = await readFile(join(folder, basename(path).replace(/c$/, "hex")), "utf8");
-      assert.deepEqual(bytes(hex(elf)), bytes(theirs));
-    });
+    "-u", `${process.getuid()}:${process.getgid()}`, "protobench-avr-tools", "sh", "-ec", `for chip in ${BOARDS.map(({ chip }) => chip).join(" ")}; do for source in *.c; do
+      avr-gcc -B/native/ -mmcu=$chip -DF_CPU=16000000UL -Os -g -std=gnu11 -Wall \\
+        -isystem /usr/lib/gcc/avr/14.2.0/include -isystem /usr/lib/avr/include -o one.elf $source 2> \${source%.c}.$chip.said \\
+        || continue
+      avr-objcopy -O ihex -R .eeprom one.elf \${source%.c}.$chip.hex
+    done; done`]);
+  for (const { chip, define, variant } of BOARDS) {
+    let same = 0;
+    for (const path of written) {
+      await t.test(`${path} for the ${chip}`, async () => {
+        const made = join(folder, `${basename(path, ".c")}.${chip}`);
+        const theirs = await readFile(`${made}.hex`, "utf8").catch(() => null);
+        const { elf, said } = await all.compile(await readFile(join(folder, basename(path)), "utf8"), false, define, variant);
+        // What one refuses the other does: a program for a chip may not be one
+        // for the other.
+        assert.equal(Boolean(elf), Boolean(theirs), said);
+        if (!elf) return;
+        assert.equal(Boolean(said), Boolean(await readFile(`${made}.said`, "utf8")), said);
+        assert.deepEqual(bytes(hex(elf)), bytes(theirs));
+        same++;
+      });
+    }
+    assert.ok(same > 10, `${same} for the ${chip}`);
   }
   await rm(folder, { recursive: true });
 });
@@ -97,15 +141,35 @@ test("every library of the container is here, with what a sketch includes", { sk
 });
 
 test("every sketch compiles, with nothing to warn of, and fits", async (t) => {
-  for (const path of examples.filter((path) => path.endsWith(".ino"))) {
-    await t.test(path, async () => {
-      const { elf, said } = await all.compile(await read(`examples/${path}`), true);
-      assert.ok(elf, said);
-      assert.equal(said, "");
-      const { length } = bytes(hex(elf));
-      assert.ok(length > 400 && length <= 32_256, `${length} bytes`);
-    });
+  for (const { chip, define, variant, flash } of BOARDS) {
+    for (const path of examples.filter((path) => path.endsWith(".ino"))) {
+      await t.test(`${path} for the ${chip}`, async () => {
+        const { elf, said } = await all.compile(await read(`examples/${path}`), true, define, variant);
+        assert.ok(elf, said);
+        assert.equal(said, "");
+        const { length } = bytes(hex(elf));
+        assert.ok(length > 400 && length <= flash, `${length} bytes`);
+      });
+    }
   }
+});
+
+test("a sketch for a Mega has the pins, the ports and the room of a Mega", async () => {
+  const on = ["ARDUINO_AVR_MEGA2560", "mega"];
+  const pins = "void setup() { Serial1.begin(9600); Serial3.begin(9600); pinMode(53, OUTPUT); analogWrite(46, 9); }\n"
+    + "void loop() { Serial1.println(analogRead(A15) + digitalPinToInterrupt(21)); digitalWrite(SDA, MOSI == 51); }\n";
+  const mega = await all.compile(pins, true, ...on);
+  assert.ok(mega.elf, mega.said);
+  assert.equal(mega.said, "");
+  // An Uno has no Serial1.
+  assert.match((await all.compile(pins, true)).said, /'Serial1' was not declared/);
+  // More than the whole memory and the whole flash of an Uno.
+  const large = "const char much[30000] PROGMEM = {1};\nconst char more[30000] PROGMEM = {1};\nchar all[5000];\n"
+    + "void setup() { Serial.begin(9600); }\n"
+    + "void loop() { Serial.println(pgm_read_byte(much + millis() % 9) + pgm_read_byte(more + millis() % 9) + all[millis() % 9]); all[1]++; }\n";
+  const fits = await all.compile(large, true, ...on);
+  assert.ok(fits.elf, fits.said);
+  assert.equal((await all.compile(large, true)).elf, null);
 });
 
 test("a sketch for a Nano has the pins of a Nano", async () => {
@@ -116,7 +180,7 @@ test("a sketch for a Nano has the pins of a Nano", async () => {
   assert.equal(nano.said, "");
   // For an Uno it has no loop(), and one that is not here is not guessed.
   assert.equal((await all.compile(pins, true)).elf, null);
-  assert.match((await all.compile(pins, true, "ARDUINO_AVR_MEGA2560", "mega")).said, /no variant mega/);
+  assert.match((await all.compile(pins, true, "ARDUINO_AVR_LEONARDO", "leonardo")).said, /no variant leonardo/);
 });
 
 test("what is wrong is said of its line", async () => {

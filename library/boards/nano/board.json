@@ -12,6 +12,7 @@
   "usb": {"hears": "D1", "tells": "D0"},
   "size": [1700, 700],
   "stands": {"breadboard": "c"},
+  "kicad": {"library": "MCU_Module", "name": "Arduino_Nano_v3.x", "footprint": "Module:Arduino_Nano", "pins": {"D0": "2", "D1": "1", "D2": "5", "D3": "6", "D4": "7", "D5": "8", "D6": "9", "D7": "10", "D8": "11", "D9": "12", "D10": "13", "D11": "14", "D12": "15", "D13": "16", "A0": "19", "A1": "20", "A2": "21", "A3": "22", "A4": "23", "A5": "24", "A6": "25", "A7": "26", "3V3": "17", "5V": "27", "GND": "29", "GND2": "4"}},
   "top": 4.14,
   "pieces": [
     {"is": "usb", "at": [-18, 4.14, 0], "room": [4.6, 3.9, 3.85]},
@@ -35,8 +36,8 @@
       {"name": "A3", "chip": "PC3"},
       {"name": "A4", "chip": "PC4"},
       {"name": "A5", "chip": "PC5"},
-      {"name": "A6"},
-      {"name": "A7"},
+      {"name": "A6", "chip": "ADC6"},
+      {"name": "A7", "chip": "ADC7"},
       {"name": "5V", "gives": "supply"},
       {"name": "RST"},
       {"name": "GND", "gives": "ground"},

@@ -6,7 +6,7 @@ use std::{
 
 use protobench_contracts::{Span, Time};
 use protobench_flash::{Lost, Transport};
-use protobench_project::{Built, Kind, LedColor, Project, Terminal};
+use protobench_project::{Board, Built, Kind, LedColor, Project, Terminal};
 
 use super::*;
 use crate::{
@@ -177,6 +177,54 @@ fn a_right_circuit_is_right() {
         .collect();
     assert_eq!(ids, ["S1"]);
     assert!(unfelt_wires.len() < project.wires.len());
+}
+
+#[test]
+fn a_nano_is_right_and_what_is_wrong_on_it_is_found() {
+    let nano = Board::named("nano").unwrap();
+    let onto = |project: &Project| {
+        let done = protobench_arrange::change_board(project, nano);
+        done.unwrap().project
+    };
+    // On pin 13 there is the light of the board, and it is tried on another.
+    let mut on_its_light = Project::empty("light", "light.hex");
+    on_its_light.add_part(
+        Kind::ours("resistor").with("ohms", 220.0),
+        vec![at("a5"), at("a9")],
+    );
+    let red = LedColor::Red;
+    on_its_light.add_part(
+        Kind::ours("led").with_chosen("color", red.word()),
+        vec![at("b9"), at("b10")],
+    );
+    for (from, to) in [("D13", "b5"), ("GND", "c10")] {
+        on_its_light.add_wire(at(from), at(to));
+    }
+    let turned = |project: &Project| Fault::Backwards {
+        part: project
+            .parts
+            .iter()
+            .position(|part| part.id == "D1")
+            .unwrap(),
+    };
+    for project in [blink(), seen_by_the_converter(), on_its_light.clone()] {
+        let project = onto(&project);
+        assert_eq!(project.board, nano);
+        let verdict = judged(&project, &project);
+        let is_right = matches!(verdict, Verdict::Right { .. });
+        assert!(is_right, "{}", told(&verdict, &project));
+    }
+    for project in [blink(), seen_by_the_converter()] {
+        let project = onto(&project);
+        catches(&project, turned(&project));
+    }
+    // The light of the board holds its pin low with the LED or without it: one
+    // that is backwards there is not seen on either board.
+    for project in [onto(&on_its_light), on_its_light] {
+        let there = with(&project, &[turned(&project)]).unwrap();
+        let verdict = judged(&project, &there);
+        assert!(matches!(verdict, Verdict::Right { .. }), "{verdict:?}");
+    }
 }
 
 #[test]
@@ -529,6 +577,10 @@ fn a_circuit_that_is_not_safe_is_refused() {
     let part = project.add_part(Kind::ours("button"), vec![at("a24"), at("a27")]);
     project.add_wire(at("D1"), at("b24"));
     assert_eq!(Plan::new(&project), Err(Refusal::Cable(vec![part])));
+
+    // The program that feels the wires is for the chip of an Uno.
+    let mega = Project::empty("one", "one.hex").on(Board::named("mega").unwrap());
+    assert_eq!(Plan::new(&mega), Err(Refusal::Chip));
 }
 
 #[test]

@@ -1,8 +1,8 @@
 //! Building by hand: picking parts up, putting them down, and taking it back.
 
 use eframe::egui::{self, CursorIcon, Key, Modifiers, Pos2, Rect, Shape, Stroke, Ui, Vec2, vec2};
-use protobench_project::{Kind, Part, Project, Range, Refusal, Terminal};
-use protobench_view::{Ghost, Ray, Scene, Thing, legs, pins};
+use protobench_project::{Board, Kind, Part, Project, Range, Refusal, Terminal};
+use protobench_view::{Ghost, Ray, Scene, Thing, legs, pins, place_on};
 
 use crate::{
     Opened,
@@ -172,14 +172,10 @@ fn on_desk(point: &glam::Vec3) -> bool {
     (-60.0..240.0).contains(&point.x) && (-60.0..170.0).contains(&point.z)
 }
 
-/// Where a hole or a pin is.
-fn hole(end: Terminal) -> glam::Vec3 {
-    protobench_view::place(end)
-}
-
-/// The middle of the legs of a part, where it is held.
-pub(crate) fn middle(legs: &[Terminal]) -> glam::Vec3 {
-    let places = legs.iter().map(|leg| hole(*leg));
+/// The middle of the legs of a part, where it is held, on the bench of this
+/// board.
+pub(crate) fn middle(on: Board, legs: &[Terminal]) -> glam::Vec3 {
+    let places = legs.iter().map(|leg| place_on(on, *leg));
     let (low, high) = places.fold(
         (glam::Vec3::INFINITY, glam::Vec3::NEG_INFINITY),
         |(low, high), at| (low.min(at), high.max(at)),
@@ -188,12 +184,12 @@ pub(crate) fn middle(legs: &[Terminal]) -> glam::Vec3 {
 }
 
 /// Quarters a part is turned by, from its legs.
-pub(crate) fn turned(kind: Kind, legs: &[Terminal]) -> u8 {
-    let middle = middle(legs);
+pub(crate) fn turned(on: Board, kind: Kind, legs: &[Terminal]) -> u8 {
+    let middle = middle(on, legs);
     let same = |turn: &u8| protobench_view::legs(kind, middle, *turn).as_deref() == Some(legs);
     (0..4).find(same).unwrap_or_else(|| {
         // Put there by hand, its legs farther apart than usual.
-        let way = hole(legs[1]) - hole(legs[0]);
+        let way = place_on(on, legs[1]) - place_on(on, legs[0]);
         let across = way.x.abs() > way.z.abs();
         match (across, way.x > 0.0, way.z < 0.0) {
             (true, true, _) => 0,
@@ -468,12 +464,13 @@ impl App {
             self.tell(why);
             return;
         }
-        let middle = middle(&what.legs);
-        let now = turned(what.kind, &what.legs);
+        let on = self.sim.opened.project.board;
+        let middle = middle(on, &what.legs);
+        let now = turned(on, what.kind, &what.legs);
         let next = (1..4)
             .filter_map(|quarters| {
                 let turn = now + quarters;
-                legs(what.kind, middle, turn).or_else(|| pins(what.kind, middle, turn))
+                legs(what.kind, middle, turn).or_else(|| pins(on, what.kind, middle, turn))
             })
             .find(|legs| *legs != what.legs && self.refusal(what.kind, legs, Some(part)).is_none());
         match next {
@@ -510,7 +507,7 @@ impl App {
                 let of_legs = if is_loose {
                     0
                 } else {
-                    turned(part.kind, &part.legs)
+                    turned(self.sim.opened.project.board, part.kind, &part.legs)
                 };
                 let is_apart = part.kind.stands_apart();
                 Some(Carry::Part {
@@ -654,6 +651,7 @@ impl App {
                 let below = below.filter(|at| place.is_none() && on_desk(at));
                 *desk = below.map(|at| glam::Vec2::new(at.x, at.z));
                 let beside = self.sim.scene.standing(*moving);
+                let on = self.sim.opened.project.board;
                 let now = Carry::Part {
                     kind: *kind,
                     turn: *quarters,
@@ -669,9 +667,9 @@ impl App {
                     *refused = place
                         .as_ref()
                         .and_then(|legs| self.refusal(*kind, legs, *moving));
-                    let ghost = place
-                        .as_ref()
-                        .map(|legs| Ghost::turned(*kind, legs, side.0, refused.is_none(), &beside));
+                    let ghost = place.as_ref().map(|legs| {
+                        Ghost::turned(on, *kind, legs, side.0, refused.is_none(), &beside)
+                    });
                     let ghost = ghost.or_else(|| {
                         let at = desk.map(|at| glam::Vec3::new(at.x, 0.0, at.y))?;
                         Some(Ghost::loose(*kind, at, *quarters, &beside))
@@ -705,7 +703,8 @@ impl App {
     pub(crate) fn holes(&self, kind: Kind, ray: &Ray, turn: u8) -> Option<Vec<Terminal>> {
         let board = at_height(ray, TOP).filter(|_| self.sim.scene.has_breadboard());
         let holes = board.and_then(|at| legs(kind, at, turn));
-        holes.or_else(|| pins(kind, at_height(ray, PINS)?, turn))
+        let on = self.sim.opened.project.board;
+        holes.or_else(|| pins(on, kind, at_height(ray, PINS)?, turn))
     }
 
     /// Puts the breadboard on the desk, or takes it away.
@@ -791,7 +790,8 @@ impl App {
                 let index = moving.unwrap_or(self.sim.opened.project.parts.len());
                 // It stays where it was shown, and nothing else moves for it.
                 let beside = self.sim.scene.standing(moving);
-                let stand = Ghost::turned(kind, &legs, turn, true, &beside).stand();
+                let on = self.sim.opened.project.board;
+                let stand = Ghost::turned(on, kind, &legs, turn, true, &beside).stand();
                 self.change(|project| {
                     let part = match moving {
                         Some(part) => {
@@ -900,7 +900,7 @@ pub(crate) fn in_the_way(
     let others = parts
         .filter(|(n, part)| !moving.contains(n) && !part.kind.stands_apart() && !part.is_loose())
         .filter_map(|(n, _)| scene.bodies.get(n));
-    let ghost = Ghost::new(kind, legs, true, &[]);
+    let ghost = Ghost::on(project.board, kind, legs, true, &[]);
     if ghost.is_inside(protobench_view::standing(project.board)) {
         return Some(tr("The board is in the way.", "A placa está no caminho."));
     }

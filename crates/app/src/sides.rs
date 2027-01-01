@@ -223,7 +223,7 @@ impl App {
             self.tell(why);
             return;
         }
-        let legs = flipped(what.kind, &what.legs);
+        let legs = flipped(self.sim.opened.project.board, what.kind, &what.legs);
         match self.refusal(what.kind, &legs, Some(part)) {
             Some(why) => self.tell(why),
             None => self.change(|project| project.parts[part].legs = legs),
@@ -247,7 +247,7 @@ impl App {
         let now = if what.is_loose() {
             (what.turn % 4, false)
         } else {
-            let of_legs = turned(what.kind, &what.legs);
+            let of_legs = turned(self.sim.opened.project.board, what.kind, &what.legs);
             if is_apart {
                 (what.turn % 4, of_legs >= 2)
             } else {

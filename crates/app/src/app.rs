@@ -1728,7 +1728,8 @@ pub(crate) mod tests {
                 if part.kind.stands_apart() || part.is_loose() {
                     continue;
                 }
-                let ghost = Ghost::new(part.kind, &part.legs, true, &[]);
+                let on = app.sim.opened.project.board;
+                let ghost = Ghost::on(on, part.kind, &part.legs, true, &[]);
                 let bodies = app.sim.scene.bodies.iter().enumerate();
                 let others = bodies.filter(|(other, _)| *other != n).map(|(_, b)| b);
                 assert!(!ghost.is_inside(others), "{name}: {}", part.id);

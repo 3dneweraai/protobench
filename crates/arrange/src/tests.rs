@@ -883,6 +883,27 @@ fn an_example_goes_on_a_nano_and_back() {
 }
 
 #[test]
+fn a_display_goes_to_where_a_mega_has_its_bus_and_comes_back() {
+    let uno = protobench_project::Board::default();
+    let mega = protobench_project::Board::named("mega").unwrap();
+    let (_, text) = EXAMPLES.iter().find(|(n, _)| *n == "thermometer").unwrap();
+    let was = Project::read(text).unwrap();
+    let on_it = change_board(&was, mega).unwrap().project;
+    let bus = |project: &Project| {
+        let [data, clock] = project.board.two_wire();
+        project.on_i2c(data, clock).len()
+    };
+    assert_eq!((on_it.board, bus(&was), bus(&on_it)), (mega, 1, 1));
+    assert!(on_it.check().is_ok());
+    let back = change_board(&on_it, uno).unwrap().project;
+    let was = Project {
+        format: back.format,
+        ..was
+    };
+    assert!(is_same_circuit(&was, &back));
+}
+
+#[test]
 fn a_leg_goes_in_the_column_of_its_pin_with_no_wire() {
     let mut project = Project::empty("one", "one.hex").on(nano());
     // From pin 5, in `g8`, to the ground in `g12`, by three wires and a row.

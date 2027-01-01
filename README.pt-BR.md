@@ -19,7 +19,8 @@ Rust, que roda na sua máquina, e
 > cada corrente medida. O que você monta fica guardado sozinho em um repositório
 > público no seu GitHub. A janela mostra o programa em C ou como sketch e
 > compila o que você muda nele: em um computador com avr-gcc ou Docker, e no
-> navegador sem nada instalado. Tudo roda em um ATmega328P emulado. Um assistente
+> navegador sem nada instalado. Tudo roda em um ATmega328P emulado,
+> ou no ATmega2560 de um Mega. Um assistente
 > monta, programa e testa um projeto por meio do `protobench mcp`; ainda não há
 > assistente dentro da janela.
 
@@ -125,7 +126,7 @@ Cada coisa que o Protobench faz tem uma página, em inglês, em [docs](docs/).
 Para começar:
 
 - [As peças](docs/parts.md) que existem, e todas funcionam.
-- [A placa](docs/boards.pt-BR.md) de um projeto: um Arduino Uno ou um Nano.
+- [A placa](docs/boards.pt-BR.md) de um projeto: um Arduino Uno, um Nano ou um Mega 2560.
 - [Os arquivos e o código](docs/code.md), em C ou como sketch de Arduino,
   escritos e compilados também na página,
   [sem nada instalado](docs/compiling-in-the-page.pt-BR.md).
@@ -140,7 +141,7 @@ Para começar:
   componente e cada fio no seu furo, a partir [do que comprar](docs/shopping-list.md).
 - [O kit em um clique](docs/buy-the-kit.pt-BR.md): uma loja abre com as peças do
   projeto no carrinho, nas quantidades certas, onde a loja permite.
-- [Em um Uno de verdade](docs/real-board.md), pelo cabo USB dele.
+- [Em um Uno, Nano ou Mega de verdade](docs/real-board.md), pelo cabo USB dele.
 - [Uma placa sua](docs/circuit-board.pt-BR.md) para pedir a uma fábrica, sem ninguém
   desenhar nada, ou [a partir do KiCad](docs/kicad.md).
 - [Testar um projeto sozinho](docs/scenarios.md), em um terminal ou no GitHub.

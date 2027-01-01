@@ -65,7 +65,7 @@ impl Proof {
                 let (port, bit) = match pin {
                     Terminal::Digital(n @ 0..8) => ('D', *n),
                     Terminal::Digital(n) => ('B', n.saturating_sub(8)),
-                    Terminal::Analog(n) => ('C', *n),
+                    Terminal::Analog(n @ 0..6) => ('C', *n),
                     _ => return pin.to_string(),
                 };
                 format!("DD{port}{bit} = {}", u8::from(*is_output))
@@ -123,7 +123,12 @@ impl Step {
             Check::Powered { least } => nominal(least, "V"),
             _ => String::new(),
         };
+        let [sda, scl] = project.board.two_wire().map(|at| at.to_string());
+        let analog = project.board.last_analog().to_string();
         let with = [
+            ("sda", sda.as_str()),
+            ("scl", scl.as_str()),
+            ("analog", analog.as_str()),
             ("part", part.as_str()),
             ("others", others.as_str()),
             ("leg", leg.as_str()),
@@ -544,8 +549,8 @@ impl Step {
                 "Troque os dois fios, ou os dois números no programa.",
             ),
             Check::OnBus => (
-                "Take SDA to A4 and SCL to A5.",
-                "Leve o SDA pro A4 e o SCL pro A5.",
+                "Take SDA to {sda} and SCL to {scl}.",
+                "Leve o SDA pro {sda} e o SCL pro {scl}.",
             ),
             Check::Output => (
                 "Add pinMode with OUTPUT for that pin, in setup().",
@@ -628,8 +633,8 @@ impl Step {
                 "Ponha um resistor de 10 kΩ desse pino até o 5V.",
             ),
             Check::Measures => (
-                "Take it to a pin from A0 to A5, and use analogRead.",
-                "Leve pra um pino de A0 a A5, e use analogRead.",
+                "Take it to a pin from A0 to {analog}, and use analogRead.",
+                "Leve pra um pino de A0 a {analog}, e use analogRead.",
             ),
             Check::Reads => (
                 "Use digitalRead, or analogRead, with the number of that pin.",

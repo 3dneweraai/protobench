@@ -5,6 +5,8 @@
 //! the headers and where that one is, what feeds it, and what is soldered to
 //! it.
 
+use std::collections::BTreeMap;
+
 use serde::Deserialize;
 
 use crate::{
@@ -50,15 +52,33 @@ pub struct Board {
     pub size: [u16; 2],
     /// Where it is on the desk.
     pub stands: OnDesk,
-    /// Its pins, header by header, each from the left to the right.
+    /// Its pins, header by header, each from the left to the right or from the
+    /// front to the back.
     pub pins: Vec<BoardPin>,
     /// How high its top is over the holes it stands in, in millimeters.
     pub top: f64,
     /// What on it can be pointed at, beside its pins.
     pub pieces: Vec<Piece>,
+    /// What it is in KiCad, when that has a symbol of it.
+    pub kicad: Option<InKicad>,
     /// What it looks like, of one that stands on the breadboard: the program
     /// draws the others itself.
     pub drawing: Option<Drawing>,
+}
+
+/// What a board is in the libraries of KiCad.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InKicad {
+    /// The library of its symbol, and what it is called there.
+    pub library: String,
+    /// The name of the symbol.
+    pub name: String,
+    /// What is soldered in its place, with its library.
+    pub footprint: String,
+    /// The number each of its pins has there, by its name here: those that
+    /// something can be joined to.
+    pub pins: BTreeMap<String, String>,
 }
 
 /// Something on a board that can be pointed at.
@@ -96,6 +116,12 @@ pub enum PieceKind {
     SendsLight,
     /// The one that blinks as data comes from it.
     HearsLight,
+    /// The round socket of a power supply.
+    PowerJack,
+    /// The chip between the USB and the microcontroller.
+    UsbChip,
+    /// What makes 5 V of the power supply.
+    Regulator,
 }
 
 /// The program a board takes, and how one is compiled for it.
@@ -244,6 +270,7 @@ struct Written {
     top: f64,
     #[serde(default)]
     pieces: Vec<Piece>,
+    kicad: Option<InKicad>,
     headers: Vec<Header>,
 }
 
@@ -253,6 +280,10 @@ struct Written {
 struct Header {
     /// Where the first of them is.
     at: [u16; 2],
+    /// Whether they go from the front of the board to its back, and not from
+    /// its left to its right.
+    #[serde(default)]
+    up: bool,
     pins: Vec<WrittenPin>,
 }
 
@@ -328,8 +359,12 @@ impl Board {
             pins,
             top: written.top,
             pieces: written.pieces,
+            kicad: written.kicad,
             drawing: None,
         };
+        if let Some(wrong) = board.wrong_in_kicad() {
+            return Err(wrong);
+        }
         let is_off = |piece: &Piece| {
             piece
                 .room
@@ -387,6 +422,28 @@ impl Board {
         Ok(self)
     }
 
+    /// What is wrong with what it is in KiCad: there every pin that is used has
+    /// a number of its own.
+    fn wrong_in_kicad(&self) -> Option<String> {
+        let kicad = self.kicad.as_ref()?;
+        let used = self.pins.iter().filter(|pin| pin.is_used());
+        let mut none = used.filter(|pin| !kicad.pins.contains_key(&pin.name));
+        if let Some(pin) = none.next() {
+            return Some(format!("`kicad.pins` has no number for {}", pin.name));
+        }
+        let mut numbers: Vec<&String> = Vec::new();
+        for (name, number) in &kicad.pins {
+            if self.pin(name).is_none_or(|pin| !pin.is_used()) {
+                return Some(format!("`kicad.pins` has {name}, which is no pin to use"));
+            }
+            if numbers.contains(&number) {
+                return Some(format!("two pins are {number} in `kicad.pins`"));
+            }
+            numbers.push(number);
+        }
+        None
+    }
+
     /// The pin with this name.
     pub fn pin(&self, name: &str) -> Option<&BoardPin> {
         self.pins.iter().find(|pin| pin.name == name)
@@ -430,8 +487,9 @@ fn laid(headers: Vec<Header>, size: [u16; 2]) -> Result<Vec<BoardPin>, String> {
                     return Err(format!("two pins are `{chip}` of the chip"));
                 }
             }
-            let across = u16::try_from(usize::from(header.at[0]) + n * PITCH);
-            let at = [across.unwrap_or(u16::MAX), header.at[1]];
+            let mut at = header.at;
+            let along = &mut at[usize::from(header.up)];
+            *along = u16::try_from(usize::from(*along) + n * PITCH).unwrap_or(u16::MAX);
             if at[0] > size[0] || at[1] > size[1] {
                 return Err(format!("{name} is off the board"));
             }
@@ -500,6 +558,17 @@ mod tests {
     }
 
     #[test]
+    fn a_header_goes_to_the_right_or_up() {
+        let up = r#"{"at": [100, 50], "up": true, "pins""#;
+        let tiny = with(r#"{"at": [100, 50], "pins""#, up).unwrap();
+        assert_eq!(tiny.pin("D0").unwrap().at, [100, 50]);
+        assert_eq!(tiny.pin("D2").unwrap().at, [100, 250]);
+        // And not off the board: it is 400 mils deep.
+        let far = with(r#"{"at": [100, 350], "pins""#, &up.replace("50]", "350]"));
+        assert!(far.unwrap_err().contains("off the board"));
+    }
+
+    #[test]
     fn what_is_wrong_with_a_board_is_told_to_whoever_wrote_it() {
         for (changed, to, told) in [
             ("\"format\": 1", "\"format\": 9", "format 9"),
@@ -529,6 +598,12 @@ mod tests {
             (", \"gives\": \"supply\"", "", "gives the supply"),
             ("\"clock\"", "\"clocks\"", "clocks"),
             ("\"stands\"", "\"top\": 900, \"stands\"", "`top`"),
+            (
+                "\"stands\"",
+                "\"kicad\": {\"library\": \"A\", \"name\": \"B\", \"footprint\": \"C:D\", \
+                 \"pins\": {\"D0\": \"1\"}}, \"stands\"",
+                "no number for D1",
+            ),
             (
                 "\"stands\"",
                 "\"pieces\": [{\"is\": \"usb\", \"at\": [0, 1, 0], \"room\": [1, 0, 1]}], \"stands\"",
