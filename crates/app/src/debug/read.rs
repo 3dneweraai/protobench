@@ -293,7 +293,7 @@ pub(crate) fn place_of(what: &str, chip: &impl Held, map: Option<&Map>) -> Optio
     match of_chip(chip.model(), what)? {
         Of::Register(at) | Of::Io(at) => Some((at, 1)),
         Of::Pair(at) | Of::Wide(at) => Some((at, 2)),
-        Of::Bytes(Memory::Data, at, count) => Some((at, count)),
+        Of::Bytes(Memory::Data, at, count) => Some((u16::try_from(at).ok()?, count)),
         Of::Sreg => Some((0x5f, 1)),
         Of::Sp => Some((0x5d, 2)),
         Of::Pc | Of::Bytes(..) => None,
