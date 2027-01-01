@@ -65,4 +65,5 @@ pub(crate) static FEATURES: &[&Feature] = &[
     &crate::versions::FEATURE,
     &crate::visit::FEATURE,
     &crate::why::FEATURE,
+    &crate::wifi::FEATURE,
 ];

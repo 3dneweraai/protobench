@@ -1,10 +1,10 @@
 //! Running a project with nobody at the window: what to do, step by step, and
 //! what was seen.
 
-use protobench_contracts::Span;
+use protobench_contracts::{Span, Time};
 use protobench_project::{
-    Did, Finding, Harm, Hurt, Keys, Kind, Part, Project, Steps, Suffers, Tally, Terminal, build,
-    date, guide::Now,
+    Did, Finding, Harm, Hurt, Keys, Kind, OnAir, Part, Project, Steps, Suffers, Tally, Terminal,
+    build, date, guide::Now,
 };
 use serde_json::{Map, Value, json};
 use std::fmt::Write as _;
@@ -21,6 +21,7 @@ use crate::{
     live::Act,
     sim::Sim,
     text::{quantity, tr},
+    wifi,
 };
 
 /// What a run adds to the server.
@@ -49,7 +50,11 @@ pub(crate) const TOOLS: &[Tool] = &[Tool::new(
                             hold and let go of a button, and with \"key\": \"5\" of a key of \
                             a keypad; {\"set\": \"R1\", \"turn\": 0.8} \
                             changes settings of a part; {\"type\": \"on\"} types a line to \
-                            the serial port. To find out why a program misbehaves, look \
+                            the serial port. On a board with Wi-Fi, {\"open\": \
+                            \"/led/on\"} opens a page the program serves, with \"content\" \
+                            for a form that is sent; {\"publish\": \"home/light\", \
+                            \"content\": \"on\"} says something on the MQTT broker; \
+                            {\"wifi\": false} turns the network off. To find out why a program misbehaves, look \
                             inside it: {\"until\": 24} runs until it is about to do line 24 \
                             of its source, or a function, \"loop\", or an address, \
                             \"0x1a4\"; with \"times\": 3 for the third time it gets there, \
@@ -128,7 +133,8 @@ const SURGE: f64 = 1.3;
 
 const SHAPE: &str = "a step is {\"ms\": 500}, {\"press\": \"S1\"}, {\"release\": \"S1\"}, \
                      {\"press\": \"KP1\", \"key\": \"5\"}, {\"set\": \"R1\", \"turn\": 0.8}, \
-                     {\"type\": \"a line\"}, {\"until\": 24}, {\"step\": \"line\"} or \
+                     {\"type\": \"a line\"}, {\"open\": \"/\"}, {\"publish\": \"home/light\", \
+                     \"content\": \"on\"}, {\"wifi\": false}, {\"until\": 24}, {\"step\": \"line\"} or \
                      {\"read\": \"count\"}";
 /// What a step can do: one of these names it.
 const DOES: [&str; 5] = ["ms", "press", "release", "set", "type"];
@@ -141,6 +147,8 @@ enum Step {
     Key(usize, usize, bool),
     Set(usize, Kind),
     Type(String),
+    /// On the network around the bench.
+    Air(OnAir),
     /// Into the program that runs.
     Look(Look),
 }
@@ -188,6 +196,9 @@ pub(super) fn run(
                 sim.set(*part, *kind);
             }
             Step::Type(line) => sim.type_line(line),
+            Step::Air(what) => {
+                sim.on_air(what.clone());
+            }
             Step::Look(look) => told += &inside::look(sim, source, look, until, &mut watch),
         }
         if let Some(error) = &sim.error {
@@ -205,7 +216,8 @@ pub(super) fn run(
 pub(crate) fn after(call: &mut Call, opened: Opened, steps: &[Value]) -> Result<Sim, String> {
     if inside::is_asked(steps) {
         return Err(
-            "a step here is `ms`, `press`, `release`, `set` or `type`: `run` looks inside the \
+            "a step here is `ms`, `press`, `release`, `set`, `type`, `open`, `publish` or `wifi`: \
+             `run` looks inside the \
              program"
                 .to_owned(),
         );
@@ -284,6 +296,7 @@ fn step(
     }
     let does: Vec<&str> = DOES
         .into_iter()
+        .chain(wifi::DOES)
         .filter(|key| told.contains_key(*key))
         .collect();
     let does = match does[..] {
@@ -297,6 +310,9 @@ fn step(
             ));
         }
     };
+    if wifi::DOES.contains(&does) {
+        return wifi::read(project, does, told).map(Step::Air);
+    }
     // Only what is set has more to say: the settings.
     let more: Vec<&str> = told
         .keys()
@@ -575,6 +591,7 @@ fn stretch(sim: &mut Sim, ms: u64, until: Instant, watch: &mut Watch) -> (String
         };
         let _ = writeln!(told, "  serial said{lost}: {said}");
     }
+    told += &wifi::tell(sim, Time::ZERO + Span::from_ps(from));
     let pins = pins(sim);
     if !pins.is_empty() {
         let _ = writeln!(told, "  pins now: {}", pins.join(", "));
