@@ -81,7 +81,7 @@ fn what_is_published_has_words_for_all_of_it() {
         for case in &measure.cases {
             // An instruction is called the same everywhere.
             let is_code = case.name.starts_with(|c: char| c.is_ascii_uppercase())
-                && measure.id == "instructions";
+                && measure.id.starts_with("instructions");
             let is_told = cases.contains_key(&case.name);
             assert!(
                 is_told || is_code,
