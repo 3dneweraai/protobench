@@ -44,6 +44,12 @@ export const [SDA, SCL] = [(board) => (board === "mega" ? "D20" : "A4"), (board)
 /// A part on the two wires of I²C, which are others on a Mega.
 export const wired = (kind, id = "U1") => (board) => ({ parts: [{ id, kind }], nets: [["GND", `${id}.GND`], ["5V", `${id}.VCC`], [SDA(board), `${id}.SDA`], [SCL(board), `${id}.SCL`]] });
 
+/// A strip of eight lights, behind the resistor its makers ask for.
+export const strip = (pin, id = "L1") => ({ parts: [{ id, kind: "ws2812" }, { id: `R${id}`, kind: "resistor", ohms: 470 }], nets: [["5V", `${id}.VCC`], ["GND", `${id}.GND`], [pin, `R${id}.1`], [`R${id}.2`, `${id}.DIN`]] });
+export const eight = (n) => in_place(`eight lights in the place of ${n}`, `oito luzes no lugar de ${n}`);
+/// So many of the eight in a color, and the others dark.
+export const shine = (color, within, lit = 8) => see({ L1: { colors: Array.from({ length: 8 }, (_, n) => (n < lit ? color : "off")) } }, within);
+
 /// Lists of the examples of libraries, and what begins one of them.
 export const shelf = () => {
   const lists = [];

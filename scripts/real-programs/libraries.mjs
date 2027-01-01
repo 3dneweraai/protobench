@@ -1,7 +1,7 @@
 // Every example of the libraries that people use first, as the version that the
 // bench compiles with has them. Each list is whole, as the one of the IDE is.
 
-import { all, in_place, knob, nothing, says, SCL, SDA, see, servo, shelf, turn, type, wait, wired } from "./with.mjs";
+import { all, eight, in_place, knob, nothing, says, SCL, SDA, see, servo, shelf, shine, strip, turn, type, wait, wired } from "./with.mjs";
 
 const { lists, library } = shelf();
 const quiet = [[see({ problems: "none" })], { isQuiet: true }];
@@ -100,10 +100,8 @@ ping("NewPingExample", far(12, 11), [says("Ping: <29 to 30>cm"), { set: "U1", cm
 ping("NewPingTimerMedian", far(12, 11), [says("<29 to 30>cm"), { set: "U1", cm: 100 }, says("<98 to 103>cm")]);
 ping("TimerExample", nothing, [see({ L: { blinks: "1 Hz" } }, "5 s")]);
 
+const stick = strip("D6");
 const neopixel = library("neopixel", "Adafruit NeoPixel", "https://github.com/adafruit/Adafruit_NeoPixel", "3a8bb927cfe1106f7c66856b18a5fbd7fedffa45", "LGPL-3.0");
-const stick = { parts: [{ id: "L1", kind: "ws2812" }, { id: "R9", kind: "resistor", ohms: 470 }], nets: [["5V", "L1.VCC"], ["GND", "L1.GND"], ["D6", "R9.1"], ["R9.2", "L1.DIN"]] };
-const eight = (n) => in_place(`eight lights in the place of ${n}`, `oito luzes no lugar de ${n}`);
-const shine = (color, within, lit = 8) => see({ L1: { colors: Array.from({ length: 8 }, (_, n) => (n < lit ? color : "off")) } }, within);
 neopixel("buttoncycler", all(stick, { parts: [{ id: "S1", kind: "button" }], nets: [["D2", "S1.1"], ["S1.2", "GND"]] }),
   [see({ L1: "dark" }), { press: "S1", for: "100 ms" }, shine("#ff0000", "1 s"), wait("1 s"), { press: "S1", for: "100 ms" }, shine("#00ff00", "1 s")], eight(16));
 neopixel.lacks("RGBWstrandtest", "the bench has no lights with a white of their own", "a bancada não tem luzes com branco próprio");
