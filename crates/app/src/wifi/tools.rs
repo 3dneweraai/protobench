@@ -116,7 +116,7 @@ mod tests {
     use crate::mcp::tests::call;
 
     /// An ESP32-C3 on file, with a program that joins a network, asks a page
-    /// of it and talks to a broker.
+    /// of it, talks to a broker and serves a page.
     fn on_file(name: &str) -> String {
         let folder = format!("protobench-test-{}-{name}", std::process::id());
         let folder = std::env::temp_dir().join(folder);
@@ -126,7 +126,7 @@ mod tests {
         let mut project = Project::read(project).unwrap();
         project.firmware = "bench.hex".into();
         std::fs::write(&path, project.write().unwrap()).unwrap();
-        let program = include_bytes!("../../../engine-esp/programs/connected.bin");
+        let program = include_bytes!("../../../engine-esp/programs/serving.bin");
         let program = write_hex(&program_of_image(program));
         std::fs::write(path.with_extension("hex"), program).unwrap();
         path.to_string_lossy().into_owned()
@@ -147,38 +147,49 @@ mod tests {
     fn an_assistant_joins_a_program_to_a_network_and_hears_what_it_does() {
         let path = on_file("network");
         let run = |steps: Value| well("run", &json!({"path": path, "steps": steps}));
-        // The network is open, and the program has a password.
-        let told = run(json!([{"ms": 1_500}]));
+        // The program has another network in it.
+        let told = run(json!([{"ms": 2_000}]));
+        let what = "looks for a network called \"home\"";
+        assert!(told.contains(what), "{told}");
+        // And a password.
+        well("network", &json!({"path": path, "name": "home"}));
+        let told = run(json!([{"ms": 2_000}]));
         assert!(told.contains("a program that has a password"), "{told}");
 
-        let page = json!({"path": "/hello", "content": "hi from here"});
+        let page = json!({"path": "/level", "content": "20"});
         let args = json!({"path": path, "password": "a good password", "pages": [page]});
         let told = well("network", &args);
         assert!(told.contains("a good password"), "{told}");
         let told = run(json!([
             {"ms": 5_000},
-            {"publish": "board/light", "content": "200"},
-            {"open": "/"},
-            {"ms": 200}
+            {"publish": "home/level", "content": "200"},
+            {"open": "/on"},
+            {"ms": 300},
+            {"open": "/dim", "content": "level=7"},
+            {"ms": 300}
         ]));
         for what in [
-            "the board joined \"Protobench\", and is at 192.168.1.100",
-            "the board asked GET http://web.test/hello, and got 200",
-            "published \"here\" on board/state",
-            "MQTT: the bench published \"200\" on board/light",
-            "opened GET http://192.168.1.100/: refused",
-            "board/light is 200",
+            "the board joined \"home\", and is at 192.168.1.100",
+            "the board asked GET http://api.example.com/level, and got 200",
+            "MQTT: the bench published \"200\" on home/level",
+            "MQTT: board published \"on\" on home/light",
+            "opened GET http://192.168.1.100/on: 303, sent on to /",
+            "The light is <b>on</b>",
+            "opened POST http://192.168.1.100/dim: 200",
+            "level 200",
+            "level 7",
         ] {
             assert!(told.contains(what), "no {what:?} in {told}");
         }
 
-        // Another name, and the page is there no more.
-        let args = json!({"path": path, "name": "home", "remove": ["/hello"]});
-        let told = well("network", &args);
-        assert!(!told.contains("/hello"), "{told}");
-        let told = run(json!([{"ms": 2_000}]));
-        let what = "looks for a network called \"Protobench\"";
-        assert!(told.contains(what), "{told}");
+        // The page is there no more.
+        let told = well("network", &json!({"path": path, "remove": ["/level"]}));
+        assert!(!told.contains("/level"), "{told}");
+        let told = run(json!([{"ms": 5_000}]));
+        assert!(
+            told.contains("and got 404. No page is at that path"),
+            "{told}"
+        );
     }
 
     #[test]

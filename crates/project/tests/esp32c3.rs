@@ -164,21 +164,21 @@ fn with_no_program_the_chip_says_so_and_does_nothing() {
     }
 }
 
-/// The same bench with a program that joins a network, asks a page of it and
-/// talks to a broker.
+/// The same bench with a program that joins a network, asks a page of it,
+/// talks to a broker and serves a page.
 fn joined() -> (Project, Built) {
     let mut project = Project::read(BENCH).unwrap();
-    let hello = Served {
-        path: "/hello".into(),
-        content: "hi from the bench".into(),
+    let level = Served {
+        path: "/level".into(),
+        content: "20".into(),
         status: 200,
     };
     project.network = Some(Wireless {
+        name: "home".into(),
         password: Some("a good password".into()),
-        pages: vec![hello],
-        ..Wireless::default()
+        pages: vec![level],
     });
-    let program = include_bytes!("../../engine-esp/programs/connected.bin");
+    let program = include_bytes!("../../engine-esp/programs/serving.bin");
     let built = build(&project, &program_of_image(program)).unwrap();
     (project, built)
 }
@@ -199,27 +199,37 @@ fn a_program_finds_the_network_of_the_project_and_is_heard_on_it() {
     let first = said(&built);
     // Whatever names the program has, they lead to the server of the bench.
     assert!(first.contains("192.168.1.100"), "{first:?}");
-    assert!(first.contains("200 hi from the bench"), "{first:?}");
+    assert!(first.contains("200 20"), "{first:?}");
     let network = built.air().unwrap().network();
-    assert_eq!(network.web().requests()[0].path, "/hello");
-    let heard = network.broker().messages().iter();
-    let heard: Vec<_> = heard
-        .map(|one| (&one.topic[..], &one.content[..]))
-        .collect();
-    assert_eq!(heard, [("board/state", &b"here"[..])]);
-
+    assert_eq!(network.web().requests()[0].path, "/level");
     let middle = built.bench.now();
     let go_on = |built: &mut Built| {
-        built.set_on_air(told("board/light", "200"));
-        // It serves no page.
-        let opened = built.set_on_air(OnAir::open("/"));
-        wait(built, 200);
+        built.set_on_air(told("home/level", "200"));
+        built.set_on_air(OnAir::open("/on"));
+        wait(built, 500);
         let network = built.air().unwrap().network();
-        assert_eq!(network.opened()[0].went, Went::Refused);
-        (opened, said(built), built.sum())
+        // It is sent on to the page, as a browser is.
+        let opened: Vec<_> = network.opened().iter().collect();
+        let [on, page] = opened[..] else {
+            panic!("{opened:?}");
+        };
+        assert_eq!((on.status, &page.asked.path[..]), (303, "/"));
+        assert_eq!(page.went, Went::Answered);
+        let text = String::from_utf8(page.content.clone()).unwrap();
+        assert!(text.contains("The light is <b>on</b>"), "{text}");
+        assert!(text.contains("value=\"200\""), "{text}");
+        let heard = network.broker().messages().iter();
+        let heard = heard.map(|one| (&one.topic[..], &one.content[..]));
+        let heard: Vec<_> = heard.collect();
+        let light = ("home/light", &b"on"[..]);
+        assert_eq!(heard, [("home/level", &b"200"[..]), light]);
+        // What is pressed on the page is seen on the bench.
+        assert!(built.current(1) > 1e-3);
+        (text, said(built), built.sum())
     };
     let once = go_on(&mut built);
-    assert!(once.1.contains("board/light is 200"), "{once:?}");
+    assert!(once.1.contains("level 200"), "{once:?}");
+    assert!(once.2.is_some());
     built.seek(middle).unwrap();
     assert!(built.air().unwrap().network().opened().is_empty());
     built.go_on();
@@ -231,7 +241,7 @@ fn a_run_on_a_network_is_done_again_from_what_was_written_of_it() {
     let (mut project, mut built) = joined();
     built.write_down(&project);
     wait(&mut built, 5_000);
-    built.set_on_air(told("board/light", "9"));
+    built.set_on_air(told("home/level", "9"));
     built.set_on_air(OnAir::Switch(false));
     // What the server says later is not what it said at the start.
     project.network.as_mut().unwrap().pages.clear();
@@ -240,7 +250,7 @@ fn a_run_on_a_network_is_done_again_from_what_was_written_of_it() {
     assert_eq!(first.network.as_ref().unwrap().pages.len(), 1);
     let text = replay.write();
     let mut replay = protobench_project::Replay::read(&text, &first).unwrap();
-    let program = include_bytes!("../../engine-esp/programs/connected.bin");
+    let program = include_bytes!("../../engine-esp/programs/serving.bin");
     let mut other = build(&first, &program_of_image(program)).unwrap();
     while let Some(act) = replay.next_act() {
         other.act(act).unwrap();
