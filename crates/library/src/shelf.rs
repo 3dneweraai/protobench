@@ -116,6 +116,22 @@ pub enum NotThis {
     },
     /// It is the one, and it is not sound.
     Wrong(String),
+    /// It says something that is not known here: what was added to the format
+    /// since this program was made is one such thing.
+    Newer(String),
+}
+
+impl NotThis {
+    /// Why a file that was read is no library.
+    fn unsound(why: String) -> Self {
+        // What reading JSON calls a name it was not told of.
+        let is_unknown = ["unknown field", "unknown variant"];
+        if is_unknown.iter().any(|unknown| why.contains(unknown)) {
+            Self::Newer(why)
+        } else {
+            Self::Wrong(why)
+        }
+    }
 }
 
 impl fmt::Display for NotThis {
@@ -126,6 +142,7 @@ impl fmt::Display for NotThis {
                 "the file is not the one the project names: its SHA-256 is {got}, and not {wanted}"
             ),
             Self::Wrong(why) => f.write_str(why),
+            Self::Newer(why) => write!(f, "it may be for a newer Protobench than this one: {why}"),
         }
     }
 }
@@ -153,7 +170,7 @@ pub fn shelve(from: &str, file: &[u8]) -> Result<(String, &'static Library), Not
     if let Some(library) = shelf.get(&key) {
         return Ok((sha256, library));
     }
-    let mut library = Library::read(file).map_err(NotThis::Wrong)?;
+    let mut library = Library::read(file).map_err(NotThis::unsound)?;
     for part in &mut library.parts {
         part.id = format!("{from}:{}", part.id);
     }
@@ -181,7 +198,7 @@ pub fn shelve_pinned(pin: &Pin, file: &[u8]) -> Result<&'static Library, NotThis
 /// As [`shelve_pinned`].
 pub fn check_pinned(pin: &Pin, file: &[u8]) -> Result<(), NotThis> {
     is_that(pin, file)?;
-    Library::read(file).map_err(NotThis::Wrong)?;
+    Library::read(file).map_err(NotThis::unsound)?;
     Ok(())
 }
 

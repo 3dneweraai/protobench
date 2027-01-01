@@ -141,6 +141,8 @@ Each thing Protobench does has a page in [docs](docs/). To begin with:
   drawing it, or [from KiCad](docs/kicad.md).
 - [Try a project by itself](docs/scenarios.md), in the window, from a terminal
   or on GitHub.
+- [Parts of your own](docs/your-own-parts.md), or anybody's, from a repository on
+  GitHub.
 - [Ask for anything](docs/palette.md): one field, with Ctrl+K, for all the rest.
 
 Protobench tells its makers nothing unless you say yes:

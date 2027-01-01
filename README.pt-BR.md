@@ -145,6 +145,8 @@ Para começar:
 - [Uma placa sua](docs/circuit-board.pt-BR.md) para pedir a uma fábrica, sem ninguém
   desenhar nada, ou [a partir do KiCad](docs/kicad.md).
 - [Testar um projeto sozinho](docs/scenarios.md), em um terminal ou no GitHub.
+- [Peças suas](docs/your-own-parts.pt-BR.md), ou de qualquer pessoa, de um
+  repositório no GitHub.
 - [Peça qualquer coisa](docs/palette.md): um campo só, com Ctrl+K, para todo o
   resto.
 
