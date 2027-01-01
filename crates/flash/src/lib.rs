@@ -1,4 +1,4 @@
-//! Sending a program to a real Arduino, an Uno or a Nano.
+//! Sending a program to a real Arduino: an Uno, a Nano or a Mega 2560.
 //!
 //! An Uno has a small program in the last 512 bytes of its flash, the
 //! bootloader, called optiboot. After a reset it listens to the serial port
@@ -6,7 +6,8 @@
 //! programmer would can put another program in the chip: [`send`] does. The
 //! computer resets the board itself, by moving a line of the port. A Nano has
 //! either that one or an older one that listens at 57600 baud, and both are
-//! tried: [`Way`] has what is different from one board to another.
+//! tried. That of a Mega speaks the second version of the protocol. [`Way`] has
+//! what is different from one board to another.
 //!
 //! Nothing here opens a port. Whoever has one gives it as a [`Transport`], so
 //! the same code runs on a desktop, in a browser and in a test. It is
@@ -19,6 +20,8 @@
 mod chip;
 #[cfg(any(test, feature = "fake"))]
 pub mod fake;
+#[cfg(any(test, feature = "fake"))]
+pub mod fake_mega;
 mod image;
 mod problem;
 mod stk500;

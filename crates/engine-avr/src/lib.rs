@@ -71,6 +71,7 @@
 //! [`EngineError::Unsupported`]: protobench_contracts::EngineError::Unsupported
 
 mod adc;
+mod any;
 mod burst;
 mod chip;
 mod chips;
@@ -93,6 +94,7 @@ mod uart;
 mod uses;
 mod watchdog;
 
+pub use any::AnyAvr;
 pub use chips::{Atmega328p, Atmega2560};
 pub use diary::{Mark, Trail};
 pub use disassemble::disassemble;
