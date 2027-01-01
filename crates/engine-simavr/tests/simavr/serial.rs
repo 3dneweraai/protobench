@@ -31,11 +31,11 @@ use super::{Random, agreed, alike, handled, on_each};
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Port {
     rig: Rig,
-    n: u8,
+    pub(super) n: u8,
     /// `UCSRnA`, from which the others are counted.
     at: u16,
-    rxd: PinId,
-    txd: PinId,
+    pub(super) rxd: PinId,
+    pub(super) txd: PinId,
     /// The vectors of a byte that came, of room for the next, and of a frame
     /// that is over.
     vectors: [usize; 3],
@@ -52,7 +52,7 @@ pub(super) const ONLY: Port = Port {
 };
 
 impl Port {
-    fn all(rig: Rig) -> Vec<Self> {
+    pub(super) fn all(rig: Rig) -> Vec<Self> {
         if !rig.is_mega() {
             return vec![ONLY];
         }
