@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<!-- The factories are in the table of the stores: see docs/shopping-list.md. -->
+<meta name="protobench-links" content="links.json">
+<!-- As in index.html, a bar of the site would lose its style here. -->
+<meta name="paginas-barra" content="nao">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https:; base-uri 'none'; form-action 'none'">
+<title>Order the board · Protobench</title>
+<meta name="description" content="Where to have the board of a Protobench project made, and what to send.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Protobench">
+<meta property="og:title" content="Order the board · Protobench">
+<meta property="og:description" content="Where to have the board of a Protobench project made, and what to send.">
+<meta property="og:image" content="https://protobench.3dneweraai.com/social.png">
+<link rel="icon" href="../favicon.ico" sizes="32x32">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<link rel="stylesheet" href="shop.css">
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="../">Protobench</a>
+  <div class="segments" id="languages" role="group">
+    <button type="button" data-language="en" lang="en" aria-label="English">EN</button>
+    <button type="button" data-language="pt" lang="pt" aria-label="Português">PT</button>
+  </div>
+</header>
+<main>
+  <div class="top">
+    <h1 id="title"></h1>
+    <p id="sum" role="status"></p>
+  </div>
+  <ol id="steps" class="steps"></ol>
+  <p id="paid" hidden></p>
+  <ul id="list" class="factories"></ul>
+  <footer id="foot"></footer>
+</main>
+<noscript><p class="nothing">This page needs JavaScript. Esta página precisa de JavaScript.</p></noscript>
+<script type="module" src="board.js"></script>
+</body>
+</html>

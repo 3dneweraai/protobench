@@ -30,8 +30,7 @@ const BYTE: u64 = MICROSECOND / 3;
 const PATIENCE: u64 = 50_000 * MICROSECOND;
 const AGAIN: u64 = 50 * MICROSECOND;
 
-/// Bytes in front of a frame that came, and after it.
-const HEADER: usize = 48;
+/// Bytes after a frame that came.
 const SUM: usize = 4;
 /// Bits of a place: it is the radio's, and there is something in it.
 const OWNED: u32 = 1 << 31;
@@ -188,21 +187,14 @@ fn room(wifi: &Wifi, memory: &Memory, total: usize) -> Option<u32> {
 /// Puts a frame in memory, and says where its place is.
 #[allow(clippy::cast_possible_truncation)]
 fn put(wifi: &mut Wifi, memory: &mut Memory, frame: &[u8], channel: u8, now: u64) -> Option<u32> {
-    let total = HEADER + frame.len() + SUM;
+    let len = (frame.len() + SUM) as u32 & 0xfff;
+    let header = (wifi.shape.header)(channel.into(), (now / MICROSECOND) as u32, len);
+    let total = 4 * header.len() + frame.len() + SUM;
     let mut place = room(wifi, memory, total);
     if place.is_none() && wifi.go_to_given() {
         place = room(wifi, memory, total);
     }
     let place = place?;
-    // It is for the station; the signal is -40 dBm and the noise -90; the
-    // channel, twice; when it came; how long it is.
-    let channel = u32::from(channel);
-    let mut header = [0_u32; HEADER / 4];
-    header[0] = 1 << 28 | u32::from((-40_i8).cast_unsigned());
-    header[2] = channel << 16 | channel << 20;
-    header[3] = (now / MICROSECOND) as u32;
-    header[5] = 0xa6;
-    header[11] = (frame.len() + SUM) as u32 & 0xfff;
     let mut bytes = Vec::with_capacity(total);
     for word in header {
         bytes.extend(word.to_le_bytes());

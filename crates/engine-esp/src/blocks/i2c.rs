@@ -5,9 +5,24 @@ use protobench_contracts::state;
 use super::{Block, Flags, Kept, Signals, bit, bits};
 use crate::pace::{CRYSTAL, NEVER, TICKS};
 
-/// The signals of the clock and of the data.
-pub(crate) const CLOCK: u8 = 53;
-pub(crate) const DATA: u8 = 54;
+/// What differs between the chips that have it.
+#[derive(Debug)]
+pub(crate) struct Shape {
+    /// The signals of the clock and of the data.
+    pub(crate) clock: u8,
+    pub(crate) data: u8,
+    /// How many commands it has.
+    pub(crate) commands: u32,
+    /// What it calls a start, to write, to read, a stop and an end.
+    pub(crate) calls: [u32; 5],
+}
+
+/// What a command does, by its place among those of a chip.
+const BEGINS: usize = 0;
+const WRITES: usize = 1;
+const READS: usize = 2;
+const STOPS: usize = 3;
+const ENDS: usize = 4;
 
 const CTR: u32 = 0x04;
 const TIMEOUT: u32 = 0x0c;
@@ -103,11 +118,14 @@ state!(
 #[derive(Debug)]
 #[allow(clippy::struct_excessive_bools)]
 pub(crate) struct I2c {
+    shape: &'static Shape,
     kept: Kept,
+    /// Ticks of its clock, where no setting of it chooses.
+    source: Option<u64>,
     flags: Flags,
     to_send: VecDeque<u8>,
     got: VecDeque<u8>,
-    commands: [u32; 8],
+    commands: [u32; 16],
     step: Step,
     /// When the step ends.
     ends: u64,
@@ -129,13 +147,15 @@ pub(crate) struct I2c {
 }
 
 state!(struct I2c {
-    kept, flags, to_send, got, commands, step, ends, gives_up, at, to_go, byte, bit, clock, data,
+    kept, source, flags, to_send, got, commands, step, ends, gives_up, at, to_go, byte, bit, clock, data,
     heard, is_busy, answer, pulses,
-} leaves {});
+} leaves { shape });
 
 impl I2c {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(shape: &'static Shape) -> Self {
         Self {
+            shape,
+            source: None,
             kept: Kept::new(
                 &[
                     (0x00, 0x00),
@@ -163,7 +183,7 @@ impl I2c {
             flags: Flags::default(),
             to_send: VecDeque::new(),
             got: VecDeque::new(),
-            commands: [0; 8],
+            commands: [0; 16],
             step: Step::Still,
             ends: NEVER,
             gives_up: NEVER,
@@ -180,12 +200,34 @@ impl I2c {
         }
     }
 
+    /// Its clock is that of the peripherals, of so many ticks, undivided.
+    pub(crate) const fn go_by(&mut self, bus: u64) {
+        self.source = Some(bus);
+    }
+
+    /// What the command it is at does.
+    fn does(&self, command: u32) -> Option<usize> {
+        let called = bits(command, 11, 3);
+        self.shape.calls.iter().position(|call| *call == called)
+    }
+
+    /// Which command a register is.
+    fn command(&self, at: u32) -> Option<usize> {
+        let end = COMMANDS + 4 * self.shape.commands;
+        (COMMANDS..end)
+            .contains(&at)
+            .then_some((at.wrapping_sub(COMMANDS) / 4) as usize)
+    }
+
     fn setting(&self, at: u32) -> u32 {
         self.kept.get(at)
     }
 
     /// So many periods of its clock, in ticks.
     fn periods(&self, count: u32) -> u64 {
+        if let Some(source) = self.source {
+            return u64::from(count) * source;
+        }
         let clocks = self.setting(CLOCKS);
         let source = if bit(clocks, 20) {
             TICKS / 17_500_000
@@ -204,12 +246,22 @@ impl I2c {
 
     fn high(&self) -> u32 {
         let high = self.setting(HIGH);
+        if self.source.is_some() {
+            // What the filter of the wire takes is added to it.
+            let filter = self.setting(0x50);
+            let more = if bit(filter, 3) {
+                bits(filter, 0, 3).max(2) + 6
+            } else {
+                7
+            };
+            return bits(high, 0, 14) + more;
+        }
         bits(high, 0, 9) + bits(high, 9, 7) + 1
     }
 
     pub(crate) fn signal(&self, signals: &mut Signals) {
-        signals.put(CLOCK, self.clock, true);
-        signals.put(DATA, self.data, true);
+        signals.put(self.shape.clock, self.clock, true);
+        signals.put(self.shape.data, self.data, true);
     }
 
     /// What is on the wires.
@@ -236,7 +288,10 @@ impl I2c {
         self.step = step;
         self.ends = NEVER;
         let late = self.setting(TIMEOUT);
-        self.gives_up = if bit(late, 5) {
+        self.gives_up = if self.source.is_some() {
+            // It says how many periods, and not a power of two.
+            now + self.periods(bits(late, 0, 20))
+        } else if bit(late, 5) {
             now + self.periods(1 << bits(late, 0, 5).min(22))
         } else {
             NEVER
@@ -262,10 +317,13 @@ impl I2c {
 
     /// The command it is at, from its first step. `None` for one there is not.
     fn begin(&mut self, now: u64) -> Option<()> {
-        let command = *self.commands.get(self.at as usize)?;
+        if self.at >= self.shape.commands {
+            return None;
+        }
+        let command = self.commands[self.at as usize];
         self.to_go = bits(command, 0, 8);
-        match bits(command, 11, 3) {
-            6 => {
+        match self.does(command)? {
+            BEGINS => {
                 self.data = true;
                 if self.clock {
                     self.rise(Step::StartRise, now);
@@ -273,10 +331,10 @@ impl I2c {
                     self.go(Step::StartLow, now, self.setting(LOW) + 1);
                 }
             }
-            1 | 3 if self.to_go > 0 => self.next_byte(now),
-            1 | 3 => self.done(now),
-            2 => self.stop(now),
-            4 => {
+            WRITES | READS if self.to_go > 0 => self.next_byte(now),
+            WRITES | READS => self.done(now),
+            STOPS => self.stop(now),
+            ENDS => {
                 self.finish_command();
                 self.flags.raw |= 1 << ENDED;
                 self.stop_here();
@@ -305,7 +363,7 @@ impl I2c {
     }
 
     fn is_writing(&self) -> bool {
-        bits(self.commands[self.at as usize], 11, 3) == 1
+        self.does(self.commands[self.at as usize]) == Some(WRITES)
     }
 
     fn next_byte(&mut self, now: u64) {
@@ -422,12 +480,18 @@ impl Block for I2c {
             0x20 => self.raw(),
             0x28 => self.flags.let_through,
             0x2c => self.raw() & self.flags.let_through,
-            COMMANDS..0x78 => self.commands[(at - COMMANDS) as usize / 4],
-            _ => return self.kept.read(at, now),
+            _ => match self.command(at) {
+                Some(n) => self.commands[n],
+                None => return self.kept.read(at, now),
+            },
         })
     }
 
     fn write(&mut self, at: u32, value: u32, now: u64) -> Option<()> {
+        if let Some(n) = self.command(at) {
+            self.commands[n] = value;
+            return Some(());
+        }
         match at {
             CTR => {
                 // As a slave that answers by itself it is not here.
@@ -472,7 +536,6 @@ impl Block for I2c {
             }
             0x24 => self.flags.raw &= !value,
             0x28 => self.flags.let_through = value,
-            COMMANDS..0x78 => self.commands[(at - COMMANDS) as usize / 4] = value,
             FREE => {
                 self.kept.set(FREE, value);
                 let is_at_it = matches!(self.step, Step::FreeLow | Step::FreeHigh);

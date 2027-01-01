@@ -700,6 +700,13 @@ impl App {
     /// Puts the breadboard on the desk, or takes it away.
     pub(crate) fn toggle_breadboard(&mut self) {
         let project = &self.sim.opened.project;
+        if project.board.is_on_breadboard() {
+            self.tell(tr(
+                "The board of this project stands on it.",
+                "A placa deste projeto fica em pé nela.",
+            ));
+            return;
+        }
         if project.breadboard && project.uses_breadboard() {
             self.tell(tr(
                 "There are things plugged in it. Drag them to the desk or remove them first.",
@@ -882,14 +889,16 @@ pub(crate) fn in_the_way(
     let others = parts
         .filter(|(n, part)| !moving.contains(n) && !part.kind.stands_apart() && !part.is_loose())
         .filter_map(|(n, _)| scene.bodies.get(n));
-    Ghost::new(kind, legs, true, &[])
-        .is_inside(others)
-        .then(|| {
-            tr(
-                "There is another part in the way.",
-                "Tem outro componente no caminho.",
-            )
-        })
+    let ghost = Ghost::new(kind, legs, true, &[]);
+    if ghost.is_inside(protobench_view::standing(project.board)) {
+        return Some(tr("The board is in the way.", "A placa está no caminho."));
+    }
+    ghost.is_inside(others).then(|| {
+        tr(
+            "There is another part in the way.",
+            "Tem outro componente no caminho.",
+        )
+    })
 }
 
 /// Whether a part is one a click flips.

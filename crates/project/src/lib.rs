@@ -17,6 +17,7 @@ mod harm;
 mod heed;
 mod kind;
 mod lately;
+mod libraries;
 mod merge;
 mod named;
 mod needs;
@@ -58,7 +59,7 @@ pub use protobench_core::Tally;
 pub use protobench_engine_avr::{PinUse, Reads};
 pub use protobench_instruments::Wave;
 pub use protobench_library::{
-    Choice, Hand, Note as Advice, Range, Reversed, Shows, Side as Pole, Unit, guide,
+    Choice, Hand, Note as Advice, Pin, Range, Reversed, Shows, Side as Pole, Unit, guide,
 };
 pub use protobench_parts::{Asked, Framing, Keys, Knob, Line, Panel, Pixels, Screen, Tone};
 pub use record::{Facts, Record};
@@ -158,6 +159,10 @@ pub struct Project {
     /// desk or go straight into the pins of the board.
     #[serde(default = "yes", skip_serializing_if = "Clone::clone")]
     pub breadboard: bool,
+    /// The libraries it takes parts from besides ours, each at the version it
+    /// was tried with.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub libraries: Vec<Pin>,
     /// What is on the desk.
     pub parts: Vec<Part>,
     /// What joins it.
@@ -320,7 +325,7 @@ impl Project {
         if value.get("license").is_none_or(serde_json::Value::is_null) {
             return Err(ReadError::NoLicense);
         }
-        let project: Self = serde_json::from_value(value).map_err(ReadError::Invalid)?;
+        let project: Self = libraries::read(value).map_err(ReadError::Invalid)?;
         let sound = project.check().map_err(serde::de::Error::custom);
         sound.map_err(ReadError::Invalid)?;
         Ok(project)

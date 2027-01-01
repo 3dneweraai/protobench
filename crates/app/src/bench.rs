@@ -24,6 +24,9 @@ const ACTIONS: &[Action] = &[
     .on(|app| app.sim.opened.project.breadboard)
     .unless(|app| {
         let project = &app.sim.opened.project;
+        if project.board.is_on_breadboard() {
+            return Some(tr("The board stands on it", "A placa fica em pé nela"));
+        }
         let full = || tr("There are things plugged in it", "Tem coisa encaixada nela");
         (project.breadboard && project.uses_breadboard()).then(full)
     })

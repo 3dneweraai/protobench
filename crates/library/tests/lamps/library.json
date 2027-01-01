@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "name": [
+    "Lamps",
+    "Lâmpadas"
+  ],
+  "what": [
+    "Two parts, for the tests of what loads a library.",
+    "Duas peças, para os testes de quem carrega uma biblioteca."
+  ],
+  "license": "MIT OR Apache-2.0",
+  "parts": [
+    "lamp",
+    "flasher"
+  ]
+}

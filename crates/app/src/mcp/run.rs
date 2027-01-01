@@ -3,7 +3,7 @@
 
 use protobench_contracts::Span;
 use protobench_project::{
-    Did, Finding, Harm, Hurt, Keys, Kind, Knob, Part, Project, Suffers, Tally, Terminal, build,
+    Did, Finding, Harm, Hurt, Keys, Kind, Part, Project, Suffers, Tally, Terminal, build,
     guide::Now,
 };
 use serde_json::{Map, Value, json};
@@ -838,8 +838,8 @@ fn keyed(sim: &Sim, part: usize) -> String {
 fn turned(sim: &Sim, part: usize) -> String {
     let position = turned_to(sim.opened.project.parts[part].kind);
     let knob = sim.built.knob(part);
-    let at = knob.map_or(position, Knob::click);
-    let mut told = if knob.is_some_and(Knob::is_turning) {
+    let at = knob.map_or(position, |knob| knob.click());
+    let mut told = if knob.is_some_and(|knob| knob.is_turning()) {
         format!(", at click {at} on its way to {position}: a click takes 16 ms")
     } else {
         format!(", at rest at click {at}")

@@ -7,7 +7,7 @@ use protobench_contracts::{State, Unfit};
 
 /// Bytes of a page of the table, and how many pages the addresses of memory
 /// make: those of `0x3000_0000` to `0x5fff_ffff`.
-const PAGE: u32 = 0x4000;
+const PAGE: u32 = 0x2000;
 const FIRST: u32 = 0x3000_0000;
 const PAGES: usize = 0x3000_0000 / PAGE as usize;
 /// Nothing is there. Any address in the page it would be of is past the end.

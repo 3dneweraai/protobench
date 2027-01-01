@@ -19,6 +19,11 @@ pub enum Problem {
     NotFound(String),
     /// What is there is not a project Protobench can open, and why.
     NotAProject(String),
+    /// There is no library there, or not one that can be read with what was
+    /// asked with: GitHub does not say which.
+    NoLibrary(String),
+    /// What is there is not a library, or not the one that was named, and why.
+    NotALibrary(String),
     /// That is not the address of a repository.
     NotAnAddress(String),
     /// Every name tried for the repository was taken.
@@ -82,6 +87,11 @@ impl fmt::Display for Problem {
             Self::Busy(_) => f.write_str("GitHub asks to wait: too many requests"),
             Self::NotFound(what) => write!(f, "there is no project at {what}"),
             Self::NotAProject(why) => write!(f, "that is not a Protobench project: {why}"),
+            Self::NoLibrary(at) => write!(
+                f,
+                "there is no library at {at}, or it is private and this has no key that reads it"
+            ),
+            Self::NotALibrary(why) => write!(f, "that library cannot be used: {why}"),
             Self::NotAnAddress(text) => {
                 write!(f, "{text} is not a repository: write it as owner/name")
             }

@@ -236,6 +236,15 @@ fn bytes(words: &[u32]) -> Vec<u8> {
     words.iter().flat_map(|word| word.to_le_bytes()).collect()
 }
 
+/// One block, ciphered or back, with a key of 4, 6 or 8 words.
+pub(crate) fn cipher_words(key: &[u32], text: [u32; 4], is_back: bool) -> [u32; 4] {
+    let text = bytes(&text);
+    let text = std::array::from_fn(|at| text[at]);
+    let done = cipher(&ready(&bytes(key)), text, is_back);
+    let words = done.as_chunks().0;
+    std::array::from_fn(|at| u32::from_le_bytes(words[at]))
+}
+
 impl Aes {
     fn ready(&self) -> Ready {
         ready(&bytes(&self.key[..if self.mode & 2 == 0 { 4 } else { 8 }]))
@@ -261,12 +270,8 @@ impl Aes {
     }
 
     fn work(&mut self) {
-        let text = bytes(&self.text);
-        let text = std::array::from_fn(|at| text[at]);
-        let done = cipher(&self.ready(), text, self.mode & 4 != 0);
-        for (word, bytes) in self.done.iter_mut().zip(done.as_chunks().0) {
-            *word = u32::from_le_bytes(*bytes);
-        }
+        let key = &self.key[..if self.mode & 2 == 0 { 4 } else { 8 }];
+        self.done = cipher_words(key, self.text, self.mode & 4 != 0);
     }
 }
 

@@ -1,7 +1,12 @@
 //! What an assistant can ask for: each feature says its own tools, and the
 //! server lists them, reads what they are given and calls them from here.
 
-use std::{fmt::Write as _, sync::LazyLock, time::Instant};
+use std::{
+    fmt::Write as _,
+    path::{Path, PathBuf},
+    sync::LazyLock,
+    time::Instant,
+};
 
 use protobench_project::Project;
 use serde_json::{Map, Value, json};
@@ -11,6 +16,7 @@ use super::{hosted::Place, past, shared};
 use crate::{
     Opened, feature, follow,
     live::{self, Act},
+    schematic::put_in,
     text::{Language, language},
 };
 
@@ -28,6 +34,36 @@ impl Call<'_> {
     /// example, or one that a session keeps.
     pub(crate) fn opened(&self) -> Result<Opened, String> {
         super::open(self.place, self.args).map(|(opened, _)| opened)
+    }
+
+    /// Whether it is asked by an assistant of the person, on their computer.
+    pub(crate) fn is_here(&self) -> bool {
+        self.place.is_here()
+    }
+
+    /// For a stranger, how the person opens the project in the page. `None`
+    /// for one that is in no file, and on the computer of the person.
+    pub(crate) fn link(&self) -> Option<String> {
+        let files = super::files(self.place, self.args).ok()?;
+        self.place.link(&files)
+    }
+
+    /// Writes a file beside the project, called as it is and then `after`,
+    /// over none that is there. Answers where it is.
+    pub(crate) fn put_beside(
+        &self,
+        after: &str,
+        ending: &str,
+        bytes: &[u8],
+    ) -> Result<PathBuf, String> {
+        if !self.place.is_here() {
+            return Err("nothing is written here for a stranger".to_owned());
+        }
+        let project = super::files(self.place, self.args)?.project;
+        let folder = project.parent().unwrap_or(Path::new("."));
+        let name = project.file_stem().unwrap_or_default().to_string_lossy();
+        put_in(folder, &format!("{name}{after}"), ending, bytes)
+            .map_err(|error| format!("{}: {error}", folder.display()))
     }
 
     /// Simulates when it is its turn, for others may be at it on a server. It

@@ -1,8 +1,8 @@
-# The ROM of the ESP32-C3
+# The ROMs of the ESP32 and the ESP32-C3
 
-`esp32c3_rev3_rom.elf` is the file of that name in release `20260528` of
-<https://github.com/espressif/esp-rom-elfs>, unmodified. It is what every
-program for the chip starts from and calls.
+`esp32_rev300_rom.elf` and `esp32c3_rev3_rom.elf` are the files of those names in
+release `20260528` of <https://github.com/espressif/esp-rom-elfs>, unmodified.
+They are what every program for each chip starts from and calls.
 
 The ROMs of ESP32 series of chips are Copyright (c) 2015-2022 Espressif Systems
 (Shanghai) Co. Ltd., and these files of them are under the Apache License 2.0,

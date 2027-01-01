@@ -143,7 +143,7 @@ fn it_pulls_the_wire_down_hard_enough_to_be_read() {
 fn with_no_resistor_to_pull_the_wire_up_nothing_is_heard() {
     let held = Span::from_ms(18);
     let mut desk = Desk::new(Sort::Dht11, None, &[(ms(1_100), held)]);
-    assert_eq!(desk.read(ms(1_118)), []);
+    assert_eq!(desk.read(ms(1_118)), [0_u8; 0]);
     assert_eq!(desk.asked.answered(), 0);
 }
 
@@ -151,8 +151,8 @@ fn with_no_resistor_to_pull_the_wire_up_nothing_is_heard() {
 fn asked_too_briefly_or_too_early_it_stays_quiet_and_counts_it() {
     let asks = [(ms(500), Span::from_ms(18)), (ms(1_100), Span::from_ms(5))];
     let mut desk = Desk::new(Sort::Dht11, Some(10_000.0), &asks);
-    assert_eq!(desk.read(ms(518)), []);
-    assert_eq!(desk.read(ms(1_105)), []);
+    assert_eq!(desk.read(ms(518)), [0_u8; 0]);
+    assert_eq!(desk.read(ms(1_105)), [0_u8; 0]);
     let asked = &desk.asked;
     assert_eq!(
         (asked.answered(), asked.too_soon(), asked.too_short()),

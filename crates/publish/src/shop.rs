@@ -45,6 +45,12 @@ pub fn shop(list: &[Buy]) -> String {
     format!("{SHOP}#{}", lines.collect::<Vec<_>>().join("&"))
 }
 
+/// The page where a board is ordered, with its size in it, in millimeters,
+/// and nothing else of the project.
+pub fn board_shop((wide, high): (f64, f64)) -> String {
+    format!("{SHOP}board.html#size={wide:.1}x{high:.1}")
+}
+
 #[cfg(test)]
 mod tests {
     use protobench_project::{Board, Good, Jumper, Kind};
@@ -78,5 +84,11 @@ mod tests {
             )
         );
         assert!(SHOP.starts_with("https://"));
+    }
+
+    #[test]
+    fn the_page_of_the_factories_is_told_only_a_size() {
+        let page = board_shop((68.58, 53.34));
+        assert_eq!(page.strip_prefix(SHOP), Some("board.html#size=68.6x53.3"));
     }
 }
