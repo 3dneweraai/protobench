@@ -1,6 +1,6 @@
 use std::fmt;
 
-use crate::{Chip, LARGEST, Lost};
+use crate::{Chip, Lost, Way};
 
 /// Why a program did not get to the board. The words are for a person who has
 /// never heard of a bootloader: what happened, and what to do.
@@ -12,6 +12,8 @@ pub enum Problem {
     TooLarge {
         /// The bytes it takes.
         bytes: usize,
+        /// The board it was for.
+        way: Way,
     },
     /// The file of the program is not Intel HEX.
     Unreadable {
@@ -22,7 +24,7 @@ pub enum Problem {
     NoAnswer,
     /// Something came back, and it was not a bootloader talking.
     Stranger,
-    /// It answered, and its chip is not the one of an Uno.
+    /// It answered, and its chip is not the one of the board.
     OtherChip(Chip),
     /// It was answering, and stopped.
     Stopped,
@@ -48,10 +50,10 @@ impl fmt::Display for Problem {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Empty => f.write_str("there is no program to send: write one, or open one"),
-            Self::TooLarge { bytes } => write!(
+            Self::TooLarge { bytes, way } => write!(
                 f,
-                "the program takes {bytes} bytes, and an Uno has room for {LARGEST}: make it \
-                 smaller"
+                "the program takes {bytes} bytes, and an {} has room for {}: make it smaller",
+                way.board, way.largest
             ),
             Self::Unreadable { line } => write!(
                 f,
@@ -62,9 +64,9 @@ impl fmt::Display for Problem {
                  carries data and not only power, and that nothing is wired to pins 0 and 1",
             ),
             Self::Stranger => f.write_str(
-                "something answered on this port, and not as an Arduino Uno does: see that it \
-                 is the right port, that the board is an Uno, and that nothing is wired to pins \
-                 0 and 1",
+                "something answered on this port, and not as an Arduino Uno or Nano does: see \
+                 that it is the right port, that the board is one of those, and that nothing is \
+                 wired to pins 0 and 1",
             ),
             Self::OtherChip(chip) => {
                 match (chip.name(), chip.board()) {
@@ -75,8 +77,8 @@ impl fmt::Display for Problem {
                     (None, _) => write!(f, "this board has a chip not known here ({chip})")?,
                 }
                 f.write_str(
-                    ", and the program was made for the ATmega328P of an Arduino Uno: plug an \
-                     Uno in",
+                    ", and the program was made for the ATmega328P of an Arduino Uno or Nano: \
+                     plug one of those in",
                 )
             }
             Self::Stopped => f.write_str(
@@ -137,7 +139,7 @@ mod tests {
         let mega = told([0x1e, 0x98, 0x01]);
         assert!(mega.starts_with(
             "this board has an ATmega2560, the chip of an Arduino Mega 2560, and the program was \
-             made for the ATmega328P of an Arduino Uno"
+             made for the ATmega328P of an Arduino Uno or Nano"
         ));
         assert!(told([0x1e, 0x95, 0x16]).starts_with("this board has an ATmega328PB, and"));
         assert!(told([0, 1, 2]).starts_with("this board has a chip not known here (00 01 02), "));

@@ -106,6 +106,10 @@ impl Transport for Simulated {
         Ok(())
     }
 
+    async fn rate(&mut self, _baud: u32) -> Result<(), Lost> {
+        Ok(())
+    }
+
     fn clock(&self) -> Duration {
         Duration::from_micros(self.built.bench.now().as_ps() / 1_000_000)
     }

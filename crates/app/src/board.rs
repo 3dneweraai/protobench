@@ -13,8 +13,8 @@ use eframe::egui::{
     self, Align, Color32, Key, Layout, Modifiers, OpenUrl, Pos2, Rect, Response, RichText, Sense,
     Shape, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
 };
-use protobench_flash::{Failure, Image, LARGEST, Problem, Progress, Sent, Transport};
-use protobench_project::Severity;
+use protobench_flash::{Failure, Image, Problem, Progress, Sent, Transport, Way};
+use protobench_project::{Board as OfProject, Severity};
 
 use crate::{
     app::{App, NARROW},
@@ -66,6 +66,12 @@ const ACTIONS: &[Action] = &[Action::new(
 .on(|app| app.shows_board() && !app.is_behind())
 .at(100)];
 
+/// How a program gets to a board a project can be on.
+pub(crate) fn way_to(board: OfProject) -> Way {
+    // A test sees that each has one.
+    Way::to(board.id()).unwrap_or(Way::UNO)
+}
+
 /// The rates to listen at, in bits a second.
 pub(crate) const RATES: [u32; 14] = [
     300, 1_200, 2_400, 4_800, 9_600, 19_200, 38_400, 57_600, 74_880, 115_200, 230_400, 250_000,
@@ -98,8 +104,10 @@ impl What {
     /// itself.
     pub(crate) fn of(vendor: u16, product: u16, name: Option<&str>) -> Self {
         match (vendor, product) {
-            (0x2341 | 0x2a03, 0x0043 | 0x0001 | 0x0243) => Self::Uno,
-            (0x2341 | 0x2a03, 0x0010 | 0x0042 | 0x0242) => Self::Other("Arduino Mega 2560"),
+            (0x2341 | 0x2a03, 0x0043 | 0x0001 | 0x0243 | 0x006a) => Self::Uno,
+            (0x2341 | 0x2a03, 0x0010 | 0x0042 | 0x0242 | 0x0210) => {
+                Self::Other("Arduino Mega 2560")
+            }
             (0x2341 | 0x2a03, 0x0036 | 0x8036) => Self::Other("Arduino Leonardo"),
             (0x2341 | 0x2a03, 0x0037 | 0x8037) => Self::Other("Arduino Micro"),
             (0x2341, 0x0058) => Self::Other("Arduino Nano Every"),
@@ -117,9 +125,11 @@ impl What {
         }
     }
 
-    /// The most likely to be an Uno first.
-    fn rank(&self) -> u8 {
+    /// The most likely to be the board of the project first. A Nano has no name
+    /// of its own on USB: it comes as the chip of its cable.
+    fn rank(&self, board: OfProject) -> u8 {
         match self {
+            Self::Uno if board.is_on_breadboard() => 3,
             Self::Uno => 0,
             Self::Bridge("CH340") => 1,
             Self::Bridge(_) => 2,
@@ -141,8 +151,10 @@ impl What {
     /// What more there is to say of it, if there is.
     fn aside(&self) -> Option<&'static str> {
         match self {
-            Self::Bridge("CH340") => Some(tr("most Uno clones", "clones do Uno")),
-            Self::Bridge(_) => Some(tr("some clones", "alguns clones")),
+            Self::Bridge("CH340") => {
+                Some(tr("Nanos and most clones", "Nanos e a maioria dos clones"))
+            }
+            Self::Bridge(_) => Some(tr("some Nanos and clones", "alguns Nanos e clones")),
             Self::Other(_) => Some(tr("not supported yet", "ainda não dá")),
             Self::Uno | Self::Unknown(_) => None,
         }
@@ -368,6 +380,8 @@ struct Line {
 #[derive(Debug)]
 pub(crate) struct Board {
     pub(crate) ports: Box<dyn Ports>,
+    /// The board the project is on.
+    of: OfProject,
     /// What the last look found, once there was one.
     found: Option<Found>,
     looking: Option<Receiver<Found>>,
@@ -403,6 +417,7 @@ impl Default for Board {
             ports: Box::new(crate::ports::Real),
             #[cfg(target_arch = "wasm32")]
             ports: Box::new(crate::webports::Page::default()),
+            of: OfProject::default(),
             found: None,
             looking: None,
             asking: None,
@@ -423,7 +438,7 @@ impl Default for Board {
 
 impl Board {
     /// The port a program would go to: the one that was picked, or the one
-    /// most likely to be an Uno.
+    /// most likely to be the board of the project.
     fn port(&self) -> Option<&Port> {
         let ports = &self.found.as_ref()?.ports;
         let picked = |port: &&Port| Some(&port.name) == self.picked.as_ref();
@@ -431,12 +446,15 @@ impl Board {
     }
 
     /// The port to listen to, which resets what is on it: the one that was
-    /// picked, an Uno, or the only one there is. `None` when it would be a
-    /// guess.
+    /// picked, an Uno when the project is on one, or the only one there is.
+    /// `None` when it would be a guess.
     fn sure(&self) -> Option<&Port> {
         let ports = &self.found.as_ref()?.ports;
         let picked = ports.iter().find(|p| Some(&p.name) == self.picked.as_ref());
-        let uno = || ports.iter().find(|port| port.what == What::Uno);
+        let uno = || {
+            let mut ports = ports.iter().filter(|_| self.of.is_usual());
+            ports.find(|port| port.what == What::Uno)
+        };
         let only = || match &ports[..] {
             [only] if self.picked.is_none() => Some(only),
             _ => None,
@@ -548,7 +566,7 @@ impl Board {
                 Ok(mut found) => {
                     found
                         .ports
-                        .sort_by(|a, b| (a.what.rank(), &a.name).cmp(&(b.what.rank(), &b.name)));
+                        .sort_by_key(|port| (port.what.rank(self.of), port.name.clone()));
                     self.found = Some(found);
                     self.looking = None;
                 }
@@ -586,7 +604,7 @@ impl Board {
             return;
         }
         self.outcome = None;
-        let image = match Image::from_words(program) {
+        let image = match Image::from_words(way_to(self.of), program) {
             Ok(image) => image,
             Err(problem) => {
                 self.outcome = Some(Err(Trouble::Failed(Failure {
@@ -816,12 +834,15 @@ fn say_problem(problem: Problem) -> (&'static str, String) {
                 "Escreva um nos arquivos do projeto, e compile.",
             ),
         ),
-        Problem::TooLarge { bytes } => {
+        Problem::TooLarge { bytes, way } => {
             let title = tr("The program does not fit", "O programa não cabe");
             let cure = format!(
-                "{} {bytes} bytes, {} {LARGEST}.",
+                "{} {bytes} bytes, {} {} {} {}.",
                 tr("It takes", "Ele ocupa"),
-                tr("and an Uno has room for", "e no Uno cabem"),
+                tr("and the", "e o"),
+                way.board,
+                tr("has room for", "tem lugar para"),
+                way.largest,
             );
             return (title, cure);
         }
@@ -839,16 +860,22 @@ fn say_problem(problem: Problem) -> (&'static str, String) {
             ),
         ),
         Problem::Stranger => (
-            tr("What answered is not an Uno", "Quem respondeu não é um Uno"),
             tr(
-                "See that this is the port of the board, that it is an Uno, and that nothing is \
-                 wired to pins 0 and 1.",
-                "Veja se esta é a porta da placa, se ela é um Uno, e se não há nada ligado nos \
-                 pinos 0 e 1.",
+                "What answered is not an Arduino",
+                "Quem respondeu não é um Arduino",
+            ),
+            tr(
+                "See that this is the port of the board, that it is an Uno or a Nano, and that \
+                 nothing is wired to pins 0 and 1.",
+                "Veja se esta é a porta da placa, se ela é um Uno ou um Nano, e se não há nada \
+                 ligado nos pinos 0 e 1.",
             ),
         ),
         Problem::OtherChip(chip) => {
-            let title = tr("This is not an Uno", "Esta placa não é um Uno");
+            let title = tr(
+                "This is not an Uno or a Nano",
+                "Esta placa não é um Uno nem um Nano",
+            );
             let has = match chip.name() {
                 Some(name) => format!("{} {name}", tr("Its chip is an", "O chip dela é um")),
                 None => tr(
@@ -862,9 +889,8 @@ fn say_problem(problem: Problem) -> (&'static str, String) {
                 format!(", {of} {board}")
             });
             let cure = tr(
-                "The program was made for the ATmega328P of an Uno, and the board was left as \
-                 it was.",
-                "O programa foi feito para o ATmega328P do Uno, e a placa ficou como estava.",
+                "The program was made for the ATmega328P, and the board was left as it was.",
+                "O programa foi feito para o ATmega328P, e a placa ficou como estava.",
             );
             let cure = format!("{has}{}. {cure}", board.unwrap_or_default());
             return (title, cure);
@@ -1012,6 +1038,12 @@ impl App {
     /// Takes in what the board had to say since the last frame, and looks at
     /// what is plugged in while its panel shows.
     pub(crate) fn board_frame(&mut self, ctx: &egui::Context) {
+        let of = self.sim.opened.project.board;
+        let board = self.states.get_mut::<Board>();
+        if board.of != of {
+            // What is likely to be it is another.
+            (board.of, board.next) = (of, 0.0);
+        }
         let shows = self.shows_board() || self.is_checking();
         if shows && !self.states.get::<Board>().shown {
             // What was plugged in before is of before.
@@ -1677,6 +1709,7 @@ mod tests {
     fn a_board_is_told_by_how_it_names_itself_on_usb() {
         assert_eq!(What::of(0x2341, 0x0043, None), What::Uno);
         assert_eq!(What::of(0x2a03, 0x0043, None), What::Uno);
+        assert_eq!(What::of(0x2341, 0x006a, None), What::Uno);
         assert_eq!(What::of(0x1a86, 0x7523, None), What::Bridge("CH340"));
         assert_eq!(What::of(0x0403, 0x6001, None), What::Bridge("FTDI"));
         assert_eq!(
@@ -1686,6 +1719,28 @@ mod tests {
         let named = What::of(1, 2, Some(" A 3D printer "));
         assert_eq!(named.name(), "A 3D printer");
         assert_eq!(What::of(1, 2, Some(" ")), What::Unknown(None));
+    }
+
+    #[test]
+    fn every_board_of_a_project_has_a_way_to_a_real_one() {
+        for board in OfProject::all() {
+            let way = Way::to(board.id()).unwrap_or_else(|| panic!("{}", board.id()));
+            assert_eq!(way.board, board.called()[0]);
+            // No more is compiled for it than goes to it.
+            assert_eq!(way.largest, board.flash(), "{}", board.id());
+        }
+    }
+
+    #[test]
+    fn the_port_a_program_goes_to_is_the_likeliest_for_the_board_of_the_project() {
+        let nano = OfProject::named("nano").unwrap();
+        let [uno, bridge, other] = [(0x2341, 0x43), (0x1a86, 0x7523), (0x2341, 0x42)]
+            .map(|(vendor, product)| What::of(vendor, product, None));
+        let ranks = |board| [&uno, &bridge, &other].map(|what| what.rank(board));
+        let [uno_first, then, last] = ranks(OfProject::default());
+        assert!(uno_first < then && then < last);
+        let [uno_then, first, last] = ranks(nano);
+        assert!(first < uno_then && uno_then < last);
     }
 
     #[test]
@@ -1773,7 +1828,13 @@ mod tests {
             Trouble::Gone,
             Trouble::Unopened("no such thing.".to_owned()),
             failed(Problem::Empty, false),
-            failed(Problem::TooLarge { bytes: 40_000 }, false),
+            failed(
+                Problem::TooLarge {
+                    bytes: 40_000,
+                    way: Way::NANO,
+                },
+                false,
+            ),
             failed(Problem::Unreadable { line: 3 }, false),
             failed(Problem::NoAnswer, false),
             failed(Problem::Stranger, false),

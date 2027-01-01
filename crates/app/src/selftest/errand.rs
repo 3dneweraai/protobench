@@ -80,9 +80,9 @@ pub(crate) async fn run(
 ) -> Result<Next, Trouble> {
     let stage = |stage| tell(At::Stage(stage));
     Ok(match errand {
-        Errand::Feel { plan, own } => {
-            Next::Over(Brought::Felt(feel(port, plan, Some(own), stage).await))
-        }
+        Errand::Feel { plan, own } => Next::Over(Brought::Felt(
+            feel(port, own.way(), plan, Some(own), stage).await,
+        )),
         Errand::Watch { shadow, own, time } => {
             let mut goes_on = patience(*time);
             let goes_on = |levels: &Levels| {

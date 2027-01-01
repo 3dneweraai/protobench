@@ -79,6 +79,10 @@ impl Transport for Table {
         Ok(())
     }
 
+    async fn rate(&mut self, baud: u32) -> Result<(), Lost> {
+        self.boot.rate(baud).await
+    }
+
     fn clock(&self) -> Duration {
         match &self.on {
             Some((board, since)) => *since + board.clock(),
