@@ -50,6 +50,13 @@ fn at(name: &str) -> Terminal {
     Terminal::parse(name).unwrap()
 }
 
+/// That of 220 Ω, as an example has it.
+fn resistor() -> Kind {
+    let blink = example("blink");
+    let mut parts = blink.parts.iter();
+    parts.find(|part| part.id == "R1").unwrap().kind
+}
+
 /// Said where the log of the CI shows it even when all is well.
 fn say(text: &str) {
     let _ = writeln!(std::io::stderr(), "{text}");
@@ -702,16 +709,17 @@ fn the_total_is_what_adding_everything_up_again_gives() {
     let scene = Scene::new(&project);
     let netlist = Netlist::new(&project);
     let stays = vec![false; project.parts.len()];
-    let joints = joints(&project, &netlist, &scene, &stays).unwrap();
+    let joints = joints(&project, project.board, &netlist, &scene, &stays).unwrap();
     let job = Job {
         project: &project,
+        board: project.board,
         scene: &scene,
         netlist,
         way: Way::Breadboard,
         look: 0,
         steps: Cell::new(0),
     };
-    let mut board = Board::new(job.pieces(&joints, &stays), joints);
+    let mut board = Board::new(job.pieces(&joints, &stays), joints, project.board);
     let mut dice = search::Dice::new(0);
     let (mut taken, mut undone) = (0, 0);
     for _ in 0..4_000 {
@@ -810,4 +818,109 @@ fn a_note_goes_on_pointing_at_the_same_leg() {
         };
         assert_eq!(told(&after), told(&project), "{way:?}");
     }
+}
+
+fn nano() -> protobench_project::Board {
+    protobench_project::Board::named("nano").unwrap()
+}
+
+/// The names of the examples that fit beside a Nano, each the same circuit on
+/// it, and again the same back on an Uno.
+#[test]
+fn an_example_goes_on_a_nano_and_back() {
+    let there_and_back = |name: &str| {
+        let before = example(name);
+        let on_it = match change_board(&before, nano()) {
+            Ok(on_it) => on_it.project,
+            Err(Why::NoRoom { .. }) => return None,
+            Err(why) => panic!("{name}: {why:?}"),
+        };
+        assert_eq!(on_it.board, nano());
+        on_it
+            .check()
+            .unwrap_or_else(|wrong| panic!("{name}: {wrong}"));
+        // Nothing under it or on its pins, and one thing in each hole.
+        for (n, part) in on_it.parts.iter().enumerate() {
+            assert_eq!(
+                on_it.takes(part.kind, &part.legs, Some(n)),
+                Ok(()),
+                "{name}"
+            );
+        }
+        let mut ends: Vec<Terminal> = on_it.parts.iter().flat_map(Part::holes).collect();
+        ends.extend(on_it.wires.iter().flat_map(|wire| [wire.from, wire.to]));
+        let all = ends.len();
+        ends.sort_unstable();
+        ends.dedup();
+        assert_eq!(ends.len(), all, "{name}");
+        // It can be put in order again where it is, and goes back.
+        let again = arrange(&on_it, Way::Breadboard).unwrap().project;
+        assert!(is_same_circuit(&on_it, &again), "{name}");
+        assert_eq!(arrange(&on_it, Way::Direct), Err(Why::Stands));
+        let back = change_board(&again, before.board).unwrap().project;
+        let mut was = before.clone();
+        (was.format, was.breadboard) = (back.format, back.breadboard);
+        assert!(is_same_circuit(&was, &back), "{name}");
+        let wires = |project: &Project| project.wires.len();
+        say(&format!(
+            "{name} on a Nano: {} wires, {} on an Uno",
+            wires(&on_it),
+            wires(&back)
+        ));
+        Some(name.to_owned())
+    };
+    let fit: Vec<String> = thread::scope(|scope| {
+        let all = EXAMPLES.map(|(name, _)| scope.spawn(move || there_and_back(name)));
+        let all = all.into_iter().filter_map(|one| one.join().unwrap());
+        all.collect()
+    });
+    say(&format!("on a Nano: {}", fit.join(" ")));
+    for name in [
+        "blink", "dimmer", "filter", "melody", "rainbow", "stored", "talk",
+    ] {
+        assert!(fit.iter().any(|one| one == name), "{name}: only {fit:?}");
+    }
+}
+
+#[test]
+fn a_leg_goes_in_the_column_of_its_pin_with_no_wire() {
+    let mut project = Project::empty("one", "one.hex").on(nano());
+    // From pin 5, in `g8`, to the ground in `g12`, by three wires and a row.
+    project.add_part(resistor(), vec![at("b20"), at("b24")]);
+    project.add_wire(at("h8"), at("a20"));
+    project.add_wire(at("a24"), at("a26"));
+    project.add_wire(at("c26"), at("h12"));
+    let after = arrange(&project, Way::Breadboard).unwrap().project;
+    assert_eq!(after.wires, []);
+    let pins = after.parts[0].legs.iter().map(|leg| nano().pin_by(*leg));
+    let pins: Vec<_> = pins.map(|pin| pin.unwrap().strip().to_string()).collect();
+    assert_eq!(pins, ["D5", "GND"]);
+}
+
+#[test]
+fn what_another_board_has_no_place_for_is_told() {
+    let nano = nano();
+    let uno = protobench_project::Board::default();
+    let empty = Project::empty("none", "none.hex");
+    let there = change_board(&empty, nano).unwrap().project;
+    assert_eq!(there, empty.clone().on(nano));
+    assert_eq!(change_board(&there, uno).unwrap().project, empty);
+
+    // A pin it has not.
+    let mut low = there;
+    low.add_part(resistor(), vec![at("b2"), at("b20")]);
+    let pin = Terminal::Three;
+    assert_eq!(change_board(&low, uno), Err(Why::NoPin { pin }));
+
+    // A locked part where it goes, and one that is not in its way.
+    let mut held = empty;
+    held.add_part(resistor(), vec![at("c2"), at("c6")]);
+    held.parts[0].locked = true;
+    assert_eq!(change_board(&held, nano), Err(Why::Held { part: 0 }));
+    held.parts[0].legs = vec![at("c20"), at("c24")];
+    held.add_wire(at("D9"), at("a20"));
+    held.add_wire(at("a24"), at("GND2"));
+    let after = change_board(&held, nano).unwrap().project;
+    assert_eq!(after.parts, held.parts);
+    assert_eq!(after.wires.len(), 2);
 }
