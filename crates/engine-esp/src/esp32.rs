@@ -942,8 +942,11 @@ impl Bus for Side<'_> {
 
     #[inline]
     fn brings(&mut self, line: u32) -> u64 {
-        let ticks = self.soc.caches[usize::from(self.is_second)].brings(line);
-        ticks.div_ceil(self.soc.pace.each())
+        // Nearly always none, and to divide takes long.
+        match self.soc.caches[usize::from(self.is_second)].brings(line) {
+            0 => 0,
+            ticks => ticks.div_ceil(self.soc.pace.each()),
+        }
     }
 }
 
