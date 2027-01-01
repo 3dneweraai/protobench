@@ -340,39 +340,14 @@ fn loads(op: Op) -> u16 {
     }
 }
 
-/// Whether it ends a piece: the code goes elsewhere, or may, or what a piece
-/// goes by is another after it.
+/// Whether it ends a piece: the code always goes elsewhere, or what a piece goes
+/// by is another after it. A branch does not: a piece goes on with what comes
+/// when it is not taken, and is left in the middle when it is.
 const fn is_last(kind: Kind) -> bool {
     matches!(
         kind,
         Kind::J
             | Kind::Jx
-            | Kind::Beqz
-            | Kind::Bnez
-            | Kind::Bltz
-            | Kind::Bgez
-            | Kind::Beqi
-            | Kind::Bnei
-            | Kind::Blti
-            | Kind::Bgei
-            | Kind::Bltui
-            | Kind::Bgeui
-            | Kind::Beq
-            | Kind::Bne
-            | Kind::Blt
-            | Kind::Bge
-            | Kind::Bltu
-            | Kind::Bgeu
-            | Kind::Bany
-            | Kind::Bnone
-            | Kind::Ball
-            | Kind::Bnall
-            | Kind::Bbc
-            | Kind::Bbs
-            | Kind::Bbci
-            | Kind::Bbsi
-            | Kind::Bf
-            | Kind::Bt
             | Kind::Loop
             | Kind::Loopnez
             | Kind::Loopgtz
@@ -756,6 +731,16 @@ fn execute(
                 }
             }};
         }
+        // Leaves the piece, where it is taken.
+        macro_rules! branch {
+            ($is:expr) => {
+                if $is {
+                    cpu.pc = imm;
+                    cpu.cycles = cycle(n + 1) + u64::from(TAKEN);
+                    return Ended::Whole(Way::Away);
+                }
+            };
+        }
         let to = place(op.rd);
         let into = move |cpu: &mut Cpu, value: u32| cpu.a[to] = value;
         let point = usize::from(op.rd & 15);
@@ -963,38 +948,38 @@ fn execute(
                 store!(a, 4, value, |cpu: &mut Cpu| cpu.a[from] =
                     a.wrapping_add(by));
             }
-            Kind::Beqz => goes = (a == 0).then_some(imm),
-            Kind::Bnez => goes = (a != 0).then_some(imm),
-            Kind::Bltz => goes = (a.cast_signed() < 0).then_some(imm),
-            Kind::Bgez => goes = (a.cast_signed() >= 0).then_some(imm),
-            Kind::Beqi => goes = (a == constant(&SIGNED, *op)).then_some(imm),
-            Kind::Bnei => goes = (a != constant(&SIGNED, *op)).then_some(imm),
+            Kind::Beqz => branch!(a == 0),
+            Kind::Bnez => branch!(a != 0),
+            Kind::Bltz => branch!(a.cast_signed() < 0),
+            Kind::Bgez => branch!(a.cast_signed() >= 0),
+            Kind::Beqi => branch!(a == constant(&SIGNED, *op)),
+            Kind::Bnei => branch!(a != constant(&SIGNED, *op)),
             Kind::Blti => {
                 let is_less = a.cast_signed() < constant(&SIGNED, *op).cast_signed();
-                goes = is_less.then_some(imm);
+                branch!(is_less);
             }
             Kind::Bgei => {
                 let is_less = a.cast_signed() < constant(&SIGNED, *op).cast_signed();
-                goes = (!is_less).then_some(imm);
+                branch!(!is_less);
             }
-            Kind::Bltui => goes = (a < constant(&UNSIGNED, *op)).then_some(imm),
-            Kind::Bgeui => goes = (a >= constant(&UNSIGNED, *op)).then_some(imm),
-            Kind::Beq => goes = (a == b).then_some(imm),
-            Kind::Bne => goes = (a != b).then_some(imm),
-            Kind::Blt => goes = (a.cast_signed() < b.cast_signed()).then_some(imm),
-            Kind::Bge => goes = (a.cast_signed() >= b.cast_signed()).then_some(imm),
-            Kind::Bltu => goes = (a < b).then_some(imm),
-            Kind::Bgeu => goes = (a >= b).then_some(imm),
-            Kind::Bany => goes = (a & b != 0).then_some(imm),
-            Kind::Bnone => goes = (a & b == 0).then_some(imm),
-            Kind::Ball => goes = (!a & b == 0).then_some(imm),
-            Kind::Bnall => goes = (!a & b != 0).then_some(imm),
-            Kind::Bbc => goes = (a >> (b & 31) & 1 == 0).then_some(imm),
-            Kind::Bbs => goes = (a >> (b & 31) & 1 != 0).then_some(imm),
-            Kind::Bbci => goes = (a >> (op.rs2 & 31) & 1 == 0).then_some(imm),
-            Kind::Bbsi => goes = (a >> (op.rs2 & 31) & 1 != 0).then_some(imm),
-            Kind::Bf => goes = (!boolean(cpu, op.rs1)).then_some(imm),
-            Kind::Bt => goes = boolean(cpu, op.rs1).then_some(imm),
+            Kind::Bltui => branch!(a < constant(&UNSIGNED, *op)),
+            Kind::Bgeui => branch!(a >= constant(&UNSIGNED, *op)),
+            Kind::Beq => branch!(a == b),
+            Kind::Bne => branch!(a != b),
+            Kind::Blt => branch!(a.cast_signed() < b.cast_signed()),
+            Kind::Bge => branch!(a.cast_signed() >= b.cast_signed()),
+            Kind::Bltu => branch!(a < b),
+            Kind::Bgeu => branch!(a >= b),
+            Kind::Bany => branch!(a & b != 0),
+            Kind::Bnone => branch!(a & b == 0),
+            Kind::Ball => branch!(!a & b == 0),
+            Kind::Bnall => branch!(!a & b != 0),
+            Kind::Bbc => branch!(a >> (b & 31) & 1 == 0),
+            Kind::Bbs => branch!(a >> (b & 31) & 1 != 0),
+            Kind::Bbci => branch!(a >> (op.rs2 & 31) & 1 == 0),
+            Kind::Bbsi => branch!(a >> (op.rs2 & 31) & 1 != 0),
+            Kind::Bf => branch!(!boolean(cpu, op.rs1)),
+            Kind::Bt => branch!(boolean(cpu, op.rs1)),
             Kind::Loop | Kind::Loopnez | Kind::Loopgtz => {
                 cpu.lbeg = pc(n + 1);
                 cpu.lend = imm;
