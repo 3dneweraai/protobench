@@ -4,21 +4,21 @@ use eframe::egui::{
     self, Align, Align2, Color32, Key, Layout, Modifiers, Pos2, Rect, Sense, Shape, Stroke,
     StrokeKind, TextureId, Ui, Vec2, pos2, vec2,
 };
-use protobench_project::{Choice, Hand, Kind, Part, Project, Range, Unit, WIRE_COLORS};
+use protobench_project::{Board, Choice, Hand, Kind, Part, Project, Range, Unit, WIRE_COLORS};
 use protobench_view::Thing;
 
 use crate::{
     EXAMPLES, Example,
     app::{App, Carry, NARROW, SCOPE},
     bars::{Bar, OnBar, Under},
-    card, dated, explain,
+    boards, card, dated, explain,
     feature::{Action, Feature, Section, Sign},
     files::one_line,
     guide::{say, words_of},
     keys, library, menu,
     select::row_name,
-    text::{capacitance, describe, nominal, quantity, tr},
-    theme::{self, Glass, Tokens, icon},
+    text::{board_name, capacitance, describe, nominal, quantity, tr},
+    theme::{self, FINGER, Glass, Tokens, icon},
 };
 
 /// What it adds to the window.
@@ -80,34 +80,36 @@ impl App {
     /// An empty bench takes the place of what is there, which undo brings
     /// back.
     pub(crate) fn start_empty(&mut self) {
-        let name = tr("Untitled", "Sem nome");
-        // Its program does nothing until one is written.
-        self.turn_to(Project::empty(name, crate::code::START));
-        self.tell(tr(
-            "Empty bench. Drag a part from the list. Undo brings the last one back.",
-            "Bancada vazia. Arraste um componente da lista. Desfazer traz o anterior de volta.",
-        ));
+        self.start_on(Board::default());
     }
 
-    /// The projects that come with it, and before them, where the bar has no
-    /// button for it, a bench with nothing on it. No taller than there is room
+    /// The projects that come with it, and before them a bench with nothing on
+    /// it: one for each board, and the usual one where the bar has no button for
+    /// it. No taller than there is room
     /// for: what does not fit scrolls.
     pub(crate) fn examples(&mut self, ui: &mut Ui, glass: Glass, under: Under) {
         ui.set_width(300.0);
         ui.set_max_height(under.tall);
         let with_new = self.has_left("new");
+        let new = Board::all().filter(|board| with_new || !board.is_usual());
+        let new: Vec<Board> = new.collect();
         let picked = glass.scroll(ui, "examples", under.tall, |ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
             let mut rows = Vec::new();
-            if with_new {
-                let name = tr("New project", "Projeto novo");
+            for board in &new {
+                let name = if board.is_usual() {
+                    tr("New project", "Projeto novo").to_owned()
+                } else {
+                    let on = tr("New project on an", "Projeto novo em um");
+                    format!("{on} {}", board_name(*board))
+                };
                 let about = tr(
                     "An empty bench, to build from nothing.",
                     "Uma bancada vazia, para montar do zero.",
                 );
-                rows.push(menu::row(ui, 46.0, name, about));
-                theme::rule(ui);
+                rows.push(menu::row(ui, 46.0, &name, about));
             }
+            theme::rule(ui);
             for Example { name, about, .. } in &EXAMPLES {
                 let (name, about) = (tr(name[0], name[1]), tr(about[0], about[1]));
                 rows.push(menu::row(ui, 58.0, name, about));
@@ -118,10 +120,10 @@ impl App {
         let Some(row) = picked else {
             return;
         };
-        let example = row.checked_sub(usize::from(with_new));
+        let example = row.checked_sub(new.len());
         match example.and_then(|row| EXAMPLES.get(row)) {
             Some(example) => self.open_example(example),
-            None => self.start_empty(),
+            None => self.start_on(new.get(row).copied().unwrap_or_default()),
         }
         ui.close();
     }
@@ -345,6 +347,13 @@ impl App {
         }
         ui.label(theme::section(t, tr("What it is", "O que é")));
         ui.label(egui::RichText::new(&explained.about).color(t.ink_dim));
+        if thing == Thing::Board {
+            ui.add_space(8.0);
+            let name = tr("Change the board", "Trocar a placa");
+            if theme::button_as_tall(ui, FINGER, name, t.ink, boards::sign).clicked() {
+                self.open_boards();
+            }
+        }
         if explained.drawn_only {
             ui.add_space(4.0);
             let note = tr(

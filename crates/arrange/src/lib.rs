@@ -127,6 +127,16 @@ pub fn change_board(project: &Project, board: protobench_project::Board) -> Resu
     Arranging::onto(project.clone(), board).finished()
 }
 
+/// Which way a circuit is laid when it goes on this board: on the breadboard if
+/// it is on it, or if that is where the board stands.
+pub fn way_onto(project: &Project, board: protobench_project::Board) -> Way {
+    if board.is_on_breadboard() || project.uses_breadboard() {
+        Way::Breadboard
+    } else {
+        Way::Direct
+    }
+}
+
 /// A circuit that is being put in order, a little at a time: for a window that
 /// has to be drawn meanwhile.
 ///
@@ -183,11 +193,9 @@ impl Arranging {
         }
     }
 
-    /// Starts to put a circuit on another board: on the breadboard if it is on
-    /// it, or if that is where the board stands.
+    /// Starts to put a circuit on another board, the way [`way_onto`] says.
     pub fn onto(project: Project, board: protobench_project::Board) -> Self {
-        let is_on = board.is_on_breadboard() || project.uses_breadboard();
-        let way = if is_on { Way::Breadboard } else { Way::Direct };
+        let way = way_onto(&project, board);
         Self {
             board,
             ..Self::new(project, way)

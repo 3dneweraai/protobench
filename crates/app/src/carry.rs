@@ -152,6 +152,12 @@ pub(crate) fn reason(refusal: Refusal) -> &'static str {
             "A placa está no caminho ali. Os furos livres da mesma coluna são ligados ao pino \
              dela.",
         ),
+        Refusal::Library => tr(
+            "One of them is of a library that does not fit in this project: it is here at \
+             another version, without that part, or there are too many.",
+            "Um deles é de uma biblioteca que não cabe neste projeto: ela está aqui em outra \
+             versão, sem essa peça, ou já são bibliotecas demais.",
+        ),
     }
 }
 
@@ -274,11 +280,16 @@ impl App {
 
     fn put(&mut self, opened: Opened) -> bool {
         self.trail_change(&opened.project);
+        let board = self.sim.opened.project.board;
         if let Err(error) = self.sim.open(opened) {
             self.tell(&error);
             return false;
         }
         self.settle();
+        if self.sim.opened.project.board != board {
+            // It is another bench, and not where the eye was.
+            self.see_all();
+        }
         true
     }
 

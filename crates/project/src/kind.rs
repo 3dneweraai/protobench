@@ -99,32 +99,12 @@ impl<'de> Deserialize<'de> for Kind {
         let id = said.remove("kind");
         let id = id.ok_or_else(|| D::Error::missing_field("kind"))?;
         let id = String::deserialize(id).map_err(D::Error::custom)?;
-        let mut kind = if id.contains(':') {
+        let kind = if id.contains(':') {
             Self::of(of_another(&id, &said).map_err(D::Error::custom)?)
         } else {
             Self::new(&id).ok_or_else(|| D::Error::unknown_variant(&id, names()))?
         };
-        let package = kind.package;
-        for (range, at) in package.settings.iter().zip(&mut kind.at) {
-            let one = said.remove(&range.name);
-            let one = one.ok_or_else(|| D::Error::missing_field(&range.name))?;
-            *at = read(range.unit, one).map_err(D::Error::custom)?;
-        }
-        for (choice, nth) in package.choices.iter().zip(&mut kind.chosen) {
-            let one = said.remove(&choice.name);
-            let one = one.ok_or_else(|| D::Error::missing_field(&choice.name))?;
-            let one = String::deserialize(one).map_err(D::Error::custom)?;
-            *nth = place_of(choice.of.iter().position(|can| can.is == one)).ok_or_else(|| {
-                let all: Vec<_> = choice
-                    .of
-                    .iter()
-                    .map(|can| format!("`{}`", can.is))
-                    .collect();
-                let all = all.join(", ");
-                D::Error::custom(format!("unknown variant `{one}`, expected one of {all}"))
-            })?;
-        }
-        Ok(kind)
+        kind.set_to(said)
     }
 }
 
@@ -133,6 +113,42 @@ fn place_of(nth: Option<usize>) -> Option<u8> {
 }
 
 impl Kind {
+    /// The same part with all its settings as a project says them. What else is
+    /// there is passed over.
+    fn set_to<E: Error>(self, mut said: Map<String, Value>) -> Result<Self, E> {
+        let mut kind = self;
+        let package = kind.package;
+        for (range, at) in package.settings.iter().zip(&mut kind.at) {
+            let one = said.remove(&range.name);
+            let one = one.ok_or_else(|| E::missing_field(&range.name))?;
+            *at = read(range.unit, one).map_err(E::custom)?;
+        }
+        for (choice, nth) in package.choices.iter().zip(&mut kind.chosen) {
+            let one = said.remove(&choice.name);
+            let one = one.ok_or_else(|| E::missing_field(&choice.name))?;
+            let one = String::deserialize(one).map_err(E::custom)?;
+            *nth = place_of(choice.of.iter().position(|can| can.is == one)).ok_or_else(|| {
+                let all: Vec<_> = choice
+                    .of
+                    .iter()
+                    .map(|can| format!("`{}`", can.is))
+                    .collect();
+                let all = all.join(", ");
+                E::custom(format!("unknown variant `{one}`, expected one of {all}"))
+            })?;
+        }
+        Ok(kind)
+    }
+
+    /// The same part set to all this, each setting as a project has it.
+    ///
+    /// # Errors
+    ///
+    /// Returns what is missing, or cannot be.
+    pub fn read_as(self, said: Map<String, Value>) -> Result<Self, serde_json::Error> {
+        self.set_to(said)
+    }
+
     /// The part of a package as it comes out of the box.
     pub fn of(package: &'static Package) -> Self {
         let mut at = [0.0; MOST_SETTINGS];

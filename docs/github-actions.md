@@ -99,6 +99,15 @@ In a pull request the same words are on line 4 of `tests/button.yaml`. Put
 
 - **The project is in a folder**, or there are several: `project: my-circuit`,
   under `with`, says which, and the step goes once for each.
+- **Parts of somebody's library** come by themselves: the project names the
+  library and its version, and there is nothing to add here. For one in a
+  private repository, give the step a key that reads it:
+
+```yaml
+        env:
+          PROTOBENCH_LIBRARY_TOKEN: ${{ secrets.PROTOBENCH_LIBRARY_TOKEN }}
+```
+
 - **The report for another tool** is in `protobench-report/junit.xml` and
   `report.json`, for a step that comes after with `if: always()`.
 - **A larger example**: [Maestro](https://github.com/3dneweraai/maestro-2kb), a

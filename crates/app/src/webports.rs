@@ -304,15 +304,19 @@ impl Cable {
             let _ = JsFuture::from(port.close()).await;
             return Err(Trouble::Gone);
         };
+        // Held from now on, and not only once it is read: a port that is closed
+        // at once has to find what to let go of, or it stays open.
+        let reader = reader_of(&port);
         let cable = Self {
             port,
             writer,
-            reader: Rc::default(),
+            reader: Rc::new(RefCell::new(reader.clone())),
             arrived: Rc::default(),
             start: Instant::now(),
         };
         spawn_local(listen(
             cable.port.clone(),
+            reader,
             Rc::clone(&cable.reader),
             Rc::clone(&cable.arrived),
         ));
@@ -358,15 +362,21 @@ impl Cable {
     }
 }
 
+/// What reads a port, when it is open and nothing else reads it.
+fn reader_of(port: &SerialPort) -> Option<ReadableStreamDefaultReader> {
+    let stream = port.readable().filter(|stream| !stream.locked())?;
+    Some(stream.get_reader().unchecked_into())
+}
+
 /// Takes in all that comes through a port, until it is closed or gone.
 async fn listen(
     port: SerialPort,
+    mut first: Option<ReadableStreamDefaultReader>,
     reading: Rc<RefCell<Option<ReadableStreamDefaultReader>>>,
     arrived: Rc<RefCell<Arrived>>,
 ) {
     // A byte that came garbled ends the stream, and the port has another.
-    while let Some(stream) = port.readable().filter(|stream| !stream.locked()) {
-        let reader: ReadableStreamDefaultReader = stream.get_reader().unchecked_into();
+    while let Some(reader) = first.take().or_else(|| reader_of(&port)) {
         *reading.borrow_mut() = Some(reader.clone());
         let was_closed = loop {
             let Ok(chunk) = JsFuture::from(reader.read()).await else {

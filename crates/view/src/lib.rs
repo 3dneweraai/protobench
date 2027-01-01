@@ -19,9 +19,11 @@ mod lcd;
 mod mesh;
 mod oled;
 mod place;
+mod print;
 mod render;
 mod route;
 mod scene;
+mod sheets;
 mod snap;
 mod together;
 
