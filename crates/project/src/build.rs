@@ -510,9 +510,11 @@ impl Built {
     }
 
     fn turn(&mut self, part: usize, kind: Kind) -> Result<(), BenchError> {
+        let now = self.bench.now();
         let made = self.parts.get_mut(part).ok_or(BenchError::UnknownPin)?;
         made.kind = kind;
         if let Some(works) = &mut made.works {
+            works.reach(now);
             let set = works.set(&kind.for_code());
             set.map_err(|error| broken(made.kind, error))?;
         }
