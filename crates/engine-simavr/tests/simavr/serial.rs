@@ -1,4 +1,4 @@
-//! The serial port of the Rust engine against the one of simavr.
+//! The serial ports of the Rust engine against those of simavr.
 //!
 //! simavr 1.6 has no wave on TXD and reads none on RXD: it tells of a byte
 //! when UDR0 is written, and is given one whole. So the bytes on the wire of
@@ -14,18 +14,70 @@
 //! times are in the tests of the Rust engine, counted by hand.
 
 use protobench_conformance::{Scenario, Trace, trace};
-use protobench_contracts::{Drive, Engine, Input, Output, Span, Stop, Time, Volt};
-use protobench_engine_avr::{Atmega328p, pc};
+use protobench_contracts::{Drive, Engine, Input, Output, PinId, Span, Stop, Time, Volt};
+use protobench_engine_avr::Atmega2560;
 
 use super::asm::serial::{
     Format, RXD, TXB8, TXD, UCSR0A, UDR0, USART_RX, USART_TX, USART_UDRE, add, andi, cycle, frames,
-    line, open, sbrs, wave,
+    line, open_at, sbrs, wave,
 };
 use super::asm::{
     DDRB, DDRC, NOP, PORTB, PORTC, SEI, SLEEP, SMCR, ldi, lds, out, rjmp, sts, words,
 };
-use super::rig::UNO;
-use super::{Random, SUPPLY, agreed, alike, clock, handled, simavr};
+use super::rig::{C, Rig, UNO};
+use super::{Random, agreed, alike, handled, on_each};
+
+/// A serial port.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Port {
+    rig: Rig,
+    n: u8,
+    /// `UCSRnA`, from which the others are counted.
+    at: u16,
+    rxd: PinId,
+    txd: PinId,
+    /// The vectors of a byte that came, of room for the next, and of a frame
+    /// that is over.
+    vectors: [usize; 3],
+}
+
+/// The one of an `ATmega328P`.
+pub(super) const ONLY: Port = Port {
+    rig: UNO,
+    n: 0,
+    at: UCSR0A,
+    rxd: RXD,
+    txd: TXD,
+    vectors: [USART_RX, USART_UDRE, USART_TX],
+};
+
+impl Port {
+    fn all(rig: Rig) -> Vec<Self> {
+        if !rig.is_mega() {
+            return vec![ONLY];
+        }
+        let ports = [
+            (0xc0, ('E', 0), 25),
+            (0xc8, ('D', 2), 36),
+            (0xd0, ('H', 0), 51),
+            (0x130, ('J', 0), 54),
+        ];
+        let port = |(n, (at, (letter, bit), first))| Self {
+            rig,
+            n,
+            at,
+            rxd: Atmega2560::pin(letter, bit).unwrap(),
+            txd: Atmega2560::pin(letter, bit + 1).unwrap(),
+            vectors: [first, first + 1, first + 2],
+        };
+        (0..).zip(ports).map(port).collect()
+    }
+
+    /// `UDRn`.
+    fn data(self) -> u16 {
+        self.at + (UDR0 - UCSR0A)
+    }
+}
 
 /// Any way of making frames, and any rate: the divisor, whether the rate is
 /// doubled, and the cycles a bit takes.
@@ -50,6 +102,7 @@ fn framing(random: &mut Random, most: u16) -> (Format, u16, bool, u64) {
 /// What the Rust engine did to its pins but for the two of the serial port,
 /// and the frames it sent on TXD.
 pub(super) fn ours(
+    port: Port,
     program: &[u16],
     inputs: Vec<(Time, Input)>,
     cycles: u64,
@@ -60,17 +113,17 @@ pub(super) fn ours(
         length: Span::from_ps(cycles * 62_500),
         inputs,
     };
-    let mut rust = Atmega328p::new(program, clock(), SUPPLY).unwrap();
+    let mut rust = port.rig.ours(program);
     let mut all =
-        trace(&mut rust, &scenario, scenario.length).unwrap_or_else(|e| panic!("{e}, {what}"));
-    let edges: Vec<_> = line(&all, TXD)
+        trace(&mut *rust, &scenario, scenario.length).unwrap_or_else(|e| panic!("{e}, {what}"));
+    let edges: Vec<_> = line(&all, port.txd)
         .into_iter()
         .filter_map(|(at, level)| Some((at, level?)))
         .collect();
     let sent = frames(&edges, bit, format, cycles);
     for (_, outputs) in &mut all {
         outputs.retain(
-            |output| !matches!(output, Output::Drive { pin, .. } if [RXD, TXD].contains(pin)),
+            |output| !matches!(output, Output::Drive { pin, .. } if [port.rxd, port.txd].contains(pin)),
         );
     }
     all.retain(|(_, outputs)| !outputs.is_empty());
@@ -80,12 +133,13 @@ pub(super) fn ours(
 /// What simavr did to its pins, given each of these bytes at its cycle, and
 /// the bytes it was told to send.
 pub(super) fn theirs(
+    port: Port,
     program: &[u16],
     comes: &[(u64, u8)],
     cycles: u64,
     what: &str,
 ) -> (Trace, Vec<u8>) {
-    let mut chip = simavr(program);
+    let mut chip = port.rig.simavr(program);
     let mut all = Trace::new();
     let mut run = |chip: &mut protobench_engine_simavr::Simavr, until: u64| {
         loop {
@@ -101,19 +155,22 @@ pub(super) fn theirs(
     };
     for &(at, byte) in comes {
         run(&mut chip, at);
-        chip.receive(byte);
+        chip.receive_on(port.n, byte);
     }
     run(&mut chip, cycles);
-    (all, chip.sent().iter().map(|(_, byte)| *byte).collect())
+    let sent = chip.sent_on(port.n.into()).iter();
+    let sent = sent.map(|(_, byte)| *byte).collect();
+    (all, sent)
 }
 
 /// The number that port C, all outputs and all low, shows after this.
-fn shown(outputs: &[Output]) -> usize {
+fn shown(port: Port, outputs: &[Output]) -> usize {
+    let first = port.rig.first(C);
     let bits = outputs.iter().map(|output| match output {
         Output::Drive {
             pin,
             drive: Drive::Source { voltage, .. },
-        } if voltage.0 > 2.5 => 1 << (pin.0 - pc(0).0),
+        } if voltage.0 > 2.5 => 1 << (usize::from(pin.0) - first),
         _ => 0,
     });
     bits.sum()
@@ -144,7 +201,7 @@ struct Sender {
 /// The interrupt that says there is room always writes a byte: on the chip
 /// it asks again and again for as long as there is room, and simavr asks
 /// once a frame.
-fn sender(random: &mut Random) -> Sender {
+fn sender(port: Port, random: &mut Random) -> Sender {
     const TXEN: u16 = 1 << 3;
     let (format, divisor, double, bit) = framing(random, 9);
     let style = random.below(3);
@@ -155,27 +212,38 @@ fn sender(random: &mut Random) -> Sender {
     let mut main = words![ldi(16, 0xff), out(DDRB, 16), out(DDRC, 16)];
     main.extend(words![ldi(17, first), ldi(19, step)]);
     let asks = [0, 1 << 5, 1 << 6][usize::from(style)];
-    main.extend(open(divisor, double, format, TXEN | ninth | asks));
+    main.extend(open_at(
+        port.at,
+        divisor,
+        double,
+        format,
+        TXEN | ninth | asks,
+    ));
     if style == 0 {
         main.extend(words![
-            lds(18, UCSR0A),
+            lds(18, port.at),
             sbrs(18, 5),
             rjmp(-4),
-            sts(UDR0, 17),
+            sts(port.data(), 17),
             add(17, 19),
             out(PORTB, 17),
             rjmp(-9),
         ]);
     } else {
         if style == 2 {
-            main.extend(words![sts(UDR0, 17), add(17, 19)]);
+            main.extend(words![sts(port.data(), 17), add(17, 19)]);
         }
         main.extend(words![ldi(16, 1), out(SMCR, 16), SEI]);
         main.extend([if asleep { SLEEP } else { NOP }, rjmp(-2)]);
     }
-    let body = words![sts(UDR0, 17), add(17, 19), ldi(16, 0), out(PORTC, 16)];
+    let body = words![
+        sts(port.data(), 17),
+        add(17, 19),
+        ldi(16, 0),
+        out(PORTC, 16)
+    ];
     let what = format!(
-        "{format:?}, divisor {divisor}, double {double}, style {style}, the ninth bit \
+        "{port:?}, {format:?}, divisor {divisor}, double {double}, style {style}, the ninth bit \
          {ninth}, {}",
         if asleep { "asleep" } else { "awake" }
     );
@@ -200,10 +268,15 @@ fn sender(random: &mut Random) -> Sender {
 #[test]
 #[ignore = "needs tools/simavr-bridge"]
 fn the_serial_port_sends_as_in_simavr() {
-    let rig = UNO;
+    on_each(sends);
+}
+
+fn sends(rig: Rig) {
+    let mut ports = Port::all(rig).into_iter().cycle();
     let (mut bytes, mut timed, mut worst) = (0, 0, 0);
     for seed in 1..=400 {
         let mut random = rig.random(0xbb67_ae85_84ca_a73b ^ seed);
+        let port = ports.next().unwrap();
         let Sender {
             program,
             bit,
@@ -212,11 +285,11 @@ fn the_serial_port_sends_as_in_simavr() {
             asleep,
             ninth,
             what,
-        } = sender(&mut random);
+        } = sender(port, &mut random);
         let what = format!("{what}, seed {seed}, program {program:04x?}");
         let cycles = 800 + 16 * format.length() * bit;
-        let (ours, sent) = ours(&program, Vec::new(), cycles, (bit, format), &what);
-        let (theirs, told) = theirs(&program, &[], cycles, &what);
+        let (ours, sent) = ours(port, &program, Vec::new(), cycles, (bit, format), &what);
+        let (theirs, told) = theirs(port, &program, &[], cycles, &what);
 
         // The ninth bit is not in UDR0, and simavr tells only what was
         // written there. A byte it was told of may still be on its way.
@@ -244,9 +317,9 @@ fn the_serial_port_sends_as_in_simavr() {
             they_did.len()
         );
         assert_eq!(did[..both], they_did[..both], "{what}");
-        let vector = [0, USART_UDRE, USART_TX][usize::from(style)];
         if style != 0 {
-            assert_eq!(shown(&ours[2].1), vector, "{what}");
+            let vector = port.vectors[usize::from(style)];
+            assert_eq!(shown(port, &ours[2].1), vector, "{what}");
         }
 
         // From the third time there is room: the first two bytes follow one
@@ -282,7 +355,7 @@ fn the_serial_port_sends_as_in_simavr() {
 /// A program that takes each byte that comes and shows it, with the flags
 /// before and after: looking at RXC0 until one is there, or from the
 /// interrupt that says so. And that may send each one back.
-fn receiver(random: &mut Random) -> (Vec<u16>, (u64, Format), (bool, bool), String) {
+fn receiver(port: Port, random: &mut Random) -> (Vec<u16>, (u64, Format), (bool, bool), String) {
     const RXEN: u16 = 1 << 4;
     const TXEN: u16 = 1 << 3;
     // Not nine bits: simavr has no RXB80.
@@ -293,20 +366,20 @@ fn receiver(random: &mut Random) -> (Vec<u16>, (u64, Format), (bool, bool), Stri
 
     let mut main = words![ldi(16, 0xff), out(DDRB, 16), out(DDRC, 16)];
     let control = RXEN | if echo { TXEN } else { 0 } | u16::from(interrupts) << 7;
-    main.extend(open(divisor, double, format, control));
+    main.extend(open_at(port.at, divisor, double, format, control));
     // The flags, but for UDRE0 with the transmitter off: there simavr says
     // UDR0 has no room, and the chip that it has. And the flags after the
     // byte is taken, but not with one on its way back: simavr says UDR0 has
     // no room for the whole of a frame.
     let flags = |shows: u16| {
         let known = if echo { 0xff } else { 0xff & !(1 << 5) };
-        words![lds(18, UCSR0A), andi(18, known), out(shows, 18)]
+        words![lds(18, port.at), andi(18, known), out(shows, 18)]
     };
     let taken = |shows: u16| {
         let mut taken = flags(shows);
-        taken.extend(words![lds(17, UDR0), out(PORTB, 17)]);
+        taken.extend(words![lds(17, port.data()), out(PORTB, 17)]);
         if echo {
-            taken.extend(sts(UDR0, 17));
+            taken.extend(sts(port.data(), 17));
         } else {
             taken.extend(flags(shows));
         }
@@ -319,14 +392,14 @@ fn receiver(random: &mut Random) -> (Vec<u16>, (u64, Format), (bool, bool), Stri
         body = taken(PORTB);
         body.extend(words![ldi(16, 0), out(PORTC, 16)]);
     } else {
-        main.extend(words![lds(18, UCSR0A), sbrs(18, 7), rjmp(-4)]);
+        main.extend(words![lds(18, port.at), sbrs(18, 7), rjmp(-4)]);
         let taken = taken(PORTC);
         let back = i16::try_from(taken.len()).unwrap() + 5;
         main.extend(taken);
         main.push(rjmp(-back));
     }
     let what = format!(
-        "{format:?}, divisor {divisor}, double {double}, interrupts {interrupts}, asleep \
+        "{port:?}, {format:?}, divisor {divisor}, double {double}, interrupts {interrupts}, asleep \
          {asleep}, echo {echo}"
     );
     let how = (interrupts, echo);
@@ -353,17 +426,22 @@ fn receiver(random: &mut Random) -> (Vec<u16>, (u64, Format), (bool, bool), Stri
 #[test]
 #[ignore = "needs tools/simavr-bridge"]
 fn the_serial_port_receives_as_in_simavr() {
-    let rig = UNO;
+    on_each(receives);
+}
+
+fn receives(rig: Rig) {
+    let mut ports = Port::all(rig).into_iter().cycle();
     let (mut compared, mut back, mut worst) = (0, 0, 0);
     for seed in 1..=400 {
         let mut random = rig.random(0x3c6e_f372_fe94_f82b ^ seed);
-        let (program, (bit, format), (interrupts, echo), what) = receiver(&mut random);
+        let port = ports.next().unwrap();
+        let (program, (bit, format), (interrupts, echo), what) = receiver(port, &mut random);
         let what = format!("{what}, seed {seed}, program {program:04x?}");
 
         // The line rests high. Then frames at any picosecond, far enough
         // apart for each to be shown, and sent back, before the next is in.
         let high = Input::Pin {
-            pin: RXD,
+            pin: port.rxd,
             voltage: Some(Volt(5.0)),
         };
         let mut inputs = vec![(Time::ZERO, high)];
@@ -378,7 +456,7 @@ fn the_serial_port_receives_as_in_simavr() {
             }
             data.push(byte);
             let levels = format.levels(byte);
-            let edges = wave(RXD, 0, bit, &levels).into_iter();
+            let edges = wave(port.rxd, 0, bit, &levels).into_iter();
             inputs.extend(
                 edges.map(|(after, input)| (Time::from_ps(at) + (after - Time::ZERO), input)),
             );
@@ -387,8 +465,8 @@ fn the_serial_port_receives_as_in_simavr() {
         }
         let cycles = at / 62_500;
 
-        let (ours, sent) = ours(&program, inputs, cycles, (bit, format), &what);
-        let (theirs, told) = theirs(&program, &comes, cycles, &what);
+        let (ours, sent) = ours(port, &program, inputs, cycles, (bit, format), &what);
+        let (theirs, told) = theirs(port, &program, &comes, cycles, &what);
         assert_eq!(ours.len(), theirs.len(), "{what}");
         // The two ports made outputs. Then each byte, which is never the one
         // before it; from an interrupt, with the vector, how many times it
@@ -397,7 +475,7 @@ fn the_serial_port_receives_as_in_simavr() {
         let each = if interrupts { 3 } else { 1 };
         assert!(ours.len() >= 2 + 7 * each, "{} changes, {what}", ours.len());
         if interrupts {
-            assert_eq!(shown(&ours[2].1), USART_RX, "{what}");
+            assert_eq!(shown(port, &ours[2].1), port.vectors[0], "{what}");
         }
         let slack = Span::from_ps((3 * bit + 12) * 62_500);
         worst = worst.max(alike(&ours, &theirs, slack, &what));
