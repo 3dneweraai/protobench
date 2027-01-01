@@ -48,6 +48,8 @@ pub struct Board {
     pub light: Light,
     /// The pins the chip of its USB cable is on.
     pub usb: Usb,
+    /// Where its buses are, when the chip does not say.
+    pub buses: Option<Buses>,
     /// How wide and how deep it is, in mils: thousandths of an inch.
     pub size: [u16; 2],
     /// Where it is on the desk.
@@ -185,6 +187,9 @@ pub struct Supply {
     pub volts: f64,
     /// What is between it and a pin of the headers.
     pub ohms: f64,
+    /// What its chip runs at, when a regulator makes that of it, which is then
+    /// at a pin of the headers too. Left out, the chip is on the supply.
+    pub chip: Option<f64>,
 }
 
 /// The light on a board.
@@ -197,6 +202,10 @@ pub struct Light {
     pub color: String,
     /// The resistor before it.
     pub ohms: f64,
+    /// Whether it is from the supply of the chip to the pin, and so lit while
+    /// the pin is low. The others are from the pin to the ground.
+    #[serde(default)]
+    pub low: bool,
 }
 
 /// The pins the chip of the USB cable is on.
@@ -207,6 +216,21 @@ pub struct Usb {
     pub hears: String,
     /// The pin it tells the board by, where the program reads.
     pub tells: String,
+    /// Whether there is no such chip, for the cable goes to the chip of the
+    /// board: those two are its serial port, and what the program prints by
+    /// the cable is on no pin.
+    #[serde(default)]
+    pub inside: bool,
+}
+
+/// Where the buses of a board are, when its chip can have them on any pins.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Buses {
+    /// `SDA` and `SCL`.
+    pub two_wire: [String; 2],
+    /// `SCK`, `MOSI`, `MISO` and `SS`.
+    pub spi: [String; 4],
 }
 
 /// Where a board is on the desk.
@@ -264,6 +288,7 @@ struct Written {
     supply: Supply,
     light: Light,
     usb: Usb,
+    buses: Option<Buses>,
     size: [u16; 2],
     stands: OnDesk,
     #[serde(default)]
@@ -331,8 +356,10 @@ impl Board {
         if let Some(wrong) = written.program.wrong() {
             return Err(wrong);
         }
+        let chip = written.supply.chip.unwrap_or(written.supply.volts);
         for (key, value) in [
             ("supply.volts", written.supply.volts),
+            ("supply.chip", chip),
             ("supply.ohms", written.supply.ohms),
             ("light.ohms", written.light.ohms),
         ] {
@@ -354,6 +381,7 @@ impl Board {
             supply: written.supply,
             light: written.light,
             usb: written.usb,
+            buses: written.buses,
             size: written.size,
             stands: written.stands,
             pins,
@@ -393,6 +421,15 @@ impl Board {
         ] {
             if board.pin(name).is_none_or(|pin| pin.chip.is_none()) {
                 return Err(format!("`{key}` is a pin of the chip, not `{name}`"));
+            }
+        }
+        for name in board
+            .buses
+            .iter()
+            .flat_map(|buses| buses.two_wire.iter().chain(&buses.spi))
+        {
+            if board.pin(name).is_none_or(|pin| pin.chip.is_none()) {
+                return Err(format!("`buses` are on pins of the chip, not `{name}`"));
             }
         }
         for gives in [Gives::Ground, Gives::Supply] {

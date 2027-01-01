@@ -7,19 +7,20 @@ pub use tape::{Act, Found, Look, Past, Search, Sought};
 use std::{collections::HashMap, fmt};
 
 use protobench_contracts::{
-    Ampere, DiodeModel, Element, Engine, EngineError, Farad, NodeId, Ohm, PinId, Span, Time,
-    TransistorModel, Volt,
+    Ampere, DiodeModel, Element, Engine, EngineError, Farad, NodeId, Ohm, PinId, PinUse, Span,
+    Time, TransistorModel, Volt,
 };
 use protobench_core::{Bench, BenchError, EngineId, NetId, PartId, ProbeId};
 use protobench_engine_avr::{AnyAvr, FlashError};
+use protobench_engine_esp::ChipError;
 use protobench_library::{Element as Is, How, OPEN};
 use protobench_parts::{
-    Asked, Framing, Keys, Knob, Line, Load, Panel, Pixels, Screen, Tone, UsbSerial, Works,
+    Asked, Keys, Knob, Line, Load, Panel, Pixels, Screen, Tone, UsbSerial, Works,
 };
 
 pub use protobench_parts::Moves;
 
-use crate::{Board, Kind, LedColor, Part, Project, Terminal, harm::Harms, heed::Heeds};
+use crate::{Board, Chip, Kind, LedColor, Part, Project, Terminal, chip, harm::Harms, heed::Heeds};
 
 /// A project ready to run.
 #[derive(Debug)]
@@ -137,7 +138,13 @@ impl Built {
         given.map_or(0.0, |i| i.0)
     }
 
-    /// The board's microcontroller, to look inside it.
+    /// What the program does with a pin of the chip, since power came on.
+    pub(crate) fn pin_use(&self, pin: PinId) -> PinUse {
+        self.board.chip().pin_use(&self.bench, self.chip, pin)
+    }
+
+    /// The board's microcontroller, to look inside it: `None` of one that is
+    /// no AVR, which nobody looks inside yet.
     pub fn avr(&self) -> Option<&AnyAvr> {
         self.bench.engine(self.chip)
     }
@@ -172,6 +179,19 @@ impl Built {
     /// Runs until `deadline`, or until the chip stops. Answers too whether the
     /// last it did was at the very instant it was at already.
     fn advance(&mut self, deadline: Time) -> (bool, Result<(), BenchError>) {
+        if !self.board.is_usb_inside() {
+            return self.go(deadline);
+        }
+        // What is typed is there at the instant it is, and this is called at
+        // each: what is done to a bench is done between two runs.
+        chip::carry(&mut self.bench, self.chip, &self.serial);
+        let gone = self.go(deadline);
+        chip::carry(&mut self.bench, self.chip, &self.serial);
+        gone
+    }
+
+    /// The same, but for what goes by a cable to the chip itself.
+    fn go(&mut self, deadline: Time) -> (bool, Result<(), BenchError>) {
         let moves = |made: &Made| made.works.as_ref().is_some_and(|works| works.is_restless());
         // At the instant it is at already nothing moves, and what there is to
         // do there is done all the same.
@@ -518,6 +538,8 @@ impl Built {
 pub enum Problem {
     /// The program is too large for the chip.
     Flash(FlashError),
+    /// The same, of a chip of Espressif.
+    Chip(ChipError),
     /// It could not be on a table: see [`Project::check`].
     Unsound(String),
     /// Nothing is known of parts with these names, for their library is not at
@@ -531,6 +553,7 @@ impl fmt::Display for Problem {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Flash(error) => write!(f, "{error}"),
+            Self::Chip(error) => write!(f, "{error}"),
             Self::Unsound(why) => f.write_str(why),
             Self::Missing(parts) => write!(
                 f,
@@ -644,6 +667,11 @@ fn assemble(mut bench: Bench, project: &Project, program: &[u16]) -> Result<Buil
     for terminal in [Terminal::Ground, Terminal::Five, board.light()] {
         joined.of(terminal);
     }
+    // What the light is between: the pin, and the ground or what feeds the chip.
+    let from = board.lights_low().then(|| board.feeds_chip());
+    if let Some(from) = from {
+        joined.of(from);
+    }
     for wire in &project.wires {
         joined.join(wire.from, wire.to);
     }
@@ -674,10 +702,7 @@ fn assemble(mut bench: Bench, project: &Project, program: &[u16]) -> Result<Buil
     let on = |terminal: Terminal| nets[&strip(terminal)];
 
     let (volts, ohms) = board.supply();
-    let avr = board.chip().with(program, board.clock(), volts);
-    let avr = avr.map_err(Problem::Flash)?;
-    let port = avr.serial();
-    let chip = bench.add(avr);
+    let (chip, serial) = Chip::put(&mut bench, board, program)?;
     let mut rail = |terminal: Terminal, volts| {
         let rail = bench.add(Load::new(volts, ohms));
         bench.connect(on(terminal), rail, Load::PIN).map(|()| rail)
@@ -697,39 +722,35 @@ fn assemble(mut bench: Bench, project: &Project, program: &[u16]) -> Result<Buil
         }
     }
 
-    // The chip of the USB cable is on two pins of the board, whatever else is.
-    let serial = Line::new(move || {
-        let setup = port.setup();
-        Framing {
-            bit: setup.bit,
-            bits: setup.bits,
-            odd: setup.odd,
-            stops: setup.stops,
-            sends: setup.sends,
-            listens: setup.listens,
+    if !board.is_usb_inside() {
+        // The chip of the USB cable is on two pins of the board, whatever else
+        // is.
+        let usb = bench.add(UsbSerial::new(serial.clone(), board.logic()));
+        for (terminal, pin) in [
+            (board.prints(), UsbSerial::RX),
+            (board.listens(), UsbSerial::TX),
+        ] {
+            let net = if let Some(net) = nets.get(&terminal) {
+                *net
+            } else {
+                let net = bench.net(terminal.to_string());
+                let of_chip = board.chip_pin(terminal).ok_or(BenchError::UnknownPin)?;
+                bench.connect(net, chip, of_chip)?;
+                net
+            };
+            bench.connect(net, usb, pin)?;
         }
-    });
-    let usb = bench.add(UsbSerial::new(serial.clone(), volts));
-    for (terminal, pin) in [
-        (board.prints(), UsbSerial::RX),
-        (board.listens(), UsbSerial::TX),
-    ] {
-        let net = if let Some(net) = nets.get(&terminal) {
-            *net
-        } else {
-            let net = bench.net(terminal.to_string());
-            let of_chip = board.chip_pin(terminal).ok_or(BenchError::UnknownPin)?;
-            bench.connect(net, chip, of_chip)?;
-            net
-        };
-        bench.connect(net, usb, pin)?;
     }
 
     let between = bench.net("board LED");
     let (color, before) = board.lit();
-    bench.part(resistor(before), on(board.light()), between)?;
+    let (high, low) = match from {
+        Some(from) => (on(from), on(board.light())),
+        None => (on(board.light()), on(Terminal::Ground)),
+    };
+    bench.part(resistor(before), high, between)?;
     let model = soldered(color).ok_or_else(|| Problem::Unsound("the board has no LED".into()))?;
-    let board_led = bench.part(diode(model), between, on(Terminal::Ground))?;
+    let board_led = bench.part(diode(model), between, low)?;
 
     let mut heeds = Heeds::of_chip(&mut bench, chip, &pins, &nets, board_led);
     let mut parts = Vec::new();

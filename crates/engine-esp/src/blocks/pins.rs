@@ -1,6 +1,6 @@
 use protobench_contracts::{Drive, Ohm, Volt, state};
 
-use super::{Block, Signals, bit, bits};
+use super::{Block, Signals, Uses, bit, bits};
 
 /// How the pins of a chip are laid out: which signals reach which pin with
 /// nothing in between.
@@ -16,6 +16,8 @@ pub(crate) struct Map {
     /// Pins with something inside the chip on them: they are not driven from
     /// here.
     pub(crate) taken: u32,
+    /// The signals of the serial ports, of the I²C and of the SPI.
+    pub(crate) buses: &'static [std::ops::RangeInclusive<u32>],
 }
 
 /// The pins: what each is set up to do, the matrix that leads any signal to
@@ -36,10 +38,11 @@ pub(crate) struct Pins {
     straps: u32,
     /// Settings that do nothing here.
     rest: [u32; 4],
+    pub(crate) uses: Uses,
 }
 
 state!(struct Pins {
-    out, enable, level, status, conf, mux, leads_in, leads_out, straps, rest,
+    out, enable, level, status, conf, mux, leads_in, leads_out, straps, rest, uses,
 } leaves { map, supply });
 
 /// The strongest and the weakest of the four strengths a pin is set to: what
@@ -67,6 +70,7 @@ impl Pins {
             leads_out: [0x80; 32],
             straps,
             rest: [0; 4],
+            uses: Uses::default(),
         };
         pins.reset();
         pins
@@ -85,6 +89,7 @@ impl Pins {
     pub(crate) fn power(&mut self) {
         self.level = 0;
         self.rest = [0; 4];
+        self.uses = Uses::default();
         self.reset();
     }
 
@@ -151,6 +156,30 @@ impl Pins {
                 .is_none_or(|direct| bit(level, direct.0.into()))
         };
         level != bit(lead, 5)
+    }
+
+    /// The pins whose input is on and that drive nothing.
+    fn listening(&self) -> u64 {
+        u64::from(self.seen(u32::MAX) & !self.enable & !self.map.taken)
+    }
+
+    /// Whether a serial port, the I²C or the SPI has a pin.
+    pub(crate) fn is_on_bus(&self, pin: usize) -> bool {
+        let is_bus = |signal: u32| self.map.buses.iter().any(|bus| bus.contains(&signal));
+        let function = bits(self.mux[pin], 12, 3);
+        let mut direct = self.map.direct.iter();
+        if let Some(direct) =
+            direct.find(|direct| usize::from(direct.0) == pin && direct.1 == function)
+        {
+            return is_bus(direct.2.into());
+        }
+        let hears = |signal: u32| {
+            let lead = self.leads_in[signal as usize];
+            bit(lead, 6) && bits(lead, 0, 5) as usize == pin
+        };
+        function <= 1
+            && (is_bus(bits(self.leads_out[pin], 0, 8))
+                || self.map.buses.iter().cloned().flatten().any(hears))
     }
 
     /// How a pin drives, given what the peripherals do.
@@ -220,7 +249,9 @@ impl Pins {
             0 => self.rest[0] = value,
             4..=0x80 => {
                 let pin = at as usize / 4 - 1;
-                *self.mux.get_mut(pin).filter(|_| pin < self.map.count)? = value;
+                let mux = self.mux.get_mut(pin).filter(|_| pin < self.map.count)?;
+                self.uses.sets_up(pin, *mux, value);
+                *mux = value;
                 self.watch(self.level);
             }
             _ => return None,
@@ -239,7 +270,10 @@ impl Block for Pins {
             0x1c => self.rest[2],
             0x20 => self.enable,
             0x38 => self.straps,
-            0x3c => self.seen(self.level),
+            0x3c => {
+                self.uses.reads(self.listening());
+                self.seen(self.level)
+            }
             0x44 => self.status,
             0x5c => self.rings(),
             0x60 | 0x64 => 0,
@@ -272,6 +306,9 @@ impl Block for Pins {
             }
             0x74..0xf4 => {
                 self.conf[word - 0x74 / 4] = value;
+                if bits(value, 7, 3) != 0 {
+                    self.uses.waits_for(word - 0x74 / 4);
+                }
                 self.watch(self.level);
             }
             0x154..0x354 => self.leads_in[word - 0x154 / 4] = value,

@@ -24,6 +24,7 @@ mod systimer;
 mod timers;
 mod uart;
 mod usb;
+mod uses;
 mod watchdog;
 pub(crate) mod wifi;
 
@@ -50,6 +51,7 @@ pub(crate) use systimer::Systimer;
 pub(crate) use timers::Timers;
 pub(crate) use uart::Uart;
 pub(crate) use usb::{MOST, Usb};
+pub(crate) use uses::Uses;
 pub(crate) use watchdog::{Bite, Watchdog};
 pub(crate) use wifi::{Front, Wifi};
 

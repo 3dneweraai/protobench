@@ -5,7 +5,7 @@ use crate::{
     Facts, Kind, Project, Terminal,
     build::{Joined, strip},
 };
-use protobench_engine_avr::Reads;
+use protobench_contracts::Reads;
 pub(crate) use protobench_library::How;
 
 /// A way through a part, from a net to another.

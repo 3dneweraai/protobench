@@ -4,7 +4,9 @@
 use std::marker::PhantomData;
 
 use protobench_air::{AccessPoint, Air, Message, Network, NetworkSettings, Page, PointSettings};
-use protobench_contracts::{Element, EngineError, NodeId, Ohm, PinId, Span, Time, Volt};
+use protobench_contracts::{
+    Element, EngineError, NodeId, Ohm, PinId, PinUse, Reads, Span, Time, Volt,
+};
 use protobench_core::{Bench, EngineId, NetId, ProbeId};
 use protobench_engine_esp::{Chip, Esp32, Esp32c3};
 use protobench_library::ours;
@@ -96,6 +98,7 @@ on_each_chip! {
     pwm_has_the_frequency_and_the_share_it_is_told
     the_converter_reads_what_is_on_the_pin
     a_press_interrupts_the_program_when_it_comes
+    what_the_program_does_with_each_pin_is_told
     a_press_wakes_a_program_that_waits
     how_the_run_of_a_program_is_cut_changes_nothing
     a_part_on_the_two_wires_is_written_and_read
@@ -300,6 +303,31 @@ fn a_press_interrupts_the_program_when_it_comes<C: Board>() {
         (122_990..=123_001).contains(&(second - first)),
         "{first} {second}"
     );
+}
+
+fn what_the_program_does_with_each_pin_is_told<C: Board>() {
+    let mut rig = parts::<C>();
+    let does = |rig: &Rig<C>, pin: u16| -> PinUse {
+        let chip = rig.bench.engine::<C>(rig.chip).unwrap();
+        chip.pin_use(PinId(pin))
+    };
+    ready(&mut rig);
+    assert!(!does(&rig, C::LED).is_used(), "{:?}", does(&rig, C::LED));
+    assert!(!does(&rig, C::SENSOR).is_measured);
+    let button = does(&rig, C::BUTTON);
+    assert!(button.is_pulled_up && !button.was_output, "{button:?}");
+    assert_eq!(button.reads, Reads::Yes);
+    let buses = C::I2C.into_iter().chain(C::TALKS.map(|pin| pin.0));
+    for pin in buses {
+        let bus = does(&rig, pin);
+        assert!(bus.is_on_bus && !bus.is_output, "{pin} {bus:?}");
+    }
+    rig.ask("p");
+    rig.ask("a");
+    let led = does(&rig, C::LED);
+    assert!(led.is_output && led.was_raised && !led.is_on_bus, "{led:?}");
+    let sensor = does(&rig, C::SENSOR);
+    assert!(sensor.is_measured && !sensor.was_output, "{sensor:?}");
 }
 
 fn a_press_wakes_a_program_that_waits<C: Board>() {

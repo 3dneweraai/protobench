@@ -71,6 +71,10 @@ impl Built {
     pub fn snapshot(&self, to: &mut Vec<u8>) -> Result<(), BenchError> {
         State::save(&self.parts[..], to);
         self.harms.save(to);
+        if self.board.is_usb_inside() {
+            // What was typed and the chip has not: nothing on the bench has it.
+            self.serial.save(to);
+        }
         self.bench.snapshot(to)
     }
 
@@ -83,6 +87,9 @@ impl Built {
     pub fn rewind(&mut self, mut from: &[u8]) -> Result<(), BenchError> {
         State::restore(&mut self.parts[..], &mut from)?;
         self.harms.restore(&mut from)?;
+        if self.board.is_usb_inside() {
+            self.serial.restore(&mut from)?;
+        }
         self.bench.rewind(&mut from)?;
         if from.is_empty() {
             Ok(())
