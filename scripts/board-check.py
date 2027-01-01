@@ -109,7 +109,8 @@ def of_plots(own):
             if one is None or other is None:
                 # A board may have no hole without copper: KiCad gives an
                 # empty file, and nothing is sent.
-                has_none = other is None or "T1" not in other.read_text()
+                # The hour it was made is in there too, such as `T13:48`.
+                has_none = other is None or "\nT1" not in other.read_text()
                 if one is not None or layer != "NPTH.drl" or not has_none:
                     problems.append(f"{layer} is only in one: {one}, {other}")
                 continue
