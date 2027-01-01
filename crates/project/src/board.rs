@@ -485,6 +485,9 @@ mod tests {
             "program": {"flash": 1, "ram": 1, "fqbn": "a:b:c", "define": "A", "variant": "a"},
             "headers": [{"at": [0, 0], "pins": [
                 {"name": "D0", "chip": "PD0"}, {"name": "D1", "chip": "PD1"},
+                {"name": "D2", "chip": "PB2"}, {"name": "D3", "chip": "PB3"},
+                {"name": "D4", "chip": "PB4"}, {"name": "D5", "chip": "PB5"},
+                {"name": "D6", "chip": "PC4"}, {"name": "D7", "chip": "PC5"},
                 {"name": "GND", "gives": "ground"}, {"name": "5V", "gives": "supply"}
             ]}]
         }"#;
@@ -497,6 +500,7 @@ mod tests {
         for (from, to, told) in [
             ("atmega328p", "z80", "no chip called `z80`"),
             ("\"PD1\"", "\"PZ1\"", "no pin called `PZ1`"),
+            ("\"PC4\"", "\"PC3\"", "a pin of a bus of its chip"),
             ("\"5V\"", "\"12V\"", "no terminal is called `12V`"),
             ("\"red\"", "\"pink\"", "no light is `pink`"),
             (
