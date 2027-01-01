@@ -882,19 +882,21 @@ mod tests {
     }
 
     #[test]
-    fn what_is_printed_on_a_board_beside_the_breadboard_is_on_a_sheet() {
+    fn what_is_printed_on_a_board_is_on_a_sheet_where_the_picture_has_no_room() {
         let drawn = our_boards().iter().filter(|board| board.drawing.is_some());
         let (on_it, beside): (Vec<_>, Vec<_>) =
             drawn.partition(|board| matches!(board.stands, OnDesk::Breadboard(_)));
         assert!(!on_it.is_empty() && !beside.is_empty());
-        assert!(on_it.iter().all(|b| PLACES.contains_key(b.id.as_str())));
-        for board in beside {
-            assert!(!PLACES.contains_key(board.id.as_str()), "{}", board.id);
-            let labels = board
-                .drawing
-                .iter()
-                .flat_map(|drawing| drawing.labels.values());
-            for label in labels {
+        // One that came when there was no room left is on a sheet too.
+        assert!(on_it.iter().any(|b| PLACES.contains_key(b.id.as_str())));
+        assert!(beside.iter().all(|b| !PLACES.contains_key(b.id.as_str())));
+        for board in on_it.into_iter().chain(beside) {
+            let places = PLACES.get(board.id.as_str());
+            let labels = board.drawing.iter().flat_map(|drawing| &drawing.labels);
+            for (name, label) in labels {
+                if places.is_some_and(|places| places.contains_key(name.as_str())) {
+                    continue;
+                }
                 assert!(crate::sheets::label(label, 0.0).is_some(), "{}", board.id);
             }
         }

@@ -20,13 +20,15 @@ and those who use them say. What the chip itself does is
   there. The program does not know.
 
 <!-- told -->
-**Uno: 63 of 71, Nano: 61 of 71, Mega 2560: 66 of 74**
+**Uno: 103 of 126, Nano: 103 of 126, Mega 2560: 106 of 129**
 
-8 of those that run do it with another part in the place of one the bench has not, which is told of each.
+19 of those that run do it with another part in the place of one the bench has not, which is told of each.
+
+4 do nothing that is seen: of those it is only known that they compile, run and raise no problem.
 
 ## The examples of the Arduino IDE
 
-[arduino/arduino-examples](https://github.com/arduino/arduino-examples/tree/50b66a3ce1e4e5e69cd96d3af5ca41a3383b311a), CC0-1.0. Uno: 63 of 71, Nano: 61 of 71, Mega 2560: 66 of 74.
+[arduino/arduino-examples](https://github.com/arduino/arduino-examples/tree/50b66a3ce1e4e5e69cd96d3af5ca41a3383b311a), CC0-1.0. Uno: 63 of 71, Nano: 63 of 71, Mega 2560: 66 of 74.
 
 | Program | Uno | Nano | Mega 2560 |  |
 | --- | --- | --- | --- | --- |
@@ -40,7 +42,6 @@ and those who use them say. What the chip itself does is
 | [Knock.ino](https://github.com/arduino/arduino-examples/blob/50b66a3ce1e4e5e69cd96d3af5ca41a3383b311a/examples/06.Sensors/Knock/Knock.ino) | yes | yes | yes | with a knob in the place of the piezo |
 | [Memsic2125.ino](https://github.com/arduino/arduino-examples/blob/50b66a3ce1e4e5e69cd96d3af5ca41a3383b311a/examples/06.Sensors/Memsic2125/Memsic2125.ino) | yes | yes | yes | with the two pulses of the accelerometer made by generators |
 | [Ping.ino](https://github.com/arduino/arduino-examples/blob/50b66a3ce1e4e5e69cd96d3af5ca41a3383b311a/examples/06.Sensors/Ping/Ping.ino) | **no** | **no** | **no** | the bench has no Ping))), the distance sensor of three pins |
-| [barGraph.ino](https://github.com/arduino/arduino-examples/blob/50b66a3ce1e4e5e69cd96d3af5ca41a3383b311a/examples/07.Display/barGraph/barGraph.ino) | yes | **no** | yes | the one breadboard there is has no room for it beside the Nano |
 | [RowColumnScanning.ino](https://github.com/arduino/arduino-examples/blob/50b66a3ce1e4e5e69cd96d3af5ca41a3383b311a/examples/07.Display/RowColumnScanning/RowColumnScanning.ino) | **no** | **no** | **no** | the bench has no matrix of 8 × 8 LEDs |
 | [KeyboardAndMouseControl.ino](https://github.com/arduino/arduino-examples/blob/50b66a3ce1e4e5e69cd96d3af5ca41a3383b311a/examples/09.USB/KeyboardAndMouseControl/KeyboardAndMouseControl.ino) | not for it | not for it | not for it | needs a chip with USB of its own, such as that of a Leonardo |
 | [KeyboardLogout.ino](https://github.com/arduino/arduino-examples/blob/50b66a3ce1e4e5e69cd96d3af5ca41a3383b311a/examples/09.USB/Keyboard/KeyboardLogout/KeyboardLogout.ino) | not for it | not for it | not for it | needs a chip with USB of its own, such as that of a Leonardo |
@@ -50,7 +51,6 @@ and those who use them say. What the chip itself does is
 | [ButtonMouseControl.ino](https://github.com/arduino/arduino-examples/blob/50b66a3ce1e4e5e69cd96d3af5ca41a3383b311a/examples/09.USB/Mouse/ButtonMouseControl/ButtonMouseControl.ino) | not for it | not for it | not for it | needs a chip with USB of its own, such as that of a Leonardo |
 | [JoystickMouseControl.ino](https://github.com/arduino/arduino-examples/blob/50b66a3ce1e4e5e69cd96d3af5ca41a3383b311a/examples/09.USB/Mouse/JoystickMouseControl/JoystickMouseControl.ino) | not for it | not for it | not for it | needs a chip with USB of its own, such as that of a Leonardo |
 | [p03_LoveOMeter.ino](https://github.com/arduino/arduino-examples/blob/50b66a3ce1e4e5e69cd96d3af5ca41a3383b311a/examples/10.StarterKit_BasicKit/p03_LoveOMeter/p03_LoveOMeter.ino) | yes | yes | yes | with a knob in the place of the TMP36 |
-| [p07_Keyboard.ino](https://github.com/arduino/arduino-examples/blob/50b66a3ce1e4e5e69cd96d3af5ca41a3383b311a/examples/10.StarterKit_BasicKit/p07_Keyboard/p07_Keyboard.ino) | yes | **no** | yes | the one breadboard there is has no room for it beside the Nano |
 | [p09_MotorizedPinwheel.ino](https://github.com/arduino/arduino-examples/blob/50b66a3ce1e4e5e69cd96d3af5ca41a3383b311a/examples/10.StarterKit_BasicKit/p09_MotorizedPinwheel/p09_MotorizedPinwheel.ino) | yes | yes | yes | with a bipolar transistor in the place of the MOSFET, and the motor at 5 V |
 | [p10_Zoetrope.ino](https://github.com/arduino/arduino-examples/blob/50b66a3ce1e4e5e69cd96d3af5ca41a3383b311a/examples/10.StarterKit_BasicKit/p10_Zoetrope/p10_Zoetrope.ino) | **no** | **no** | **no** | the bench has no H-bridge, the L293D |
 | [p11_CrystalBall.ino](https://github.com/arduino/arduino-examples/blob/50b66a3ce1e4e5e69cd96d3af5ca41a3383b311a/examples/10.StarterKit_BasicKit/p11_CrystalBall/p11_CrystalBall.ino) | **no** | **no** | **no** | the bench has no LCD wired by its sixteen pins, only by I²C |
@@ -58,6 +58,88 @@ and those who use them say. What the chip itself does is
 | [p13_TouchSensorLamp.ino](https://github.com/arduino/arduino-examples/blob/50b66a3ce1e4e5e69cd96d3af5ca41a3383b311a/examples/10.StarterKit_BasicKit/p13_TouchSensorLamp/p13_TouchSensorLamp.ino) | **no** | **no** | **no** | its library, CapacitiveSensor, is not among those of the bench |
 | [p15_HackingButtons.ino](https://github.com/arduino/arduino-examples/blob/50b66a3ce1e4e5e69cd96d3af5ca41a3383b311a/examples/10.StarterKit_BasicKit/p15_HackingButtons/p15_HackingButtons.ino) | yes | yes | yes | with an LED in the place of the one inside the optocoupler |
 | [ArduinoISP.ino](https://github.com/arduino/arduino-examples/blob/50b66a3ce1e4e5e69cd96d3af5ca41a3383b311a/examples/11.ArduinoISP/ArduinoISP/ArduinoISP.ino) | **no** | **no** | **no** | the bench has no second chip to be programmed |
+
+## EEPROM, SoftwareSerial, SPI, Wire
+
+[arduino/ArduinoCore-avr](https://github.com/arduino/ArduinoCore-avr/tree/86df345b3cf46754a5db38fb983ec2808ce31303), LGPL-2.1. Uno: 11 of 19, Nano: 11 of 19, Mega 2560: 10 of 18.
+
+| Program | Uno | Nano | Mega 2560 |  |
+| --- | --- | --- | --- | --- |
+| [SoftwareSerialExample.ino](https://github.com/arduino/ArduinoCore-avr/blob/86df345b3cf46754a5db38fb983ec2808ce31303/libraries/SoftwareSerial/examples/SoftwareSerialExample/SoftwareSerialExample.ino) | yes | yes | yes | with a generator that sends what the other device would |
+| [TwoPortReceive.ino](https://github.com/arduino/ArduinoCore-avr/blob/86df345b3cf46754a5db38fb983ec2808ce31303/libraries/SoftwareSerial/examples/TwoPortReceive/TwoPortReceive.ino) | yes | yes | not for it | with a generator that sends what the other device would; asks for other pins on a Mega, whose D8 cannot receive |
+| [BarometricPressureSensor.ino](https://github.com/arduino/ArduinoCore-avr/blob/86df345b3cf46754a5db38fb983ec2808ce31303/libraries/SPI/examples/BarometricPressureSensor/BarometricPressureSensor.ino) | **no** | **no** | **no** | the bench has no SCP1000 |
+| [DigitalPotControl.ino](https://github.com/arduino/ArduinoCore-avr/blob/86df345b3cf46754a5db38fb983ec2808ce31303/libraries/SPI/examples/DigitalPotControl/DigitalPotControl.ino) | **no** | **no** | **no** | the bench has no AD5206 |
+| [digital_potentiometer.ino](https://github.com/arduino/ArduinoCore-avr/blob/86df345b3cf46754a5db38fb983ec2808ce31303/libraries/Wire/examples/digital_potentiometer/digital_potentiometer.ino) | **no** | **no** | **no** | the bench has no AD5171 |
+| [master_reader.ino](https://github.com/arduino/ArduinoCore-avr/blob/86df345b3cf46754a5db38fb983ec2808ce31303/libraries/Wire/examples/master_reader/master_reader.ino) | **no** | **no** | **no** | needs a second Arduino, and there is one on the bench |
+| [master_writer.ino](https://github.com/arduino/ArduinoCore-avr/blob/86df345b3cf46754a5db38fb983ec2808ce31303/libraries/Wire/examples/master_writer/master_writer.ino) | **no** | **no** | **no** | needs a second Arduino, and there is one on the bench |
+| [SFRRanger_reader.ino](https://github.com/arduino/ArduinoCore-avr/blob/86df345b3cf46754a5db38fb983ec2808ce31303/libraries/Wire/examples/SFRRanger_reader/SFRRanger_reader.ino) | **no** | **no** | **no** | the bench has no SRF10 |
+| [slave_receiver.ino](https://github.com/arduino/ArduinoCore-avr/blob/86df345b3cf46754a5db38fb983ec2808ce31303/libraries/Wire/examples/slave_receiver/slave_receiver.ino) | **no** | **no** | **no** | is called by another master, and that side of the I²C of the chip is not simulated |
+| [slave_sender.ino](https://github.com/arduino/ArduinoCore-avr/blob/86df345b3cf46754a5db38fb983ec2808ce31303/libraries/Wire/examples/slave_sender/slave_sender.ino) | **no** | **no** | **no** | needs a second Arduino, and there is one on the bench |
+
+## Servo
+
+[arduino-libraries/Servo](https://github.com/arduino-libraries/Servo/tree/2862ad9864d0dda5669b264857deafbba624940d), LGPL-2.1. Uno: 2 of 2, Nano: 2 of 2, Mega 2560: 2 of 2.
+
+## DHT sensor library
+
+[adafruit/DHT-sensor-library](https://github.com/adafruit/DHT-sensor-library/tree/f7d625462e6033f373e51f8c67f88fc429535b47), MIT. Uno: 2 of 2, Nano: 2 of 2, Mega 2560: 2 of 2.
+
+## Encoder
+
+[PaulStoffregen/Encoder](https://github.com/PaulStoffregen/Encoder/tree/c7627dd2fea62b3585154e430f3c036653a5c745), MIT. Uno: 4 of 4, Nano: 4 of 4, Mega 2560: 4 of 4.
+
+## Keypad
+
+[Chris--A/Keypad](https://github.com/Chris--A/Keypad/tree/801285059681542c43d35fb56c3847c11ce0023f), GPL-3.0. Uno: 7 of 7, Nano: 7 of 7, Mega 2560: 7 of 7.
+
+## LiquidCrystal I2C
+
+[johnrickman/LiquidCrystal_I2C](https://github.com/johnrickman/LiquidCrystal_I2C/tree/738765e388816fb2a687d40436cd2604febce1b1), which tells no license. Uno: 3 of 3, Nano: 3 of 3, Mega 2560: 3 of 3.
+
+| Program | Uno | Nano | Mega 2560 |  |
+| --- | --- | --- | --- | --- |
+| [CustomChars.pde](https://github.com/johnrickman/LiquidCrystal_I2C/blob/738765e388816fb2a687d40436cd2604febce1b1/examples/CustomChars/CustomChars.pde) | yes | yes | yes | with a display of two lines of 16 in the place of one of four of 20 |
+| [HelloWorld.pde](https://github.com/johnrickman/LiquidCrystal_I2C/blob/738765e388816fb2a687d40436cd2604febce1b1/examples/HelloWorld/HelloWorld.pde) | yes | yes | yes | with a display of two lines of 16 in the place of one of four of 20 |
+| [SerialDisplay.pde](https://github.com/johnrickman/LiquidCrystal_I2C/blob/738765e388816fb2a687d40436cd2604febce1b1/examples/SerialDisplay/SerialDisplay.pde) | yes | yes | yes | with a display of two lines of 16 in the place of one of four of 20 |
+
+## NewPing
+
+[https://bitbucket.org/teckel12/arduino-new-ping](https://bitbucket.org/teckel12/arduino-new-ping/tree/8619f2b1fcfe4c28b239c7b65b744a8f49cd2d3e), to be used as it is. Uno: 5 of 5, Nano: 5 of 5, Mega 2560: 6 of 6.
+
+| Program | Uno | Nano | Mega 2560 |  |
+| --- | --- | --- | --- | --- |
+| [NewPing15SensorsTimer.ino](https://bitbucket.org/teckel12/arduino-new-ping/blob/8619f2b1fcfe4c28b239c7b65b744a8f49cd2d3e/examples/NewPing15SensorsTimer/NewPing15SensorsTimer.ino) | not for it | not for it | yes | is for the Mega, which has thirty pins for it |
+
+## Adafruit NeoPixel
+
+[adafruit/Adafruit_NeoPixel](https://github.com/adafruit/Adafruit_NeoPixel/tree/3a8bb927cfe1106f7c66856b18a5fbd7fedffa45), LGPL-3.0. Uno: 6 of 7, Nano: 6 of 7, Mega 2560: 6 of 7.
+
+| Program | Uno | Nano | Mega 2560 |  |
+| --- | --- | --- | --- | --- |
+| [buttoncycler.ino](https://github.com/adafruit/Adafruit_NeoPixel/blob/3a8bb927cfe1106f7c66856b18a5fbd7fedffa45/examples/buttoncycler/buttoncycler.ino) | yes | yes | yes | with eight lights in the place of 16 |
+| [RGBWstrandtest.ino](https://github.com/adafruit/Adafruit_NeoPixel/blob/3a8bb927cfe1106f7c66856b18a5fbd7fedffa45/examples/RGBWstrandtest/RGBWstrandtest.ino) | **no** | **no** | **no** | the bench has no lights with a white of their own |
+| [simple_new_operator.ino](https://github.com/adafruit/Adafruit_NeoPixel/blob/3a8bb927cfe1106f7c66856b18a5fbd7fedffa45/examples/simple_new_operator/simple_new_operator.ino) | yes | yes | yes | with eight lights in the place of 16 |
+| [simple.ino](https://github.com/adafruit/Adafruit_NeoPixel/blob/3a8bb927cfe1106f7c66856b18a5fbd7fedffa45/examples/simple/simple.ino) | yes | yes | yes | with eight lights in the place of 16 |
+| [StrandtestArduinoBLECallback.ino](https://github.com/adafruit/Adafruit_NeoPixel/blob/3a8bb927cfe1106f7c66856b18a5fbd7fedffa45/examples/StrandtestArduinoBLECallback/StrandtestArduinoBLECallback.ino) | not for it | not for it | not for it | needs a chip with Bluetooth |
+| [StrandtestArduinoBLE.ino](https://github.com/adafruit/Adafruit_NeoPixel/blob/3a8bb927cfe1106f7c66856b18a5fbd7fedffa45/examples/StrandtestArduinoBLE/StrandtestArduinoBLE.ino) | not for it | not for it | not for it | needs a chip with Bluetooth |
+| [StrandtestBLE_nodelay.ino](https://github.com/adafruit/Adafruit_NeoPixel/blob/3a8bb927cfe1106f7c66856b18a5fbd7fedffa45/examples/StrandtestBLE_nodelay/StrandtestBLE_nodelay.ino) | not for it | not for it | not for it | needs a chip with Bluetooth |
+| [StrandtestBLE.ino](https://github.com/adafruit/Adafruit_NeoPixel/blob/3a8bb927cfe1106f7c66856b18a5fbd7fedffa45/examples/StrandtestBLE/StrandtestBLE.ino) | not for it | not for it | not for it | needs a chip with Bluetooth |
+| [strandtest_nodelay.ino](https://github.com/adafruit/Adafruit_NeoPixel/blob/3a8bb927cfe1106f7c66856b18a5fbd7fedffa45/examples/strandtest_nodelay/strandtest_nodelay.ino) | yes | yes | yes | with eight lights in the place of 60 |
+| [strandtest.ino](https://github.com/adafruit/Adafruit_NeoPixel/blob/3a8bb927cfe1106f7c66856b18a5fbd7fedffa45/examples/strandtest/strandtest.ino) | yes | yes | yes | with eight lights in the place of 60 |
+| [strandtest_wheel.ino](https://github.com/adafruit/Adafruit_NeoPixel/blob/3a8bb927cfe1106f7c66856b18a5fbd7fedffa45/examples/strandtest_wheel/strandtest_wheel.ino) | yes | yes | yes | with eight lights in the place of 60 |
+
+## Adafruit SSD1306
+
+[adafruit/Adafruit_SSD1306](https://github.com/adafruit/Adafruit_SSD1306/tree/67dee7c809a9b1442362f1ba331cf4105e222526), BSD-3-Clause. Uno: 0 of 6, Nano: 0 of 6, Mega 2560: 0 of 6.
+
+| Program | Uno | Nano | Mega 2560 |  |
+| --- | --- | --- | --- | --- |
+| [OLED_featherwing.ino](https://github.com/adafruit/Adafruit_SSD1306/blob/67dee7c809a9b1442362f1ba331cf4105e222526/examples/OLED_featherwing/OLED_featherwing.ino) | **no** | **no** | **no** | the bench has no OLED of 128 × 32, and the one of 64 rows is not simulated driven as one of 32 |
+| [ssd1306_128x32_i2c.ino](https://github.com/adafruit/Adafruit_SSD1306/blob/67dee7c809a9b1442362f1ba331cf4105e222526/examples/ssd1306_128x32_i2c/ssd1306_128x32_i2c.ino) | **no** | **no** | **no** | the bench has no OLED of 128 × 32, and the one of 64 rows is not simulated driven as one of 32 |
+| [ssd1306_128x32_spi.ino](https://github.com/adafruit/Adafruit_SSD1306/blob/67dee7c809a9b1442362f1ba331cf4105e222526/examples/ssd1306_128x32_spi/ssd1306_128x32_spi.ino) | **no** | **no** | **no** | the OLED of the bench is one of I²C |
+| [ssd1306_128x64_i2c.ino](https://github.com/adafruit/Adafruit_SSD1306/blob/67dee7c809a9b1442362f1ba331cf4105e222526/examples/ssd1306_128x64_i2c/ssd1306_128x64_i2c.ino) | **no** | **no** | **no** | asks for an OLED at the address 0x3D, and the one of the bench is at 0x3C |
+| [ssd1306_128x64_spi.ino](https://github.com/adafruit/Adafruit_SSD1306/blob/67dee7c809a9b1442362f1ba331cf4105e222526/examples/ssd1306_128x64_spi/ssd1306_128x64_spi.ino) | **no** | **no** | **no** | the OLED of the bench is one of I²C |
+| [ssd1306_64x32_i2c.ino](https://github.com/adafruit/Adafruit_SSD1306/blob/67dee7c809a9b1442362f1ba331cf4105e222526/examples/ssd1306_64x32_i2c/ssd1306_64x32_i2c.ino) | **no** | **no** | **no** | the bench has no OLED of 64 × 32 |
 <!-- /told -->
 
 ## Try them
