@@ -432,8 +432,10 @@ impl Symbol {
         let is_said = !written.reads.is_empty();
         let form = match (written.lies, written.fixed) {
             (Some(lies), None) if legs.len() == 2 && !is_said => Form::Lies(lies),
-            _ if legs.len() == 2 => {
-                return Err("a part of two legs `lies` along a line, and nothing else".into());
+            _ if legs.len() == 2 && !is_said => {
+                return Err(
+                    "a part of two legs `lies` along a line, or is a box by `reads`".into(),
+                );
             }
             (None, Some(fixed)) if !is_said => Form::Fixed(fixed.read(legs)?),
             (None, None) => {

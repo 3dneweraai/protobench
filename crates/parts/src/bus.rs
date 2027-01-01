@@ -42,7 +42,13 @@ pub trait Device: fmt::Debug + Send {
     fn answers(&self, address: u8) -> bool;
 
     /// A master called it; `reads` if to read from it.
-    fn called(&mut self, _at: Time, _reads: bool) {}
+    ///
+    /// # Errors
+    ///
+    /// Returns why it goes no further.
+    fn called(&mut self, _at: Time, _reads: bool) -> Result<(), EngineError> {
+        Ok(())
+    }
 
     /// A byte the master sent. `false` refuses it, and the rest until the
     /// master lets go.
@@ -52,7 +58,13 @@ pub trait Device: fmt::Debug + Send {
     fn give(&mut self, at: Time) -> Result<u8, EngineError>;
 
     /// The master let go of it: a STOP, or a START again.
-    fn released(&mut self, _at: Time) {}
+    ///
+    /// # Errors
+    ///
+    /// Returns why it goes no further.
+    fn released(&mut self, _at: Time) -> Result<(), EngineError> {
+        Ok(())
+    }
 
     /// When it next does something by itself, if it ever does, and the
     /// doing of it. Nothing of it shows on the bus, but its own pin may move.
@@ -261,10 +273,11 @@ impl<D: Device> I2c<D> {
         self.next = Some((at + Self::HOLD, pulls));
     }
 
-    fn let_go(&mut self, at: Time) {
+    fn let_go(&mut self, at: Time) -> Result<(), EngineError> {
         if std::mem::take(&mut self.called) {
-            self.device.released(at);
+            self.device.released(at)?;
         }
+        Ok(())
     }
 
     /// SCL went up: a bit counts.
@@ -290,7 +303,7 @@ impl<D: Device> I2c<D> {
                 let (address, reads) = (self.shift >> 1, self.shift & 1 == 1);
                 if self.device.answers(address) {
                     self.called = true;
-                    self.device.called(at, reads);
+                    self.device.called(at, reads)?;
                     self.drive(at, true);
                     self.state = State::Answers { reads };
                 } else {
@@ -406,7 +419,7 @@ impl<D: Device + 'static> Engine for I2c<D> {
         let [sda, scl] = self.high;
         if scl && before[1] && sda != before[0] {
             // SDA moved with SCL up: a START as it falls, a STOP as it rises.
-            self.let_go(at);
+            self.let_go(at)?;
             self.state = if sda {
                 State::Idle
             } else {

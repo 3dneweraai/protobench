@@ -457,10 +457,11 @@ impl Device for Clock {
         address == Self::ADDRESS
     }
 
-    fn called(&mut self, at: Time, reads: bool) {
+    fn called(&mut self, at: Time, reads: bool) -> Result<(), EngineError> {
         self.pass(at);
         self.latched = self.time();
         self.is_told = reads;
+        Ok(())
     }
 
     fn take(&mut self, at: Time, byte: u8) -> Result<bool, EngineError> {
