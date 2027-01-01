@@ -49,3 +49,9 @@ pub(super) const REFUSES: usize = SHOWN + 8;
 pub(super) const PULSES: usize = REFUSES + 8;
 /// How long the block is.
 pub(super) const SIZE: usize = PULSES + 8;
+
+/// After the block of one that hears what `leaves`: for each of those, in their
+/// order, 24 bytes of three `f64`. The first is what it is at, which the bench
+/// writes; then from where to where it is nothing to the part.
+pub(super) const LEAVES: usize = SIZE;
+pub(super) const LEAVE: usize = 24;

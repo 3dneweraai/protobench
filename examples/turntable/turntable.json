@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "name": "Turntable",
+  "license": "CERN-OHL-P-2.0",
+  "author": "3D New Era AI",
+  "firmware": "turntable.hex",
+  "parts": [
+    {"id": "S1", "kind": "button", "legs": ["f5", "e7"]},
+    {"id": "M1", "kind": "stepper", "legs": ["c16", "c17", "c18", "c19", "c20", "c21"]}
+  ],
+  "wires": [
+    {"from": "D2", "to": "j5", "color": "#3f7fd9"},
+    {"from": "a7", "to": "B-7", "color": "#2b2d31"},
+    {"from": "D8", "to": "e16", "color": "#e0a526"},
+    {"from": "D9", "to": "e17", "color": "#3aa861"},
+    {"from": "D10", "to": "e18", "color": "#3f7fd9"},
+    {"from": "D11", "to": "e19", "color": "#b45bd0"},
+    {"from": "a20", "to": "B-20", "color": "#2b2d31"},
+    {"from": "a21", "to": "B+21", "color": "#d83a34"},
+    {"from": "GND", "to": "B-1", "color": "#2b2d31"},
+    {"from": "5V", "to": "B+2", "color": "#d83a34"}
+  ]
+}

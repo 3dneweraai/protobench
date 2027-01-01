@@ -344,6 +344,20 @@ const FREE: [[f32; 4]; 4] = [
 /// Between two of them: each is painted a little past its edges.
 pub(crate) const APART: f32 = 1.0;
 
+/// The parts and the boards whose labels were the first in the picture. They
+/// stay where they are, so that what is drawn with them looks the same when
+/// others come: those take what room is left, and then go on a sheet.
+const FIRST: [&str; 8] = [
+    "distance_sensor",
+    "encoder",
+    "keypad",
+    "nano",
+    "oled",
+    "relay",
+    "shift_register",
+    "transistor",
+];
+
 /// Each part of ours by its name, and each board of ours that stands on the
 /// breadboard, with what they look like. What is printed on one that is beside
 /// it takes a sheet of its own: see `sheets`.
@@ -357,16 +371,21 @@ fn drawings() -> impl Iterator<Item = (&'static String, &'static Drawing)> {
 /// A label of a part, and where its top left corner is in the picture.
 type Placed = (&'static Label, f32, f32);
 
-/// Where each label of our parts and boards is, by the name of the part or the
-/// board and by its own.
+/// Where each label of our parts and boards is that there is room for, by the
+/// name of the part or the board and by its own.
 static PLACES: LazyLock<BTreeMap<&str, BTreeMap<&str, Placed>>> = LazyLock::new(|| {
     let labels = |(id, drawing): (&'static String, &'static Drawing)| {
         let labels = drawing.labels.iter();
         labels.map(|(name, label)| (id.as_str(), name.as_str(), label))
     };
     let mut all: Vec<_> = drawings().flat_map(labels).collect();
-    // The tallest first: each row is as tall as its first.
-    all.sort_by(|a, b| b.2.size[1].total_cmp(&a.2.size[1]));
+    // Those that were there, and then the tallest: each row is as tall as its
+    // first.
+    all.sort_by(|a, b| {
+        let [came_later, other] = [a.0, b.0].map(|id| !FIRST.contains(&id));
+        let taller = b.2.size[1].total_cmp(&a.2.size[1]);
+        came_later.cmp(&other).then(taller)
+    });
     let mut places: BTreeMap<&str, BTreeMap<&str, Placed>> = BTreeMap::new();
     let mut free = FREE.iter();
     let mut room = [0.0; 4];
@@ -406,7 +425,7 @@ pub(crate) fn near(number: f64) -> f32 {
 
 /// The corners of a label of ours, by the name of its part or its board and by
 /// its own, so much inside its edges: top left, bottom left, bottom right, top
-/// right.
+/// right. None when there was no room for it: it goes on a sheet.
 pub(crate) fn label(id: &str, name: &str, inset: f32) -> Option<[[f32; 2]; 4]> {
     let (label, left, top) = PLACES.get(id)?.get(name)?;
     let sheet = Sheet {
@@ -783,42 +802,101 @@ pub(crate) fn halves(full: Vec<u8>, side: u16) -> Vec<Vec<u8>> {
 mod tests {
     use super::*;
 
+    /// Where a label of the first parts is in the picture.
+    const WERE: [(&str, &str, f32, f32); 28] = [
+        ("nano", "lights", 85.0, 57.0),
+        ("relay", "name", 88.0, 57.0),
+        ("shift_register", "name", 85.0, 66.5),
+        ("keypad", "key_1", 105.0, 66.5),
+        ("keypad", "key_10", 85.0, 73.5),
+        ("keypad", "key_11", 92.0, 73.5),
+        ("keypad", "key_12", 99.0, 73.5),
+        ("keypad", "key_13", 106.0, 73.5),
+        ("keypad", "key_14", 85.0, 79.5),
+        ("keypad", "key_15", 92.0, 79.5),
+        ("keypad", "key_16", 99.0, 79.5),
+        ("keypad", "key_2", 106.0, 79.5),
+        ("keypad", "key_3", 85.0, 85.5),
+        ("keypad", "key_4", 92.0, 85.5),
+        ("keypad", "key_5", 99.0, 85.5),
+        ("keypad", "key_6", 106.0, 85.5),
+        ("keypad", "key_7", 85.0, 91.5),
+        ("keypad", "key_8", 92.0, 91.5),
+        ("keypad", "key_9", 99.0, 91.5),
+        ("transistor", "name", 106.0, 91.5),
+        ("distance_sensor", "name", 85.0, 97.5),
+        ("encoder", "names", 95.5, 97.5),
+        ("oled", "names", 85.0, 101.0),
+        ("nano", "name", 96.5, 101.0),
+        ("nano", "back_left", 85.0, 104.0),
+        ("nano", "back_right", 85.0, 106.5),
+        ("nano", "front_left", 85.0, 109.0),
+        ("nano", "front_right", 85.0, 111.5),
+    ];
+
     #[test]
-    fn every_label_of_our_parts_has_its_own_place_in_the_picture() {
-        let mut all: Vec<[f32; 4]> = Vec::new();
+    fn every_label_of_ours_has_its_own_place_in_the_picture_or_on_a_sheet() {
+        let is_over =
+            |a: &[f32; 4], b: &[f32; 4]| a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+        let tags = Tag::ALL.map(Tag::place);
+        let tags = tags.map(|[left, top, wide, tall]| [left, top, left + wide, top + tall]);
+        let breadboard = [0.0, 0.0, 83.5, 109.5];
+        let (mut all, mut on_sheets) = (Vec::new(), Vec::new());
         for (id, drawing) in drawings() {
             for (name, label) in &drawing.labels {
-                let (_, left, top) = PLACES[id.as_str()][name.as_str()];
+                let places = PLACES.get(id.as_str());
+                let Some((_, left, top)) = places.and_then(|places| places.get(name.as_str()))
+                else {
+                    // Its top left and its bottom right, as it is drawn.
+                    let corners = crate::sheets::label(label, 0.0);
+                    let Some([[left, top], _, [right, bottom], _]) = corners else {
+                        panic!("there is no room left for {id} {name}");
+                    };
+                    let own = [left, top, right, bottom];
+                    assert!(right <= -1.0, "{id} {name}");
+                    assert!(!on_sheets.iter().any(|b| is_over(&own, b)), "{id} {name}");
+                    on_sheets.push(own);
+                    continue;
+                };
                 let [wide, tall] = label.size.map(near);
-                let own = [left, top, left + wide, top + tall];
-                let is_over =
-                    |b: &[f32; 4]| own[0] < b[2] && b[0] < own[2] && own[1] < b[3] && b[1] < own[3];
-                let (tags, sheets) = (Tag::ALL.map(Tag::place), [[0.0, 0.0, 83.5, 109.5]]);
-                let tags = tags.map(|[left, top, wide, tall]| [left, top, left + wide, top + tall]);
-                let taken = all.iter().chain(&tags);
-                assert!(!taken.clone().any(is_over), "{id} {name}");
-                let is_beside = |b: &[f32; 4]| top < 55.0 || !is_over(b);
-                assert!(sheets.iter().all(is_beside), "{id} {name}");
+                let own = [*left, *top, left + wide, top + tall];
+                let mut taken = all.iter().chain(&tags);
+                assert!(!taken.any(|b| is_over(&own, b)), "{id} {name}");
+                assert!(*top < 55.0 || !is_over(&own, &breadboard), "{id} {name}");
                 all.push(own);
             }
         }
-        assert!(all.len() > 20);
+        assert!(all.len() >= WERE.len());
+    }
+
+    /// A project that was there is drawn as it was.
+    #[test]
+    fn the_first_labels_are_where_they_were() {
+        for (id, name, left, top) in WERE {
+            let (_, now_left, now_top) = PLACES[id][name];
+            assert_eq!([now_left, now_top], [left, top], "{id} {name}");
+        }
+        let first = drawings().filter(|(id, _)| FIRST.contains(&id.as_str()));
+        let count: usize = first.map(|(_, drawing)| drawing.labels.len()).sum();
+        assert_eq!(count, WERE.len());
     }
 
     #[test]
-    fn what_is_printed_on_a_board_beside_the_breadboard_is_on_a_sheet() {
+    fn what_is_printed_on_a_board_is_on_a_sheet_where_the_picture_has_no_room() {
         let drawn = our_boards().iter().filter(|board| board.drawing.is_some());
         let (on_it, beside): (Vec<_>, Vec<_>) =
             drawn.partition(|board| matches!(board.stands, OnDesk::Breadboard(_)));
         assert!(!on_it.is_empty() && !beside.is_empty());
-        assert!(on_it.iter().all(|b| PLACES.contains_key(b.id.as_str())));
-        for board in beside {
-            assert!(!PLACES.contains_key(board.id.as_str()), "{}", board.id);
-            let labels = board
-                .drawing
-                .iter()
-                .flat_map(|drawing| drawing.labels.values());
-            for label in labels {
+        // One that came when there was no room left is on a sheet too.
+        assert!(on_it.iter().any(|b| PLACES.contains_key(b.id.as_str())));
+        assert!(beside.iter().all(|b| !PLACES.contains_key(b.id.as_str())));
+        for board in on_it.into_iter().chain(beside) {
+            let places = PLACES.get(board.id.as_str());
+            let labels = board.drawing.iter().flat_map(|drawing| &drawing.labels);
+            for (name, label) in labels {
+                if places.is_some_and(|places| places.contains_key(name.as_str())) {
+                    continue;
+                }
                 assert!(crate::sheets::label(label, 0.0).is_some(), "{}", board.id);
             }
         }

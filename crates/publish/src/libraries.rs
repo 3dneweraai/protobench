@@ -173,7 +173,7 @@ impl Bring {
         // put on the bench.
         let read = pin.check().map_err(NotThis::Wrong);
         read.and_then(|()| check_pinned(&pin, &file))
-            .map_err(|wrong| Problem::NotALibrary(wrong.to_string()))?;
+            .map_err(Problem::from)?;
         Ok(Step::Done(Brought { pin, file }))
     }
 }
@@ -311,6 +311,20 @@ mod tests {
         github.push_bytes(LAMPS, FILE, b"hello");
         let wrong = bring(&mut github, Bring::new(LAMPS, None, None).unwrap()).unwrap_err();
         assert!(matches!(wrong, Problem::NotALibrary(_)), "{wrong}");
+        // One that says something that is not known yet.
+        let packed = library("One");
+        let files = unpack(&packed).unwrap().into_iter();
+        let mut files: BTreeMap<String, Vec<u8>> = files
+            .map(|(path, bytes)| (path.to_owned(), bytes.to_vec()))
+            .collect();
+        let said = files.get_mut("library.json").unwrap();
+        said.splice(..1, *b"{\"said_later\": 1,");
+        github.push_bytes(LAMPS, FILE, &pack(&files).unwrap());
+        let wrong = bring(&mut github, Bring::new(LAMPS, None, None).unwrap()).unwrap_err();
+        assert!(
+            matches!(&wrong, Problem::ANewerLibrary(why) if why.contains("said_later")),
+            "{wrong}"
+        );
         assert!(matches!(
             Bring::new("ada/../bob", None, None),
             Err(Problem::NotAnAddress(_))

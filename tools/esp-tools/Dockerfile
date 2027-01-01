@@ -92,7 +92,11 @@ RUN printf '%s\n' \
     && cli=/opt/arduino/arduino-cli \
     && $cli lib update-index \
     && cut -d'|' -f1 /opt/arduino/libraries | while read -r library; do \
-        $cli lib install --no-deps "$library" || exit 1; \
+        for again in 1 2 3 4; do \
+            timeout 120 $cli lib install --no-deps "$library" && continue 2; \
+            sleep 10; \
+        done; \
+        exit 1; \
     done \
     && rm -rf /opt/arduino/user/libraries/*/examples /opt/arduino/downloads \
         /opt/arduino/data/library_index.json.sig \

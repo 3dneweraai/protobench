@@ -62,6 +62,15 @@ Protobench: build a circuit, run its firmware and see it work, in 3D.
         with 0 when all is well, with 1 when something is not, and with 2
         when that could not be told.
 
+    protobench library new <folder>
+    protobench library try [folder] [project.json]
+    protobench library pack [folder]
+    protobench library check [folder]
+        For whoever writes parts. new starts a library with a part that
+        works, try builds it and opens the window on a project of its
+        bench/, pack writes the one file it is published as, and check says
+        whether it is fit for a version. docs/your-own-parts.md is the guide.
+
     protobench mcp
         Serves the bench to an assistant, by the Model Context Protocol on
         standard input and output: it builds circuits, writes their firmware
@@ -97,6 +106,11 @@ Protobench: build a circuit, run its firmware and see it work, in 3D.
             Some("shot") => shot(args)?,
             Some(command @ ("test" | "run" | "check" | "build")) => {
                 return Ok(protobench::trial(command, args));
+            }
+            Some("library") => {
+                if !protobench::library(args)? {
+                    return Ok(ExitCode::FAILURE);
+                }
             }
             Some("mcp") => protobench::serve(&args.collect::<Vec<_>>())?,
             // It ends in failure where an assistant could not compile.

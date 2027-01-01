@@ -262,6 +262,11 @@ impl Bench {
         self.now
     }
 
+    /// Whether what is on it was joined, which its first run does.
+    pub fn is_wired(&self) -> bool {
+        self.wired
+    }
+
     /// How many times it went to another instant with [`Bench::rewind`], and to
     /// which the last time. Who writes down what it does tells by it that what
     /// comes next does not follow what came before.

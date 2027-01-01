@@ -5,7 +5,7 @@ use protobench_contracts::{PinUse, Time};
 use protobench_core::{BenchError, Tally};
 
 use crate::{
-    Built, CHIP_LIMIT, Did, Project, Reversed, SUPPLY_LIMIT, Terminal,
+    Built, CHIP_LIMIT, Did, PIN_VOLTS, Project, Reversed, SUPPLY_LIMIT, Terminal,
     lately::{BACK, History},
 };
 
@@ -73,6 +73,10 @@ pub struct Record {
     parts: Vec<Worst>,
     /// How far each electrolytic capacitor went the wrong way.
     reversed: Vec<Worst>,
+    /// The volts each module was fed with, and each pin was at, over what they
+    /// stand.
+    fed: Vec<Worst>,
+    volts: Vec<(Terminal, Worst)>,
     pins: Vec<(Terminal, Worst)>,
     chip: Worst,
     supply: Worst,
@@ -96,10 +100,19 @@ impl Record {
         self.note_now(built);
         self.parts.resize(project.parts.len(), Worst::default());
         self.reversed.resize(project.parts.len(), Worst::default());
+        self.fed.resize(project.parts.len(), Worst::default());
+        for (n, (part, fed)) in project.parts.iter().zip(&mut self.fed).enumerate() {
+            if let Some(limit) = part.kind.package().most_volts() {
+                let volts = built.voltage(n);
+                fed.hold((volts > limit).then_some(volts), now);
+            }
+        }
         let worst = self.parts.iter_mut().zip(&mut self.reversed);
         for (n, (part, (worst, reversed))) in project.parts.iter().zip(worst).enumerate() {
             let has_limit = part.kind.limit().is_some();
-            let share = if has_limit { RUSH } else { SHORTS };
+            // What feeds the others gives a rush too, and goes on.
+            let is_rush = has_limit && part.kind.package().feeds().is_none();
+            let share = if is_rush { RUSH } else { SHORTS };
             for way in did.parts.get(n).into_iter().flat_map(|did| &did.ways) {
                 if part.kind.package().limits.by_heat {
                     let steady = steady(way);
@@ -117,10 +130,15 @@ impl Record {
 
         let nothing = (Terminal::Ground, Worst::default());
         self.pins.resize(did.pins.len(), nothing);
+        self.volts.resize(did.pins.len(), nothing);
         let (mut given, mut taken) = (0.0, 0.0);
-        for ((pin, worst), did) in self.pins.iter_mut().zip(&did.pins) {
+        let worst = self.pins.iter_mut().zip(&mut self.volts);
+        for (((pin, worst), volts), did) in worst.zip(&did.pins) {
             *pin = did.pin;
             worst.note(&did.current, RUSH, now);
+            let most = did.volts.most;
+            *volts = (did.pin, volts.1);
+            volts.1.hold((most > PIN_VOLTS).then_some(most), now);
             let seconds = did.current.span.as_secs_f64();
             if seconds > 0.0 {
                 // The chip has a limit for what its pins give and another
@@ -179,6 +197,8 @@ impl Record {
             now: self.now,
             parts: self.parts.clone(),
             reversed: self.reversed.clone(),
+            fed: self.fed.clone(),
+            volts: self.volts.clone(),
             pins: self.pins.clone(),
             chip: self.chip,
             supply: self.supply,
@@ -200,7 +220,9 @@ impl Record {
         };
         // What was over its limit is not told of for ever.
         let both = then.parts.iter_mut().chain(&mut then.reversed);
-        let pins = then.pins.iter_mut().map(|(_, worst)| worst);
+        let both = both.chain(&mut then.fed);
+        let pins = then.pins.iter_mut().chain(&mut then.volts);
+        let pins = pins.map(|(_, worst)| worst);
         let all = both.chain(pins).chain([&mut then.chip, &mut then.supply]);
         for worst in all {
             worst.hold(None, now);
@@ -218,13 +240,19 @@ impl Record {
     /// the same.
     pub fn facts(&self) -> Facts {
         let most = |all: &[Worst]| all.iter().map(|worst| worst.most()).collect();
-        let pins = self.pins.iter();
+        let over = |all: &[(Terminal, Worst)]| {
+            let all = all.iter();
+            all.filter_map(|(at, worst)| Some((*at, worst.most()?)))
+                .collect()
+        };
         Facts {
             is_awake: self.now >= AWAKE,
             uses: self.uses.clone(),
             parts: most(&self.parts),
             reversed: most(&self.reversed),
-            pins: pins.filter_map(|(p, w)| Some((*p, w.most()?))).collect(),
+            fed: most(&self.fed),
+            volts: over(&self.volts),
+            pins: over(&self.pins),
             chip: self.chip.most(),
             supply: self.supply.most(),
             burnt: self.burnt.clone(),
@@ -243,6 +271,9 @@ pub struct Facts {
     uses: Vec<(Terminal, PinUse)>,
     parts: Vec<Option<f64>>,
     reversed: Vec<Option<f64>>,
+    fed: Vec<Option<f64>>,
+    /// Each pin that was at more than it stands, and at how much.
+    pub(crate) volts: Vec<(Terminal, f64)>,
     /// Each pin that gave or took too much, and how much.
     pub(crate) pins: Vec<(Terminal, f64)>,
     /// What all the pins gave, or took, together.
@@ -268,6 +299,8 @@ impl Facts {
             uses: self.uses.clone(),
             parts: Vec::new(),
             reversed: Vec::new(),
+            fed: Vec::new(),
+            volts: Vec::new(),
             pins: Vec::new(),
             chip: None,
             supply: None,
@@ -283,6 +316,13 @@ impl Facts {
     /// What burned a part, when it is burnt: see [`Built::burnt_by`].
     pub(crate) fn burnt(&self, part: usize) -> Option<f64> {
         self.burnt.get(part).copied().flatten()
+    }
+
+    /// The modules that were fed with more volts than they stand, and with how
+    /// many.
+    pub(crate) fn overfed(&self) -> impl Iterator<Item = (usize, f64)> {
+        let all = self.fed.iter().enumerate();
+        all.filter_map(|(part, most)| Some((part, (*most)?)))
     }
 
     /// Whether a capacitor was held the wrong way.
