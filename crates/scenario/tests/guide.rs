@@ -48,7 +48,7 @@ fn what_is_copied_is_the_same_in_both_languages() {
 #[test]
 fn the_scenario_passes_and_fails_as_it_is_told() {
     let blocks = blocks(GUIDES[0]);
-    let [scenario, workflow, _, failure, key, _] = &blocks[..] else {
+    let [scenario, workflow, _, failure, _, key] = &blocks[..] else {
         panic!("{blocks:#?}")
     };
     assert!(tried(scenario).is_passed(), "{scenario}");
