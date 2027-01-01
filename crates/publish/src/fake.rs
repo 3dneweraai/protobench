@@ -57,6 +57,10 @@ struct Kept {
     blobs: BTreeMap<String, Vec<u8>>,
     /// The commits that have a tag, by its name.
     tags: BTreeMap<String, String>,
+    /// The tag of its last release.
+    released: Option<String>,
+    /// Whether only its owner sees it.
+    private: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -283,6 +287,30 @@ impl GitHub {
         }
     }
 
+    /// The same, of a file that is not text.
+    pub fn push_bytes(&mut self, repository: &str, path: &str, bytes: &[u8]) {
+        let name = sha(&base64::encode(bytes));
+        if let Some(kept) = self.kept.get_mut(&repository.to_lowercase()) {
+            kept.blobs.insert(name.clone(), bytes.to_vec());
+        }
+        self.push(repository, path, &format!("{BLOB}{name}"));
+    }
+
+    /// Someone releases what a repository has now, under this tag.
+    pub fn release(&mut self, repository: &str, tag: &str) {
+        if let Some(kept) = self.kept.get_mut(&repository.to_lowercase()) {
+            kept.tags.insert(tag.to_owned(), kept.head.clone());
+            kept.released = Some(tag.to_owned());
+        }
+    }
+
+    /// Someone makes a repository private: it is there for its owner alone.
+    pub fn hide(&mut self, repository: &str) {
+        if let Some(kept) = self.kept.get_mut(&repository.to_lowercase()) {
+            kept.private = true;
+        }
+    }
+
     /// Someone deletes a repository.
     pub fn delete(&mut self, repository: &str) {
         let key = repository.to_lowercase();
@@ -359,6 +387,8 @@ impl GitHub {
             stars: 0,
             blobs: BTreeMap::new(),
             tags: BTreeMap::new(),
+            released: None,
+            private: false,
         };
         let project = project.map(|text| (crate::PROJECT.to_owned(), text.to_owned()));
         let readme = ("README.md".to_owned(), format!("# {name}\n"));
@@ -434,7 +464,7 @@ impl GitHub {
     pub fn answer(&mut self, request: &Request) -> Response {
         let address = request.url.as_str();
         if let Some(path) = address.strip_prefix("https://raw.githubusercontent.com") {
-            return self.file(path, request.is_for_a_picture());
+            return self.file(path, request.most_bytes().is_some());
         }
         let api = address.strip_prefix("https://api.github.com");
         let site = address.strip_prefix("https://github.com");
@@ -481,7 +511,10 @@ impl GitHub {
                 {
                     key.clone_from(now);
                 }
-                if !self.kept.contains_key(&key) {
+                let reader = self.holder(request).map(|holder| holder.login.as_str());
+                let is_owner = reader.is_some_and(|login| login.eq_ignore_ascii_case(owner));
+                let kept = self.kept.get(&key);
+                if kept.is_none_or(|kept| kept.private && !is_owner) {
                     return not_found();
                 }
                 let refused = || {
@@ -535,7 +568,7 @@ impl GitHub {
                     at.clone_from(now);
                 }
                 let version = Some(*version).filter(|version| *version != "HEAD");
-                let kept = self.kept.get(&at);
+                let kept = self.kept.get(&at).filter(|kept| !kept.private);
                 let files = kept.and_then(|kept| kept.files_at(version));
                 let text = files.and_then(|files| files.get(&file));
                 let bytes = kept.zip(text).and_then(|(kept, text)| kept.bytes(text));
@@ -624,6 +657,8 @@ impl GitHub {
             stars: 0,
             blobs: BTreeMap::new(),
             tags: BTreeMap::new(),
+            released: None,
+            private: false,
         };
         let first = [
             (
@@ -949,6 +984,17 @@ impl Kept {
                 )
             }
             (Method::Get, ["commits"]) => self.log(query),
+            (Method::Get, ["commits", version]) => {
+                let commit = match *version {
+                    "HEAD" => Some(&self.head),
+                    tag => self.tags.get(tag),
+                };
+                commit.map_or_else(not_found, |sha| answer(200, &json!({ "sha": sha })))
+            }
+            (Method::Get, ["releases", "latest"]) => {
+                let tag = self.released.as_ref();
+                tag.map_or_else(not_found, |tag| answer(200, &json!({ "tag_name": tag })))
+            }
             (Method::Get, ["tags"]) => {
                 let part = |name: &str| query.split('&').find_map(|pair| pair.strip_prefix(name));
                 let number = |name: &str| part(name).and_then(|n| n.parse().ok());
@@ -988,10 +1034,12 @@ impl Kept {
                     return not_found();
                 };
                 if let Some(text) = files.get(*path) {
+                    // What is not text comes as base64, as from what sends.
+                    let bytes = self.bytes(text).map(base64::encode);
                     return Response {
                         again: None,
                         status: 200,
-                        body: text.clone(),
+                        body: bytes.unwrap_or_else(|| text.clone()),
                     };
                 }
                 // A folder is answered as the list of what is in it.

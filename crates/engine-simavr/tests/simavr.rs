@@ -777,8 +777,9 @@ impl Device for Memory {
         u16::from(address) == Self::ADDRESS
     }
 
-    fn called(&mut self, _: Time, _: bool) {
+    fn called(&mut self, _: Time, _: bool) -> Result<(), EngineError> {
         self.at = 0;
+        Ok(())
     }
 
     fn take(&mut self, _: Time, byte: u8) -> Result<bool, EngineError> {

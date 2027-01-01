@@ -1,7 +1,7 @@
 //! What each thing on the desk is, what it does, and what goes on in it now.
 
 use protobench_project::{
-    Along, Asked, Keys, Kind, Knob, Panel, Range, Screen, Terminal, Unit, guide::Now,
+    Along, Asked, Keys, Kind, Panel, Range, Screen, Terminal, Unit, guide::Now,
 };
 use protobench_view::Thing;
 
@@ -434,9 +434,9 @@ pub(crate) fn turned_to(kind: Kind) -> i64 {
 fn clicks_now(n: usize, kind: Kind, sim: &Sim) -> Vec<Line> {
     let position = turned_to(kind);
     let knob = sim.built.knob(n);
-    let at = knob.map_or(position, Knob::click);
-    let is_turning = knob.is_some_and(Knob::is_turning);
-    let [a, b] = knob.map_or([false; 2], Knob::contacts);
+    let at = knob.map_or(position, |knob| knob.click());
+    let is_turning = knob.is_some_and(|knob| knob.is_turning());
+    let [a, b] = knob.map_or([false; 2], |knob| knob.contacts());
     let wire = |is_closed| {
         let low = tr("low", "em baixo");
         let level = if is_closed {

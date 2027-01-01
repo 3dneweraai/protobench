@@ -30,6 +30,7 @@ mod github;
 mod hex;
 mod history;
 mod http;
+mod libraries;
 mod names;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod native;
@@ -50,9 +51,10 @@ pub use github::{
 pub use hex::write_hex;
 pub use history::{History, Leaf, Restore, VERSIONS, Version, read_versions, versions};
 pub use http::{Body, Method, Request, Response, Step, VERSION, answers_again};
+pub use libraries::{Bring, Brought};
 pub use names::{LONGEST_NAME, Named, Naming, names, read_names, tidy};
 pub use newest::{RELEASES, is_after, newest, read_newest};
 pub use problem::Problem;
 pub use saves::{Drawer, Limits, Memory, Put, Saved, Saves};
 pub use scenarios::Scenarios;
-pub use shop::{SHOP, shop};
+pub use shop::{SHOP, board_shop, shop};

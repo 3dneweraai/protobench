@@ -9,11 +9,13 @@ mod shows;
 
 use std::fmt;
 
-use protobench_contracts::{Engine, Span, State};
+use protobench_contracts::{Engine, EngineError, Span, State};
+use protobench_library::Package;
 
-use crate::{Asked, Knob, Panel, Pixels, Screen, Tone};
+use crate::{Asked, Knob, Panel, Pixels, Screen, Tone, code::Coded};
 
-/// A setting of a part and what it is at. One that is on or off is 1 or 0.
+/// A setting of a part and what it is at. One that is on or off is 1 or 0, and
+/// a choice is the place of what was chosen, from 0: those come after the rest.
 pub type Setting = (&'static str, f64);
 
 /// The code of a part.
@@ -27,8 +29,13 @@ pub trait Works: State + fmt::Debug + Send {
     }
 
     /// A hand set it.
-    fn set(&mut self, settings: &[Setting]) {
+    ///
+    /// # Errors
+    ///
+    /// Returns why it goes no further.
+    fn set(&mut self, settings: &[Setting]) -> Result<(), EngineError> {
         let _ = settings;
+        Ok(())
     }
 
     /// Whether [`Works::pass`] has anything to do.
@@ -38,8 +45,18 @@ pub trait Works: State + fmt::Debug + Send {
 
     /// Time passes, with so many volts across its first branch. What it takes
     /// from here on goes in `now`: a branch, and its ohms.
-    fn pass(&mut self, span: Span, volts: f64, now: &mut Vec<(usize, f64)>) {
+    ///
+    /// # Errors
+    ///
+    /// Returns why it goes no further.
+    fn pass(
+        &mut self,
+        span: Span,
+        volts: f64,
+        now: &mut Vec<(usize, f64)>,
+    ) -> Result<(), EngineError> {
         let _ = (span, volts, now);
+        Ok(())
     }
 
     /// What moves in it.
@@ -73,7 +90,7 @@ pub trait Works: State + fmt::Debug + Send {
     }
 
     /// The knob a hand turns.
-    fn knob(&self) -> Option<&Knob> {
+    fn knob(&self) -> Option<Knob> {
         None
     }
 }
@@ -90,6 +107,14 @@ pub struct Moves {
 }
 
 impl Moves {
+    pub(crate) fn new(angle: f64, speed: f64, is_pulled: bool) -> Self {
+        Self {
+            angle,
+            speed,
+            is_pulled,
+        }
+    }
+
     /// How fast a motor turns, from 0, stopped, to 1.
     pub fn speed(&self) -> f64 {
         self.speed
@@ -108,9 +133,23 @@ fn at(settings: &[Setting], name: &str) -> f64 {
         .map_or(0.0, |(_, at)| *at)
 }
 
-/// The code of a part of ours, by its name in a project. `None` for one that
-/// is a circuit and nothing else.
-pub fn works(id: &str, settings: &[Setting]) -> Option<Box<dyn Works>> {
+/// The code of a part. `None` for one that is a circuit and nothing else.
+///
+/// # Errors
+///
+/// Returns what is wrong with it.
+pub fn works(
+    package: &'static Package,
+    settings: &[Setting],
+) -> Result<Option<Box<dyn Works>>, String> {
+    if let Some(code) = &package.code {
+        let coded = Coded::new(package, code, settings)?;
+        return Ok(Some(Box::new(coded)));
+    }
+    Ok(ours(&package.id, settings))
+}
+
+fn ours(id: &str, settings: &[Setting]) -> Option<Box<dyn Works>> {
     Some(match id {
         "distance_sensor" => Box::new(answers::Distance::new(settings)),
         "motion_sensor" => Box::new(answers::Seeing::new(settings)),

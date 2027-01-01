@@ -1,6 +1,6 @@
 // Opens the bench of `web/` in a headless Chrome and saves its project from
-// it, as a person does: the schematic as an SVG and as a PNG, and the project
-// for KiCad. Fails unless each file comes down whole, by its name.
+// it, as a person does: the schematic as an SVG and as a PNG, the project for
+// KiCad, and the circuit board. Fails unless each file comes down whole, by its name.
 // Usage: node scripts/saves-test.mjs pictures-begin-with-this
 // `WEB` is the folder of another build of the page, to try it on that one.
 
@@ -44,7 +44,7 @@ const saves = async (words, name) => {
   // Chrome holds the name with an empty file until all of it is there.
   const isThere = async () => (await readdir(place)).includes(name) && (await stat(join(place, name))).size > 0;
   for (let tries = 0; !(await isThere()); tries++) {
-    if (tries > 60) throw new Error(`${name} did not come: there is ${JSON.stringify(await readdir(place))}`);
+    if (tries > 120) throw new Error(`${name} did not come: there is ${JSON.stringify(await readdir(place))}`);
     await wait(250);
   }
   return readFile(join(place, name));
@@ -83,9 +83,17 @@ try {
   const sheet = execFileSync("unzip", ["-p", zip, "*.kicad_sch"]).toString();
   same(sheet.startsWith("(kicad_sch") && sheet.includes('"Device:LED"'), true, "whether the schematic is in it");
 
+  await saves("save the circuit board", "Dimmer-board.zip");
+  const board = join(place, "Dimmer-board.zip");
+  execFileSync("unzip", ["-tq", board]);
+  const inside = execFileSync("unzip", ["-Z1", board]).toString().trim().split("\n");
+  for (const name of ["Dimmer-gerbers.zip", "front.svg", "kicad/Dimmer.kicad_pcb", "LEIA-ME.txt"]) {
+    same(inside.includes(`Dimmer-board/${name}`), true, `whether ${name} is with the board`);
+  }
+
   same(page.strays, [], "what was asked of other places");
   same(page.errors, [], "what the page logged");
-  console.log(`the browser saves the schematic and the project for KiCad: ${picture}`);
+  console.log(`the browser saves the schematic, the project for KiCad and the board: ${picture}`);
 } catch (error) {
   failed = error;
   await page.shoot(`${picture}-failed.png`).catch(() => {});

@@ -61,6 +61,26 @@
       "mercado-livre": "https://lista.mercadolivre.com.br/resistor-220r"
     }
   },
+  "factories": {
+    "jlcpcb": {
+      "name": "JLCPCB",
+      "region": "world",
+      "url": "https://cart.jlcpcb.com/quote?orderType=1&stencilLayer=2&stencilWidth={width}&stencilLength={height}&stencilCounts=5",
+      "paid": false
+    },
+    "pcbway": {
+      "name": "PCBWay",
+      "region": "world",
+      "url": "https://www.pcbway.com/orderonline.aspx?x={width}&y={height}&num=5&Layersquote=2",
+      "paid": false
+    },
+    "pcb-market": {
+      "name": "PCB Market",
+      "region": "br",
+      "url": "https://pcbmarket.com.br/quote?width={width}&height={height}&layers=2&quantity=5",
+      "paid": false
+    }
+  },
   "products": {
     "uno": { "instituto-digital": "1511", "arduino-us": { "id": "40391997587663", "also": ["42839295099087"] } },
     "breadboard": { "instituto-digital": "862", "arduino-us": "42822091047119" },

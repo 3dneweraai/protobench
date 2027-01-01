@@ -1,0 +1,59 @@
+{
+  "name": {
+    "name": [
+      "Flasher",
+      "Pisca"
+    ]
+  },
+  "short": "FL",
+  "search": "flasher pisca",
+  "shelf": "chips",
+  "hint": [
+    "Goes high and low by itself",
+    "Liga e desliga sozinho"
+  ],
+  "what": [
+    "Its OUT goes high and low by itself.",
+    "O OUT dele liga e desliga sozinho."
+  ],
+  "how": [
+    "Each `ms` milliseconds it changes.",
+    "Muda a cada `ms` milissegundos."
+  ],
+  "note": "OUT changes each `ms` milliseconds",
+  "facts": [
+    "5 V"
+  ],
+  "needs": [
+    [
+      "5 V on VCC, and GND",
+      "5 V no VCC, e GND"
+    ]
+  ],
+  "practice": [
+    "The board lights up with it.",
+    "A placa acende junto com ele."
+  ],
+  "wiring": {
+    "rows": [
+      {
+        "pin": "5V",
+        "legs": [
+          "VCC"
+        ]
+      },
+      {
+        "pin": "2",
+        "legs": [
+          "OUT"
+        ]
+      },
+      {
+        "pin": "GND",
+        "legs": [
+          "GND"
+        ]
+      }
+    ]
+  }
+}
