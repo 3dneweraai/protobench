@@ -167,14 +167,15 @@ struct Target {
     panes: Panes,
 }
 
+/// What the GPU runs for each corner and each pixel of the bench.
+const SHADER: &str = concat!(include_str!("shader.wgsl"), include_str!("harm.wgsl"));
+
 impl Renderer {
     /// Gets a scene ready to draw.
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, scene: &Scene) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("bench"),
-            source: wgpu::ShaderSource::Wgsl(
-                concat!(include_str!("shader.wgsl"), include_str!("harm.wgsl")).into(),
-            ),
+            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
         });
         let globals = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("globals"),
@@ -956,4 +957,23 @@ pub fn gpu() -> Result<Gpu, String> {
         backend,
         software: info.device_type == wgpu::DeviceType::Cpu,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use wgpu::naga::{front::wgsl, valid};
+
+    use super::*;
+
+    /// It is only read as a window opens, which takes a GPU: this does not.
+    #[test]
+    fn what_the_gpu_runs_is_read_and_makes_sense() {
+        let module = wgsl::parse_str(SHADER).unwrap_or_else(|wrong| {
+            panic!("{}", wrong.emit_to_string(SHADER));
+        });
+        let all = valid::ValidationFlags::all();
+        valid::Validator::new(all, valid::Capabilities::default())
+            .validate(&module)
+            .unwrap();
+    }
 }

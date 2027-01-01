@@ -288,17 +288,17 @@ fn colored(uv: vec2<f32>, wide: vec2<f32>) -> vec3<f32> {
         return vec3(0.0);
     }
     let at = vec2(uv.x - 30.5 - f32(picture) * 2.0, uv.y) * size;
-    let step = wide * size;
-    let blend = clamp(step, vec2(0.001), vec2(1.0));
+    let span = wide * size;
+    let blend = clamp(span, vec2(0.001), vec2(1.0));
     let whole = vec2<f32>(textureDimensions(pictures));
     var sum = vec3(0.0);
     for (var n = 0; n < 9; n++) {
-        let here = at + vec2(f32(n % 3) - 1.0, f32(n / 3) - 1.0) / 3.0 * step;
+        let here = at + vec2(f32(n % 3) - 1.0, f32(n / 3) - 1.0) / 3.0 * span;
         // Between the middles of two dots, and sharp at the edge of them.
-        let from = floor(here - 0.5);
-        let part = clamp((here - 0.5 - from - 0.5) / blend + 0.5, vec2(0.0), vec2(1.0));
-        let dot = clamp(from + 0.5 + part, vec2(0.5), size - 0.5);
-        sum += textureSampleLevel(pictures, smooth_sampler, dot / whole, picture, 0.0).rgb;
+        let first = floor(here - 0.5);
+        let part = clamp((here - 0.5 - first - 0.5) / blend + 0.5, vec2(0.0), vec2(1.0));
+        let middle = clamp(first + 0.5 + part, vec2(0.5), size - 0.5);
+        sum += textureSampleLevel(pictures, smooth_sampler, middle / whole, picture, 0.0).rgb;
     }
     return sum / 9.0 * level * 1.5;
 }
