@@ -13,7 +13,8 @@
 mod shut;
 
 use std::{
-    io::{Read, Write},
+    fmt::Write as _,
+    io::{Read, Write as _},
     path::PathBuf,
     process::{Command, Stdio},
     sync::{
@@ -26,7 +27,10 @@ use std::{
 use protobench_project::Board;
 
 use crate::{
-    firmware::{self, Written},
+    firmware::{
+        self, Written,
+        files::{self, File},
+    },
     libraries,
     text::Language,
 };
@@ -37,6 +41,8 @@ const PATIENCE: Duration = Duration::from_secs(25);
 const SECONDS: &str = "20";
 /// Bytes of source a compile takes.
 pub(super) const SOURCE: usize = 64 * 1024;
+/// The files a program may be of.
+const FILES: usize = 64;
 /// Bytes it may answer: a full flash in Intel HEX is under 100 kB, and what
 /// tells the lines of a sketch and its libraries is some hundreds.
 const PROGRAM: usize = 4 * 1024 * 1024;
@@ -93,20 +99,38 @@ impl Shut {
 /// comes by standard input, and only the hex and what is known of its lines go
 /// to standard output, one after the other: what the tools say goes with their
 /// errors.
-fn script(board: Board, written: Written) -> String {
+///
+/// A program of more than one file comes as one after the other, each of the
+/// length that is told here, and by a name that a shell takes for a name.
+fn script(board: Board, written: Written, all: &[File]) -> String {
     let source = written.file();
     let folder = source.rsplit_once('/').map_or(".", |(folder, _)| folder);
+    let (last, before) = all.split_last().expect("a program has a file");
+    let mut takes = String::new();
+    for file in before {
+        let _ = write!(
+            takes,
+            "head -c {} > {folder}/{} && ",
+            file.text.len(),
+            file.name
+        );
+    }
+    let last = if before.is_empty() {
+        source.to_owned()
+    } else {
+        format!("{folder}/{}", last.name)
+    };
     format!(
-        "mkdir -p {folder} && cat > {source} && {{ {}; }} 1>&2 && cat {} {}",
-        written.steps(board).join(" && "),
+        "mkdir -p {folder} && {takes}cat > {last} && {{ {}; }} 1>&2 && cat {} {}",
+        written.steps(board, all).join(" && "),
         written.hex(),
         written.elf()
     )
 }
 
 /// What is asked of Docker for one compile, of plain C or of a sketch.
-fn asked(name: &str, image: &str, board: Board, written: Written) -> Vec<String> {
-    let script = script(board, written);
+fn asked(name: &str, image: &str, board: Board, written: Written, all: &[File]) -> Vec<String> {
+    let script = script(board, written, all);
     let asked = [
         "run",
         "--rm",
@@ -194,13 +218,13 @@ fn next() -> String {
 type Told = (Ended, Vec<u8>, Vec<u8>);
 
 /// One compile in a container of its own.
-fn container(board: Board, code: &str, written: Written) -> Result<Told, String> {
+fn container(board: Board, all: &[File], written: Written) -> Result<Told, String> {
     let name = next();
     let image =
         std::env::var("PROTOBENCH_AVR_IMAGE").unwrap_or_else(|_| firmware::IMAGE.to_owned());
     let mut docker = Command::new("docker");
-    docker.args(asked(&name, &image, board, written));
-    within(docker, code, Rest::Container(&name), PATIENCE)
+    docker.args(asked(&name, &image, board, written, all));
+    within(docker, &files::whole(all), Rest::Container(&name), PATIENCE)
 }
 
 /// Compiles a program, in C or as a sketch, and answers its Intel HEX, and
@@ -213,9 +237,16 @@ pub(super) fn compile(how: Shut, board: Board, code: &str) -> Result<(String, St
         ));
     }
     let written = Written::of(code);
+    let all = files::all(code);
+    if all.len() > FILES {
+        return Err(format!(
+            "the firmware is of {} files, and {FILES} is the most that is compiled here",
+            all.len()
+        ));
+    }
     let (work, (ended, hex, said)) = match how {
-        Shut::Container => (PathBuf::from(WORK), container(board, code, written)?),
-        Shut::Here => shut::compile(board, code, written)?,
+        Shut::Container => (PathBuf::from(WORK), container(board, &all, written)?),
+        Shut::Here => shut::compile(board, &all, written)?,
     };
     let said = String::from_utf8_lossy(&said);
     let work = work.as_path();
@@ -388,7 +419,7 @@ mod tests {
 
     #[test]
     fn a_compile_is_shut_in() {
-        let asked = asked("one", "image", Board::default(), Written::C);
+        let asked = asked("one", "image", Board::default(), Written::C, &files::all(C));
         let has = |flag: &str, value: &str| {
             asked
                 .windows(2)
@@ -415,10 +446,45 @@ mod tests {
         assert!(asked[..image].iter().any(|flag| flag == "--tmpfs"));
     }
 
+    /// As a shell takes it: each file has what is its own, to the byte.
+    #[cfg(unix)]
+    #[test]
+    fn a_program_of_some_files_comes_as_one_after_the_other() {
+        let code = "#include \"a.h\"\nvoid setup() {}\nvoid loop() { é(); }\n//// file: a.h\n\
+                    int a; // ç\n//// file: b.cpp\nint b;";
+        let all = files::all(code);
+        let script = script(Board::default(), Written::Sketch, &all);
+        let (takes, _) = script.split_once(" && { arduino-cli").unwrap();
+        let folder = std::env::temp_dir().join(next());
+        std::fs::create_dir(&folder).unwrap();
+        let mut shell = Command::new("sh");
+        shell.args(["-c", takes]).current_dir(&folder);
+        let whole = files::whole(&all);
+        let (ended, _, said) = within(shell, &whole, Rest::Group, PATIENCE).unwrap();
+        assert_eq!(ended, Ended::Well, "{}", String::from_utf8_lossy(&said));
+        for file in &all {
+            let there = std::fs::read_to_string(folder.join("sketch").join(&file.name)).unwrap();
+            assert_eq!(there, file.text, "{}", file.name);
+        }
+        std::fs::remove_dir_all(&folder).unwrap();
+        let many = (0..FILES).map(|n| format!("//// file: f{n}.h\n"));
+        let many = compile(Shut::Container, Board::default(), &many.collect::<String>());
+        assert!(many.unwrap_err().contains("of 65 files"));
+    }
+
+    const C: &str = "int main(void) { for (;;) {} }";
+    const SKETCH: &str = "void setup() {}\nvoid loop() {}\n";
+
     #[test]
     fn a_sketch_is_shut_in_the_same_way() {
-        let c = asked("one", "image", Board::default(), Written::C);
-        let sketch = asked("one", "image", Board::default(), Written::Sketch);
+        let c = asked("one", "image", Board::default(), Written::C, &files::all(C));
+        let sketch = asked(
+            "one",
+            "image",
+            Board::default(),
+            Written::Sketch,
+            &files::all(SKETCH),
+        );
         // Only what runs inside is another thing: every limit is the same.
         assert_eq!(c[..c.len() - 1], sketch[..sketch.len() - 1]);
         let script = sketch.last().unwrap();
@@ -446,6 +512,13 @@ mod tests {
             let (hex, _) = compile(heavy.code).unwrap_or_else(|error| panic!("{with}: {error}"));
             assert!(hex.trim_end().ends_with(":00000001FF"), "{with}: {hex}");
         }
+        // One of more than one file, whose lines are those of the whole.
+        let tune = "#include \"pitches.h\"\nvoid setup() { tone(8, NOTE_A4); }\nvoid loop() { \
+                    more(); }\n//// file: pitches.h\n#define NOTE_A4 440\nvoid more();\n//// \
+                    file: more.cpp\n#include \"pitches.h\"\nvoid more() {}\n";
+        compile(tune).unwrap();
+        let wrong = compile(&tune.replace("more() {}", "more() { no(); }")).unwrap_err();
+        assert!(wrong.contains("sketch.ino:9:15: error: 'no'"), "{wrong}");
         // One that is not there is told with the ones that are.
         let wrong = compile("#include <PubSubClient.h>\nvoid setup() {}\nvoid loop() {}\n");
         let wrong = wrong.unwrap_err();

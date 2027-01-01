@@ -8,7 +8,7 @@ use std::{
 
 use protobench_project::Board;
 
-use super::{Written, brief, plain, refused, remember};
+use super::{Written, brief, files, plain, refused, remember};
 use crate::{
     libraries::{There, listed},
     text::{self, Language},
@@ -43,15 +43,18 @@ impl Written {
     /// crystal. `-g` tells which line each instruction came from, beside the
     /// program, and changes none of it. A sketch is compiled as the Arduino IDE
     /// does: the Arduino core and the libraries it includes come with
-    /// arduino-cli.
-    pub(crate) fn steps(self, board: Board) -> Vec<String> {
+    /// arduino-cli, and it compiles all there is in the folder of the sketch.
+    pub(crate) fn steps(self, board: Board, all: &[files::File]) -> Vec<String> {
         let board = board.package();
         match self {
             Self::C => vec![
-                format!(
-                    "avr-gcc -mmcu={} -DF_CPU={}UL -Os -g -std=gnu11 -Wall \
-                     -Wl,--print-memory-usage -o main.elf main.c",
-                    board.chip, board.clock
+                files::sources(all).fold(
+                    format!(
+                        "avr-gcc -mmcu={} -DF_CPU={}UL -Os -g -std=gnu11 -Wall \
+                         -Wl,--print-memory-usage -o main.elf main.c",
+                        board.chip, board.clock
+                    ),
+                    |asked, name| asked + " " + name,
                 ),
                 COPY.to_owned(),
             ],
@@ -135,9 +138,13 @@ fn within(
     if let Some(inside) = source.parent() {
         std::fs::create_dir_all(inside).map_err(|e| e.to_string())?;
     }
-    std::fs::write(&source, code).map_err(|e| e.to_string())?;
+    let all = files::all(code);
+    for file in &all {
+        let file_there = source.with_file_name(&file.name);
+        std::fs::write(file_there, &file.text).map_err(|e| e.to_string())?;
+    }
     let mut said = String::new();
-    for step in written.steps(board) {
+    for step in written.steps(board, &all) {
         let mut words = step.split_whitespace().map(str::to_owned);
         let tool = words.next().unwrap_or_default();
         let output = command(&compiler(&tool)?, &tool, folder)?
@@ -320,6 +327,44 @@ mod tests {
         assert!(error.contains("protobench doctor --fix"), "{error}");
     }
 
+    #[test]
+    #[ignore = "needs avr-gcc and arduino-cli, or the container of tools/avr-tools"]
+    fn a_program_of_more_than_one_file_compiles() {
+        let sketch = "#include \"pitches.h\"\nvoid loop() { more(); }\n\
+                      //// file: pitches.h\n#define NOTE_A4 440\nvoid more();\n\
+                      //// file: more.cpp\n#include <Arduino.h>\n#include \"pitches.h\"\n\
+                      void more() { tone(8, NOTE_A4); }\n\
+                      //// file: start.ino\nvoid setup() { more(); }\n";
+        let c = "#include \"lamp.h\"\nint main(void) { lamp(); for (;;) {} }\n\
+                 //// file: lamp.h\nvoid lamp(void);\n\
+                 //// file: lamp.c\n#include <avr/io.h>\n#include \"lamp.h\"\n\
+                 void lamp(void) { DDRB = 32; }\n";
+        for (code, was, wrong, line) in [
+            (
+                sketch,
+                "NOTE_A4); }",
+                "NOTE_B4); }",
+                "sketch.ino:9:23: error",
+            ),
+            (
+                sketch,
+                "{ more(); }\n",
+                "{ less(); }\n",
+                "sketch.ino:2:15: error",
+            ),
+            (c, "DDRB = 32", "DDRX = 32", "main.c:8:19: error"),
+        ] {
+            let (_, said) = compile(Board::default(), code).unwrap();
+            assert_eq!(said, "");
+            let said = compile(Board::default(), &code.replacen(was, wrong, 1)).unwrap_err();
+            assert!(said.contains(line), "{said}");
+            // And back from the program to each line of it.
+            let (_, map) = crate::firmware::way_back(Board::default(), code).unwrap();
+            let deep = if code == c { 8 } else { 9 };
+            assert!(map.stops_of(deep).is_some(), "{code}");
+        }
+    }
+
     /// What is run, as its words.
     fn words(command: &Command) -> Vec<String> {
         let all = std::iter::once(command.get_program()).chain(command.get_args());
@@ -332,14 +377,14 @@ mod tests {
         let folder = std::env::temp_dir();
         // Plain C, as ever: avr-gcc for the chip of the Uno, then its HEX.
         let uno = Board::default();
-        let steps = Written::C.steps(uno);
+        let steps = Written::C.steps(uno, &[]);
         assert_eq!(steps.len(), 2);
         assert!(steps[0].starts_with("avr-gcc -mmcu=atmega328p -DF_CPU=16000000UL "));
         assert!(steps[0].ends_with(Written::C.file()));
         assert!(steps[1].starts_with("avr-objcopy -O ihex ") && steps[1].ends_with("main.hex"));
         assert_eq!(Written::C.hex(), "main.hex");
         // A sketch: arduino-cli, for the Uno, on a folder with the name of its file.
-        let steps = Written::Sketch.steps(uno);
+        let steps = Written::Sketch.steps(uno, &[]);
         assert_eq!(steps.len(), 1);
         assert!(steps[0].starts_with("arduino-cli compile --fqbn arduino:avr:uno "));
         let sketch = steps[0].split_whitespace().next_back().unwrap();
@@ -352,8 +397,8 @@ mod tests {
 
         // For another board, that one: the chip of a Nano is the same.
         let nano = Board::named("nano").unwrap();
-        assert_eq!(Written::C.steps(nano), Written::C.steps(uno));
-        let step = Written::Sketch.steps(nano).concat();
+        assert_eq!(Written::C.steps(nano, &[]), Written::C.steps(uno, &[]));
+        let step = Written::Sketch.steps(nano, &[]).concat();
         assert!(step.starts_with("arduino-cli compile --fqbn arduino:avr:nano "));
 
         // The one of this computer is run by its name.

@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 #[cfg(not(target_arch = "wasm32"))]
 use serde_json::Value;
 
-use crate::text::Language;
+use crate::{firmware::files, text::Language};
 
 /// What makes the container that has a compiler, and the libraries with it.
 pub(crate) const DOCKERFILE: &str = include_str!("../../../tools/avr-tools/Dockerfile");
@@ -161,6 +161,21 @@ pub(crate) fn no_library(header: &str, there: &[There], language: Language) -> S
                  lib install \"{asked}\"`."
             ),
         };
+    } else if files::is_name(header) {
+        // It may be no library, but another tab the sketch came with.
+        let mark = files::mark(header);
+        let _ = match language {
+            Language::English => write!(
+                told,
+                " If it is a file that came with the program, put what it has at the end of the \
+                 program, after a line `{mark}`."
+            ),
+            Language::Portuguese => write!(
+                told,
+                " Se é um arquivo que veio com o programa, ponha o que ele tem no fim do \
+                 programa, depois de uma linha `{mark}`."
+            ),
+        };
     }
     let mut headers = headers(there);
     headers.retain(|one| *one != header);
@@ -236,6 +251,13 @@ mod tests {
         assert_eq!(missing(said), Some("PubSubClient.h"));
         let told = no_library("PubSubClient.h", &in_the_container(), Language::English);
         assert!(told.starts_with("There is no library with PubSubClient.h here"));
+        // One that is a file of the person goes where it says.
+        let of_a_tab = no_library("pitches.h", &[], Language::Portuguese);
+        let mark = of_a_tab.split('`').nth(1).unwrap();
+        let whole = format!("void setup() {{}}\nvoid loop() {{}}\n{mark}\n#define NOTE_A4 440\n");
+        assert_eq!(files::all(&whole)[1].name, "pitches.h");
+        // And one that is of a library is told as such.
+        assert!(!no_library("Servo.h", &[], Language::English).contains("file:"));
         for header in ["DHT.h", "Servo.h", "Wire.h", "LiquidCrystal_I2C.h"] {
             assert!(told.contains(header), "{told}");
         }

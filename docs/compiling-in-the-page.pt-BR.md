@@ -6,7 +6,8 @@ Na página, sem nada instalado, você muda o código de um projeto, aperta
 **Compilar** ou Ctrl+Enter, e o que escreveu roda na bancada. Vale para um
 programa em C e para um sketch do Arduino, com as bibliotecas que vêm com o
 Protobench. Como para tudo o que se monta na página, antes se conecta uma conta
-do GitHub.
+do GitHub. Um de mais de um arquivo
+tem todos [no texto único](program-files.pt-BR.md).
 
 ## Onde é compilado
 

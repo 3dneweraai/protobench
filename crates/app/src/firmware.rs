@@ -17,6 +17,7 @@ use crate::{
     text::Language,
 };
 
+pub(crate) mod files;
 #[cfg(not(target_arch = "wasm32"))]
 mod here;
 #[cfg(target_arch = "wasm32")]
@@ -87,8 +88,13 @@ pub(crate) enum Written {
 
 impl Written {
     /// Tells a sketch from plain C: a sketch includes `Arduino.h`, or has
-    /// `setup` and `loop` and no `main`.
+    /// `setup` and `loop` and no `main`. By its own file, and not by the
+    /// others that come with it, unless one is another tab of a sketch.
     pub(crate) fn of(code: &str) -> Self {
+        if files::has_tab(code) {
+            return Self::Sketch;
+        }
+        let code = files::first(code);
         let includes = bare(code, true).lines().any(|line| {
             let line = line.trim_start().strip_prefix('#');
             let named = line.and_then(|line| line.trim_start().strip_prefix("include"));
@@ -145,7 +151,7 @@ static WAYS: Mutex<Vec<Way>> = Mutex::new(Vec::new());
 /// program runs all the same, and has no lines.
 pub(super) fn remember(board: Board, code: &str, hex: &str, elf: &[u8]) {
     let mine = Written::of(code).file();
-    let mine = mine.rsplit_once('/').map_or(mine, |(_, name)| name);
+    let mine = files::base(mine);
     let (Some(map), Ok(program)) = (Map::read(elf, mine), parse_hex(hex)) else {
         return;
     };

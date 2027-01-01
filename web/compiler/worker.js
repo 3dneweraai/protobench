@@ -29,7 +29,7 @@ const forget = async (base) => {
   await Promise.all(old.map((name) => caches.delete(name)));
 };
 
-onmessage = async ({ data: { number, code, isSketch, define, variant, base } }) => {
+onmessage = async ({ data: { number, code, isSketch, define, variant, others, base } }) => {
   asked = number;
   made ??= compiler({
     get: (address) => fetched(new URL(address, base), base),
@@ -37,7 +37,7 @@ onmessage = async ({ data: { number, code, isSketch, define, variant, base } }) 
     tell: (got, all) => postMessage({ number: asked, got, all }),
   });
   try {
-    postMessage({ number, done: await made.compile(code, isSketch, define, variant) });
+    postMessage({ number, done: await made.compile(code, isSketch, define, variant, others) });
     forget(base).catch(() => {});
   } catch (error) {
     const isAway = error instanceof Unreachable;

@@ -6,7 +6,8 @@ In the page, with nothing installed, you change the code of a project, press
 **Build** or Ctrl+Enter, and what you wrote runs on the bench. It works for a
 program in C and for an Arduino sketch, with the libraries that come with
 Protobench. As for anything else you build in the page, a GitHub account is
-connected first.
+connected first. One of more than one file has them all in
+[the one text](program-files.md).
 
 ## Where it is compiled
 

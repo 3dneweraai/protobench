@@ -201,14 +201,35 @@ export const compiler = ({ get, script, tell = () => {} }) => {
   const linked = (files) => [...files].filter(([path]) => path.startsWith("/lib/"));
   const headers = (files) => [...files].filter(([path]) => !path.startsWith("/lib/"));
 
-  const plain = async (code, { chip }) => {
+  /// The files of a program but its first, where it is compiled, and each that
+  /// is compiled by itself: what it is given is by its ending.
+  const besides = async (chip, others, given, files) => {
+    const objects = [];
+    const said = [];
+    for (const [n, [name]] of others.entries()) {
+      const how = given[name.split(".").at(-1)];
+      if (!how) continue;
+      const made = await object(chip, how[0], how.slice(1), name, files);
+      if (!made.ok) return made;
+      if (made.said) said.push(made.said);
+      objects.push([`/work/besides-${n}.o`, made.left]);
+    }
+    return { ok: true, objects, said };
+  };
+  const inWork = (others) => others.map(([name, body]) => [`/work/${name}`, body]);
+  const names = (objects) => objects.map(([path]) => path.slice("/work/".length));
+
+  const plain = async (code, { chip }, others) => {
     const { packs } = await index();
     // What each step needs comes while the first one runs.
     const [c] = await Promise.all([pack(packs.c), pack((await packsOf(chip)).packs.c), tool("cc1"), tool("as"), tool("ld")]);
-    const made = await object(chip, "cc1", [...C, ...HEADERS], "main.c", [...headers(c), ["/work/main.c", code]]);
+    const made = await object(chip, "cc1", [...C, ...HEADERS], "main.c", [...headers(c), ...inWork(others), ["/work/main.c", code]]);
     if (!made.ok) return made;
-    const done = await link(chip, ["main.o"], [["/work/main.o", made.left]], []);
-    return { ...done, warned: made.said };
+    const more = await besides(chip, others, { c: ["cc1", ...C, ...HEADERS] }, [...headers(c), ...inWork(others)]);
+    if (!more.ok) return more;
+    const objects = [["/work/main.o", made.left], ...more.objects];
+    const done = await link(chip, names(objects), objects, []);
+    return { ...done, warned: [made.said, ...more.said].filter(Boolean).join("\n") };
   };
 
   /// A library that is not ours to give: it comes from where the Arduino IDE
@@ -231,11 +252,13 @@ export const compiler = ({ get, script, tell = () => {} }) => {
     return new Map(own.filter(([path]) => /\.(h|hpp|c|cpp|S)$/.test(path)));
   });
 
-  const sketch = async (code, define, { chip, folder, pins }) => {
+  const sketch = async (first, define, { chip, folder, pins }, others) => {
+    // The other tabs of a sketch go on where the first one ends.
+    const code = [first, ...others.filter(([name]) => name.endsWith(".ino")).map(([, body]) => body)].join("\n");
     const board = ["-D", define, `-I${folder}`];
     const { packs, libraries } = await index();
     const own = await packsOf(chip);
-    const asked = includes(code);
+    const asked = [code, ...others.map(([, body]) => body)].flatMap(includes);
     const used = new Map();
     const use = (library) => {
       if (used.has(library.id)) return;
@@ -253,12 +276,18 @@ export const compiler = ({ get, script, tell = () => {} }) => {
       ...mine.map((library) => (library.from ? elsewhere(library) : pack(library.pack))),
       pack(own.packs.c), tool("cc1plus"), tool("as"), tool("ld")]);
     const files = [...new Set([c, core, whole, ...theirs.slice(0, mine.length)])].flatMap(headers);
+    files.push(...inWork(others));
     if (pins) files.push([`${folder}/pins_arduino.h`, pins]);
     const where = [...mine.map(({ id }) => `-I/libraries/${id}`), ...HEADERS];
     const made = await object(chip, "cc1plus", [...CPP, ...board, "-Wall", ...where], "sketch.ino.cpp",
       [...files, ["/work/sketch.ino.cpp", source(code)]]);
     if (!made.ok) return made;
-    const objects = [["/work/sketch.o", made.left]];
+    const more = await besides(chip, others, {
+      cpp: ["cc1plus", ...CPP, ...board, "-Wall", ...where],
+      c: ["cc1", ...ARDUINO, ...board, "-std=gnu11", "-Wall", ...where],
+    }, files);
+    if (!more.ok) return more;
+    const objects = [["/work/sketch.o", made.left], ...more.objects];
     // What is compiled here is so once, however often the sketch changes.
     for (const { id } of mine.filter(({ from }) => from)) {
       const compiled = await once(`${id}-${define}.o`, async () => {
@@ -272,20 +301,21 @@ export const compiler = ({ get, script, tell = () => {} }) => {
         objects.push([`/work/${id}-${n}.o`, one.left]);
       }
     }
-    const done = await link(chip, ["--gc-sections", ...objects.map(([path]) => path.slice("/work/".length))],
+    const done = await link(chip, ["--gc-sections", ...names(objects)],
       [...objects, ...[whole, ...held].flatMap(linked)], [...archives.map(({ id }) => `-l${id}`), "-lcore"]);
-    return { ...done, warned: made.said };
+    return { ...done, warned: [made.said, ...more.said].filter(Boolean).join("\n") };
   };
 
   return {
     /// Compiles plain C for the chip of that variant of the core, or an Arduino
     /// sketch for the board the core calls so. Answers the program with all
     /// that is known of it, an ELF, and what was said, or what is wrong.
-    async compile(code, isSketch, define = "ARDUINO_AVR_UNO", variant = "standard") {
+    /// `others` are the files it has besides, each its name and its text.
+    async compile(code, isSketch, define = "ARDUINO_AVR_UNO", variant = "standard", others = []) {
       Object.assign(coming, { got: 0, all: 0 });
       const on = VARIANTS[variant];
       if (!on || !(await packsOf(on.chip))) return { elf: null, said: `there is no variant ${variant} here` };
-      const { ok, left, said, warned } = await (isSketch ? sketch(code, define, on) : plain(code, on));
+      const { ok, left, said, warned } = await (isSketch ? sketch(code, define, on, others) : plain(code, on, others));
       // How much of the chip it takes is told only of what does not fit.
       return ok ? { elf: left, said: warned } : { elf: null, said };
     },
