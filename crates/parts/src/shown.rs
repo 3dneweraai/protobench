@@ -2,15 +2,19 @@
 //! what its code tells; the window, a page and an assistant read them.
 
 mod asked;
+mod hours;
 mod knob;
 mod panel;
 mod pixels;
 mod screen;
+mod steps;
 mod tone;
 
 pub use asked::Asked;
+pub use hours::Hours;
 pub use knob::Knob;
 pub use panel::Panel;
 pub use pixels::Pixels;
 pub use screen::Screen;
+pub use steps::Steps;
 pub use tone::Tone;

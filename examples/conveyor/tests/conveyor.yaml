@@ -1,0 +1,18 @@
+name: Each press takes the belt three turns on
+steps:
+  - expect:
+      M1: { angle: 0° ± 2 }
+    within: 100 ms
+  # Its supply takes a moment to come up.
+  - wait: 50 ms
+  - press: S1
+    for: 100 ms
+  - expect:
+      M1: { angle: 1080° ± 2 }
+    within: 2 s
+  - wait: 200 ms
+  - press: S1
+    for: 100 ms
+  - expect:
+      M1: { angle: 2160° ± 2 }
+    within: 2 s

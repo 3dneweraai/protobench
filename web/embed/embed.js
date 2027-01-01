@@ -139,6 +139,19 @@ const makeControls = () => {
       set = (to) => { now = to; output.textContent = String(to); };
       label.append(output);
       row.append(element("div", { className: "clicks" }, step(-1, say("− 1 click", "− 1 clique")), step(1, say("+ 1 click", "+ 1 clique"))));
+    } else if (look === "date") {
+      // Seconds since 2000, of no zone: the page writes and reads them as if
+      // they were of Greenwich, and so changes none.
+      const began = Date.UTC(2000, 0, 1);
+      const written = (at) => new Date(began + at * 1000).toISOString().slice(0, 19);
+      const field = element("input", { type: "datetime-local", step: 1, min: written(one.ends[0]), max: written(one.ends[1]) });
+      field.setAttribute("aria-label", called);
+      field.onchange = () => {
+        const at = (Date.parse(`${field.value}Z`) - began) / 1000;
+        if (Number.isFinite(at)) bench.turn(part, way, at);
+      };
+      set = (now) => { field.value = written(now); };
+      row.append(field);
     } else if (look === "slide") {
       const slider = element("input", { type: "range", min: one.ends[0], max: one.ends[1], step: one.step });
       slider.setAttribute("aria-label", called);

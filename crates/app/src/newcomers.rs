@@ -5,14 +5,23 @@
 //! Once a part has its folder and an example, what is here goes there.
 
 use protobench_contracts::{Element, Engine, Hertz, NodeId, Ohm, PinId, Span, Volt};
-use protobench_core::{Bench, EngineId, NetId, PartId};
+use protobench_core::{Bench, EngineId, NetId};
 use protobench_engine_avr::{Atmega328p, parse_hex, pb, pc, pd};
 use protobench_parts::{
-    BipolarStepper, Card, Clock, ClockChip, Dial, Disk, Eye, Framing, GearedStepper, Glass, Hand,
-    I2c, Line, Load, Moment, Mpu6050, Remote, Spi, StepDriver, Tft, TftChip, UsbSerial,
+    Card, Disk, Eye, Framing, Glass, Hand, I2c, Line, Load, Mpu6050, Remote, Setting, Spi, Tft,
+    TftChip, UsbSerial, Works, works,
 };
+use protobench_project::{Kind, date};
 
 use crate::firmware;
+
+/// A part of our library, set so: its code, and what listens at its legs.
+fn ours(id: &str, settings: &[Setting]) -> (Box<dyn Works>, Box<dyn Engine>) {
+    let works = works(Kind::new(id).unwrap().package(), settings);
+    let works = works.unwrap().unwrap();
+    let legs = works.engine().unwrap();
+    (works, legs)
+}
 
 /// A chip that runs a sketch, and what is wired to it.
 struct Table {
@@ -54,11 +63,11 @@ impl Table {
     /// chip's.
     fn put(
         &mut self,
-        part: impl Engine + 'static,
+        part: Box<dyn Engine>,
         [ground, supply]: [PinId; 2],
         wires: &[(PinId, PinId)],
     ) -> EngineId {
-        let part = self.bench.add(part);
+        let part = self.bench.add_boxed(part);
         self.bench.connect(self.ground, part, ground).unwrap();
         self.bench.connect(self.supply, part, supply).unwrap();
         self.wires.clear();
@@ -69,16 +78,6 @@ impl Table {
             self.wires.push(net);
         }
         part
-    }
-
-    /// What a part takes from the supply, as a resistance.
-    fn load(&mut self) -> PartId {
-        let element = Element::Resistor {
-            a: NodeId(0),
-            b: NodeId(0),
-            resistance: Ohm(1e6),
-        };
-        self.bench.part(element, self.supply, self.ground).unwrap()
     }
 
     /// What the sketch prints, at 9600 baud.
@@ -112,112 +111,24 @@ impl Table {
     }
 }
 
-/// The geared motor on pins 8 to 11, IN1 on 8.
-struct Turning {
-    table: Table,
-    motor: EngineId,
-    load: PartId,
-}
-
-impl Turning {
-    fn new(code: &str) -> Self {
-        let mut table = Table::new(code);
-        let wires: Vec<(PinId, PinId)> =
-            GearedStepper::IN.into_iter().zip((0..4).map(pb)).collect();
-        let feet = [GearedStepper::GND, GearedStepper::VCC];
-        let motor = table.put(GearedStepper::new(), feet, &wires);
-        let load = table.load();
-        Self { table, motor, load }
-    }
-
-    fn motor(&self) -> &GearedStepper {
-        self.table.bench.engine(self.motor).unwrap()
-    }
-
-    /// What it takes changes with its coils, and is felt by the supply.
-    fn wait(&mut self, ms: u64) {
-        for _ in 0..ms {
-            self.table.wait(1);
-            let amperes = self.motor().amperes().max(5e-6);
-            let bench = &mut self.table.bench;
-            bench.set_resistance(self.load, Ohm(5.0 / amperes)).unwrap();
-        }
-    }
-}
-
-/// The sketch of every tutorial, with its pins in the order it asks for.
-fn stepped(pins: &str, turns_a_minute: u32) -> String {
-    format!(
-        "#include <Stepper.h>\nStepper motor(2048, {pins});\nvoid setup() {{\n  \
-         motor.setSpeed({turns_a_minute});\n  motor.step(512);\n  delay(300);\n  \
-         motor.step(-256);\n}}\nvoid loop() {{}}\n"
-    )
-}
-
-#[test]
-#[ignore = "needs arduino-cli, or the container of tools/avr-tools"]
-fn the_stepper_library_turns_the_geared_motor_and_brings_it_back() {
-    // 512 steps at 341 a second.
-    let mut table = Turning::new(&stepped("8, 10, 9, 11", 10));
-    table.wait(1_700);
-    let quarter = table.motor().degrees();
-    // A tutorial says 2,048 steps to a turn, and it has some 2,038.
-    assert!((quarter - 90.4).abs() < 0.5, "{quarter}°");
-    let takes = table.motor().amperes();
-    assert!((0.15..0.18).contains(&takes), "{takes} A");
-    table.wait(1_200);
-    let back = table.motor().degrees();
-    assert!((back - quarter / 2.0).abs() < 0.5, "{back}°");
-    assert!(table.motor().lost().abs() < 0.1);
-    assert!(table.motor().fought() < Span::from_ms(10));
-}
-
-#[test]
-#[ignore = "needs arduino-cli, or the container of tools/avr-tools"]
-fn the_stepper_library_with_the_pins_as_printed_makes_its_coils_fight() {
-    let mut table = Turning::new(&stepped("8, 9, 10, 11", 10));
-    table.wait(1_500);
-    // Every other step of them all.
-    let fought = table.motor().fought().as_secs_f64();
-    assert!((0.7..0.8).contains(&fought), "{fought} s");
-}
-
-#[test]
-#[ignore = "needs arduino-cli, or the container of tools/avr-tools"]
-fn the_stepper_library_asked_for_too_much_loses_steps() {
-    // 683 a second, from a standstill.
-    let mut table = Turning::new(&stepped("8, 10, 9, 11", 20));
-    table.wait(1_000);
-    let (steps, lost) = (table.motor().steps(), table.motor().lost());
-    assert!(steps < 400.0 && lost > 100.0, "{steps} taken, {lost} lost");
-}
-
-#[test]
-#[ignore = "needs arduino-cli, or the container of tools/avr-tools"]
-fn accel_stepper_takes_it_past_the_speed_it_starts_at() {
-    let code = "#include <AccelStepper.h>\nAccelStepper motor(AccelStepper::FULL4WIRE, 8, 10, 9, \
-                11);\nvoid setup() {\n  motor.setMaxSpeed(850);\n  motor.setAcceleration(800);\n  \
-                motor.moveTo(2038);\n}\nvoid loop() { motor.run(); }\n";
-    let mut table = Turning::new(code);
-    table.wait(1_700);
-    let before = table.motor().steps();
-    table.wait(100);
-    let speed = (table.motor().steps() - before) * 10.0;
-    assert!((800.0..900.0).contains(&speed), "{speed} steps a second");
-    table.wait(2_200);
-    let turned = table.motor().degrees();
-    assert!((turned - 360.0).abs() < 0.5, "{turned}°");
-    assert!(table.motor().lost().abs() < 0.1);
-}
-
 /// A clock on the pins of the bus, A4 and A5, and its SQW on pin 2, with the
-/// pull-ups its board has; and what the sketch prints.
-fn ticking(chip: ClockChip, start: Option<Moment>, code: &str) -> (Table, EngineId, Line) {
-    type Bus = I2c<Clock>;
+/// pull-ups its board has; and what the sketch prints. One with nothing to
+/// start from has no battery either.
+fn ticking(chip: &str, start: Option<&str>, code: &str) -> (Table, Box<dyn Works>, Line) {
     let mut table = Table::new(code);
-    let wires = [(Bus::SDA, pc(4)), (Bus::SCL, pc(5)), (Bus::OWN, pd(2))];
-    let clock = Bus::new("clock", Clock::new(chip, start));
-    let clock = table.put(clock, [Bus::GND, Bus::VCC], &wires);
+    let [ground, supply, sda, scl, sqw] = [0, 1, 2, 3, 4].map(PinId);
+    let wires = [(sda, pc(4)), (scl, pc(5)), (sqw, pd(2))];
+    let start = start.map(|start| date::read(start).unwrap());
+    let battery = f64::from(u8::from(start.is_some()));
+    let settings = [
+        ("time", start.unwrap_or(0.0)),
+        ("battery", battery),
+        ("celsius", 25.0),
+    ];
+    // Only the DS3231 knows how warm it is.
+    let known = Kind::new(chip).unwrap().package().settings.len();
+    let (clock, legs) = ours(chip, &settings[..known]);
+    table.put(legs, [ground, supply], &wires);
     for wire in 0..wires.len() {
         table.pull_up(wire, 5.0);
     }
@@ -241,17 +152,10 @@ fn rtclib_sets_a_clock_that_lost_its_power_and_reads_it() {
              Serial.println(rtc.now().toString(text));\n  delay(1000);\n}}\n"
         )
     };
-    let start = Moment {
-        year: 2028,
-        month: 2,
-        day: 28,
-        hour: 23,
-        minute: 59,
-        second: 59,
-    };
+    let start = "2028-02-28T23:59:59";
     for (chip, code) in [
-        (ClockChip::Ds3231, code("DS3231", "rtc.lostPower()")),
-        (ClockChip::Ds1307, code("DS1307", "!rtc.isrunning()")),
+        ("ds3231", code("DS3231", "rtc.lostPower()")),
+        ("ds1307", code("DS1307", "!rtc.isrunning()")),
     ] {
         let (mut table, _, line) = ticking(chip, None, &code);
         table.wait(3_300);
@@ -263,9 +167,8 @@ fn rtclib_sets_a_clock_that_lost_its_power_and_reads_it() {
         table.wait(1_500);
         let told = "Mon 2028-02-28 23:59:59\r\nTue 2028-02-29 00:00:00\r\n";
         assert_eq!(printed(&line), told, "{chip:?}");
-        let now = table.bench.now();
-        let clock = table.bench.engine::<I2c<Clock>>(clock).unwrap();
-        assert_eq!(clock.device().shows(now).day, 29);
+        let shown = clock.clock().unwrap().shown().unwrap();
+        assert!(date::told(shown).starts_with("2028-02-29 "));
     }
 }
 
@@ -280,15 +183,7 @@ fn rtclib_is_woken_by_the_alarm_of_a_ds3231() {
                 rtc.setAlarm1(rtc.now() + TimeSpan(2), DS3231_A1_Second);\n}\nvoid loop() {\n  if \
                 (!rang) return;\n  rang = false;\n  Serial.println(rtc.now().second());\n  \
                 Serial.println(rtc.getTemperature());\n  rtc.clearAlarm(1);\n}\n";
-    let start = Moment {
-        year: 2026,
-        month: 12,
-        day: 31,
-        hour: 12,
-        minute: 0,
-        second: 10,
-    };
-    let (mut table, _, line) = ticking(ClockChip::Ds3231, Some(start), code);
+    let (mut table, _, line) = ticking("ds3231", Some("2026-12-31T12:00:10"), code);
     table.wait(1_900);
     assert_eq!(printed(&line), "");
     table.wait(200);
@@ -307,7 +202,7 @@ fn slotted(disk: &Disk, code: &str) -> (Table, Line) {
         (Bus::SCK, pb(5)),
     ];
     let slot = Bus::new("card", Card::new(disk.clone()));
-    table.put(slot, [Bus::GND, Bus::VCC], &wires);
+    table.put(Box::new(slot), [Bus::GND, Bus::VCC], &wires);
     let line = table.cable();
     (table, line)
 }
@@ -354,7 +249,7 @@ fn held(hand: &Hand, code: &str) -> (Table, Line) {
     let mut table = Table::new(code);
     let wires = [(Bus::SDA, pc(4)), (Bus::SCL, pc(5)), (Bus::OWN, pd(2))];
     let sensor = Bus::new("mpu6050", Mpu6050::new(hand.clone()));
-    table.put(sensor, [Bus::GND, Bus::VCC], &wires);
+    table.put(Box::new(sensor), [Bus::GND, Bus::VCC], &wires);
     for wire in 0..2 {
         table.pull_up(wire, 3.3);
     }
@@ -406,7 +301,7 @@ fn irremote_tells_the_buttons_of_the_remote() {
     let mut table = Table::new(code);
     let remote = Remote::default();
     let eye = Eye::new(remote.clone());
-    table.put(eye, [Eye::GND, Eye::VCC], &[(Eye::OUT, pd(2))]);
+    table.put(Box::new(eye), [Eye::GND, Eye::VCC], &[(Eye::OUT, pd(2))]);
     let line = table.cable();
     table.wait(100);
     for (name, command) in Remote::BUTTONS {
@@ -458,7 +353,7 @@ fn the_colour_displays_show_what_adafruit_gfx_draws() {
             (Bus::MOSI, pb(3)),
             (Bus::SCK, pb(5)),
         ];
-        table.put(display, [Bus::GND, Bus::VCC], &wires);
+        table.put(Box::new(display), [Bus::GND, Bus::VCC], &wires);
         table.wait(200);
         assert!(!glass.is_on());
         table.wait(1_800);
@@ -496,24 +391,22 @@ fn accelstepper_turns_a_motor_through_its_driver() {
                 motor.runToNewPosition(400);\n  motor.runToNewPosition(300);\n}\nvoid loop() \
                 {}\n";
     let mut table = Table::new(code);
-    let wires = [(StepDriver::STEP, pd(3)), (StepDriver::DIR, pd(2))];
-    let driver = StepDriver::new(Dial::new(1.5));
-    let driver = table.put(driver, [StepDriver::GND, StepDriver::VDD], &wires);
-    for pin in [StepDriver::SLEEP, StepDriver::RESET] {
+    // By their places on the board of the driver, from 0.
+    let [reset, sleep, step, dir, ground, logic, power] = [4, 5, 6, 7, 8, 9, 15].map(PinId);
+    let (_driver, legs) = ours("a4988", &[("limit", 1.5)]);
+    let driver = table.put(legs, [ground, logic], &[(step, pd(3)), (dir, pd(2))]);
+    for pin in [sleep, reset] {
         table.bench.connect(table.supply, driver, pin).unwrap();
     }
-    let motor = table.bench.add(BipolarStepper::new());
+    let (shaft, legs) = ours("nema17", &[]);
+    let motor = table.bench.add_boxed(legs);
     let twelve = table.bench.net("12 V");
     let supply = table.bench.add(Load::new(Volt(12.0), Ohm(0.05)));
     table.bench.connect(twelve, supply, Load::PIN).unwrap();
-    table
-        .bench
-        .connect(twelve, driver, StepDriver::VMOT)
-        .unwrap();
-    for (from, to) in [
-        (StepDriver::COIL_1, BipolarStepper::A),
-        (StepDriver::COIL_2, BipolarStepper::B),
-    ] {
+    table.bench.connect(twelve, driver, power).unwrap();
+    // 1A and 1B on one coil, and 2A and 2B on the other.
+    for (from, to) in [([11, 10], [0, 1]), ([12, 13], [2, 3])] {
+        let (from, to) = (from.map(PinId), to.map(PinId));
         let ends = [0, 1].map(|n| {
             let net = table.bench.net(format!("coil {}", to[n].0));
             table.bench.connect(net, driver, from[n]).unwrap();
@@ -523,14 +416,13 @@ fn accelstepper_turns_a_motor_through_its_driver() {
         let coil = Element::Resistor {
             a: NodeId(0),
             b: NodeId(0),
-            resistance: Ohm(BipolarStepper::COIL),
+            resistance: Ohm(1.5),
         };
         table.bench.part(coil, ends[0], ends[1]).unwrap();
     }
     table.wait(2_000);
-    let motor = table.bench.engine::<BipolarStepper>(motor).unwrap();
     // Two turns, and half a turn back. The driver starts between two steps.
-    let took = motor.steps();
+    let took = shaft.moves().angle / 360.0 * 200.0;
     assert!((took - 300.5).abs() < 0.1, "{took}");
-    assert!(motor.lost().abs() < 0.1);
+    assert!(shaft.steps().unwrap().lost.abs() < 0.1);
 }

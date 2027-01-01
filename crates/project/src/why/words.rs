@@ -491,6 +491,11 @@ impl Step {
                     "Só foram mandados zeros pra {part}: nenhuma saída foi pro nível alto.",
                 ),
                 Deed::Charges => ("{part} stays empty.", "{part} continua vazio."),
+                // What goes where it is told, and is somewhere else.
+                Deed::Turns if matches!(self.proof, Some(Proof::Degrees(_))) => (
+                    "{part} did not take the steps the program told it to.",
+                    "{part} não deu os passos que o programa mandou.",
+                ),
                 Deed::Turns | Deed::IsHeard | Deed::LetsThrough => {
                     ("{part} does not do it.", "{part} não faz isso.")
                 }

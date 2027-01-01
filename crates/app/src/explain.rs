@@ -2,7 +2,7 @@
 
 use protobench_contracts::PinId;
 use protobench_project::{
-    Along, Asked, Board, Keys, Kind, Panel, Range, Screen, Terminal, Unit, guide::Now,
+    Along, Asked, Board, Keys, Kind, Panel, Range, Screen, Terminal, Unit, date, guide::Now,
 };
 use protobench_view::Thing;
 
@@ -357,7 +357,17 @@ fn read_now(read: &'static Now, n: usize, kind: Kind, sim: &Sim) -> Vec<Line> {
         }
         Now::Angle => {
             let angle = sim.built.moves(n).angle;
-            vec![(tr("Angle", "Ângulo"), format!("{angle:.0}°"))]
+            let mut now = vec![(tr("Angle", "Ângulo"), format!("{angle:.0}°"))];
+            let steps = sim.built.steps(n).unwrap_or_default();
+            if steps.lost.abs() >= 1.0 {
+                let lost = format!("{:.0}", steps.lost.abs());
+                now.push((tr("Steps lost", "Passos perdidos"), lost));
+            }
+            if steps.is_clashing {
+                let told = tr("against each other", "uma contra a outra");
+                now.push((tr("Coils", "Bobinas"), told.to_owned()));
+            }
+            now
         }
         Now::Lines => lines_now(n, sim),
         Now::Keys => keys_now(n, sim),
@@ -367,6 +377,7 @@ fn read_now(read: &'static Now, n: usize, kind: Kind, sim: &Sim) -> Vec<Line> {
             now
         }
         Now::Answers { .. } => answers_now(n, kind, sim),
+        Now::Time => time_now(n, sim),
         Now::Pixels => pixels_now(n, sim),
         Now::Dots => dots_now(n, sim),
         Now::Outputs { let_go_by } => {
@@ -485,6 +496,23 @@ fn answers_now(n: usize, kind: Kind, sim: &Sim) -> Vec<Line> {
         now.push((why, refused.to_string()));
     }
     now
+}
+
+fn time_now(n: usize, sim: &Sim) -> Vec<Line> {
+    let Some(clock) = sim.built.clock(n) else {
+        return Vec::new();
+    };
+    let stands = || tr("it stands still", "está parado").to_owned();
+    vec![
+        (
+            tr("It shows", "Ele marca"),
+            clock.shown().map_or_else(stands, date::told),
+        ),
+        (
+            tr("Times read", "Vezes lido"),
+            clock.asked().answered().to_string(),
+        ),
+    ]
 }
 
 fn pixels_now(n: usize, sim: &Sim) -> Vec<Line> {
@@ -1189,6 +1217,68 @@ pub(crate) mod tests {
         assert_eq!(value(Thing::Hole(terminal("a8")), 1), "R1, D8");
         let empty = value(Thing::Hole(terminal("a1")), 0);
         assert_eq!(empty, tr("nothing plugged in", "nada ligado"));
+    }
+
+    /// The turntable, a while after its button was pressed.
+    fn turned(project: &str) -> Sim {
+        let project = protobench_project::Project::read(project).unwrap();
+        let program = Opened::program_called(&project.firmware).unwrap();
+        let mut sim = Sim::new(Opened { project, program }).unwrap();
+        sim.run_for(Span::from_ms(50));
+        sim.hold(Some(0));
+        for ms in [100, 1_600] {
+            sim.run_for(Span::from_ms(ms));
+            sim.hold(None);
+        }
+        sim
+    }
+
+    #[test]
+    fn it_says_how_a_stepper_goes_and_that_its_pins_are_swapped() {
+        let mut examples = crate::EXAMPLES.iter();
+        let ours = examples.find(|e| e.firmware == "turntable.hex").unwrap();
+        let now = |sim: &Sim| explain(Thing::Part(1), sim).now;
+        let good = now(&turned(ours.project));
+        assert_eq!(good[0].1, "90°");
+        assert_eq!(good[1].0, tr("Current", "Corrente"));
+
+        // The two wires in the middle, one in the place of the other.
+        let swapped = ours.project.replace("\"D9\"", "\"D?\"");
+        let swapped = swapped
+            .replace("\"D10\"", "\"D9\"")
+            .replace("\"D?\"", "\"D10\"");
+        let bad = now(&turned(&swapped));
+        assert_ne!(bad[0].1, "90°");
+        let said = |name: &str| bad.iter().find(|(is, _)| *is == name).map(|(_, at)| &**at);
+        let against = tr("against each other", "uma contra a outra");
+        assert_eq!(said(tr("Coils", "Bobinas")), Some(against));
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn a_press_turns_the_turntable_on_the_bench() {
+        use crate::app::tests::{picture, place, window};
+        use egui_kittest::kittest::Queryable;
+
+        let size = eframe::egui::vec2(1360.0, 860.0);
+        let mut harness = window(size, eframe::egui::Theme::Light);
+        harness.run_steps(4);
+        harness.state_mut().sim.budget = f64::INFINITY;
+        harness.state_mut().open_ours("turntable");
+        harness.run_steps(4);
+        let button = place(&harness, Thing::Part(0), size);
+        harness.hover_at(button);
+        harness.drag_at(button);
+        harness.run_steps(8);
+        harness.drop_at(button);
+        let motor = place(&harness, Thing::Part(1), size);
+        harness.hover_at(motor);
+        harness.drag_at(motor);
+        harness.drop_at(motor);
+        harness.run_steps(110);
+        picture(&mut harness, "turntable.png");
+        assert_eq!(harness.state().sim.error, None);
+        harness.get_by_label("90°");
     }
 
     #[test]

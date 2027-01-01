@@ -1,6 +1,6 @@
 //! What a part is called, and what it is set to in words.
 
-use protobench_library::{Named, Package, Unit, guide, ours};
+use protobench_library::{Named, Package, Unit, date, guide, ours};
 
 use crate::{Kind, amount::capacitance, nominal, shopping::Both};
 
@@ -43,10 +43,13 @@ impl Kind {
             Some(Unit::Ohm) => nominal(at, "Ω"),
             Some(Unit::Farad) => capacitance(at),
             Some(Unit::Share) => format!("{:.digits$}%", at * 100.0),
+            Some(Unit::Volt) => nominal(at, "V"),
+            Some(Unit::Ampere) => nominal(at, "A"),
             Some(Unit::Celsius) => format!("{at:.digits$} °C"),
             Some(Unit::Centimeters) => format!("{at:.digits$} cm"),
             Some(Unit::Percent) => format!("{at:.digits$}%"),
             Some(Unit::Clicks) => format!("{at:+.0}"),
+            Some(Unit::Date) => date::told(at),
             Some(Unit::YesOrNo) | None => format!("{at:.digits$}"),
         })
     }
