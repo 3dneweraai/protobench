@@ -278,6 +278,7 @@ impl Chip for M2560 {
             first: 8,
         },
     ];
+    const ALONE: &'static [u8] = &[];
     const MUX: u8 = 0xff;
     const ADCSRB: u8 = 0x4f;
     const SCALES: [Scale; 4] = [
