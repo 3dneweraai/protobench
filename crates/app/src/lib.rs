@@ -71,6 +71,7 @@ mod overlay;
 mod palette;
 mod panels;
 mod past;
+mod pcb;
 mod plot;
 mod points;
 #[cfg(not(target_arch = "wasm32"))]

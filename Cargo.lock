@@ -3026,6 +3026,7 @@ dependencies = [
  "protobench-flash",
  "protobench-instruments",
  "protobench-parts",
+ "protobench-pcb",
  "protobench-project",
  "protobench-publish",
  "protobench-report",

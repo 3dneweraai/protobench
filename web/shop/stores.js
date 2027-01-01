@@ -208,3 +208,26 @@ export const regionOf = (spoken) => {
   if (has(REGIONS, region)) return region;
   return spoken.some((language) => language === "pt" || language === "pt-br") ? "br" : "world";
 };
+
+// The few factories of boards for when the table has none. A board of up to
+// 100 mm at each side is of the cheapest service of all of them.
+const MADE_BY = {
+  jlcpcb: { name: "JLCPCB", region: "world", url: "https://cart.jlcpcb.com/quote?orderType=1&stencilLayer=2&stencilWidth={width}&stencilLength={height}&stencilCounts=5", paid: false },
+  pcbway: { name: "PCBWay", region: "world", url: "https://www.pcbway.com/orderonline.aspx?x={width}&y={height}&num=5&Layersquote=2", paid: false },
+  "pcb-market": { name: "PCB Market", region: "br", url: "https://pcbmarket.com.br/quote?width={width}&height={height}&layers=2&quantity=5", paid: false },
+};
+
+// The factories of the table, `factories` in it, with the size of a board in
+// the address of those that take one: `{width}` and `{height}`.
+export const factories = (table, [width, height]) => {
+  const right = (of) => Object.values(of ?? {}).flatMap((told) => {
+    const found = link(told, true);
+    if (!found || typeof told.name !== "string" || !told.name.trim() || !has(REGIONS, told.region)) return [];
+    const url = found.url.replace("{width}", width).replace("{height}", height);
+    // Nothing is known of how the links of a factory look, so one counts as
+    // paid unless the table says that it is not.
+    return [{ name: told.name.trim().slice(0, 40), region: told.region, url, paid: told.paid !== false }];
+  });
+  const told = right(has(table, "factories") ? table.factories : null);
+  return told.length > 0 ? told : right(MADE_BY);
+};
