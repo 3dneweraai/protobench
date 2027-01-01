@@ -25,9 +25,11 @@ pub(crate) struct Adc {
     ends: u64,
     /// The voltage on each of its channels, five and one, in millivolts.
     pub(crate) millivolts: [f64; 6],
+    /// Those it measured since power came, a bit for each.
+    pub(crate) measured: u8,
 }
 
-state!(struct Adc { kept, once, data, flags, ends, millivolts } leaves {});
+state!(struct Adc { kept, once, data, flags, ends, millivolts, measured } leaves {});
 
 /// How far what it reads is from a straight line, in millivolts, by the
 /// attenuation: a polynomial of what it reads, from the coefficients in
@@ -92,19 +94,22 @@ impl Adc {
             flags: Flags::default(),
             ends: NEVER,
             millivolts: [0.0; 6],
+            measured: 0,
         }
     }
 
     pub(crate) fn reset(&mut self) {
-        let millivolts = self.millivolts;
+        let (millivolts, measured) = (self.millivolts, self.measured);
         *self = Self {
             millivolts,
+            measured,
             ..Self::new()
         };
     }
 
     #[allow(clippy::cast_sign_loss)] // It is not under zero.
-    fn measure(&self, channel: usize) -> u32 {
+    fn measure(&mut self, channel: usize) -> u32 {
+        self.measured |= (1_u32 << channel) as u8 & 0x3f;
         let full = AT_2000[bits(self.once, 23, 2) as usize];
         let millivolts = self.millivolts.get(channel).copied().unwrap_or(0.0);
         // It reads a little off a straight line, which the driver of Espressif

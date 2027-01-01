@@ -3283,6 +3283,7 @@ dependencies = [
  "protobench-contracts",
  "protobench-core",
  "protobench-engine-avr",
+ "protobench-engine-esp",
  "protobench-instruments",
  "protobench-library",
  "protobench-parts",

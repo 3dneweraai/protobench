@@ -20,6 +20,7 @@ protobench-contracts = { path = "crates/contracts" }
 protobench-core = { path = "crates/core" }
 protobench-conformance = { path = "crates/conformance" }
 protobench-engine-avr = { path = "crates/engine-avr" }
+protobench-engine-esp = { path = "crates/engine-esp" }
 protobench-flash = { path = "crates/flash" }
 protobench-instruments = { path = "crates/instruments" }
 protobench-library = { path = "crates/library" }
