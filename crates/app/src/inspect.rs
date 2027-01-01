@@ -749,7 +749,7 @@ impl App {
     fn read(&self, ui: &mut Ui, still: bool, draw: fn(&mut Ui, Board, &AnyAvr, Option<&Image>)) {
         let before = self.inside.before.as_ref().filter(|_| still);
         if let Some(avr) = self.sim.chip() {
-            draw(ui, self.sim.opened.project.board(), avr, before);
+            draw(ui, self.sim.opened.project.board, avr, before);
         }
     }
 

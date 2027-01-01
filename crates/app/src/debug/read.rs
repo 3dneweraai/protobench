@@ -261,7 +261,7 @@ impl Variable {
 
 /// The variable of a name. Of those with the same one: that of the function
 /// asked for, or else of the one the program is in, or of none.
-fn named<'m>(map: &'m Map, of: Option<&str>, name: &str, pc: u16) -> Option<&'m Variable> {
+fn named<'m>(map: &'m Map, of: Option<&str>, name: &str, pc: u32) -> Option<&'m Variable> {
     let here = map.place(pc).function;
     let rank = |v: &&Variable| {
         let is_near = v.of.is_some() && v.of == here;
@@ -290,7 +290,7 @@ pub(crate) fn place_of(what: &str, chip: &impl Held, map: Option<&Map>) -> Optio
             _ => None,
         };
     }
-    match of_chip(what)? {
+    match of_chip(chip.model(), what)? {
         Of::Register(at) | Of::Io(at) => Some((at, 1)),
         Of::Pair(at) | Of::Wide(at) => Some((at, 2)),
         Of::Bytes(Memory::Data, at, count) => Some((at, count)),

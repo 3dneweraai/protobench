@@ -138,7 +138,7 @@ fn a_write_of_what_was_there_already_is_no_change() {
     // sbi DDRB,5, and then over and over: sbi DDRB,5; rjmp to 1.
     let mut built = ran(&[0x9a25, 0x9a25, 0xcffe], 3);
     let end = built.bench.now();
-    let of = |trail: fn(u16, u16) -> Trail| Sought::Chip(trail(0x24, 1));
+    let of = |trail: fn(u16, u16) -> Trail<u32>| Sought::Chip(trail(0x24, 1));
     let write = of(|from, count| Trail::Write { from, count });
     let last = mark(built.find_back(write).unwrap());
     assert_eq!((last.address, last.before), (2, last.after));

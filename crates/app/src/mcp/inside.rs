@@ -233,7 +233,7 @@ fn until(sim: &Sim, source: &Source, told: &Value) -> Result<Until, String> {
         _ => String::new(),
     };
     if let Some(at) = text.strip_prefix("0x") {
-        let end = sim.opened.project.board().chip().flash();
+        let end = sim.opened.project.board.chip().flash();
         let at = u32::from_str_radix(at, 16).ok().filter(|at| *at < end);
         let at = at.ok_or_else(|| {
             format!("an address is of an instruction, in bytes, below {end:#06x}")
@@ -634,7 +634,7 @@ fn stack(sim: &Sim, avr: &AnyAvr) -> String {
 fn pins(sim: &Sim, avr: &AnyAvr) -> String {
     let mut told = String::new();
     let (mut out, mut pulled, mut plain) = (Vec::new(), Vec::new(), Vec::new());
-    let board = sim.opened.project.board();
+    let board = sim.opened.project.board;
     let ports = chip::ports(board);
     // In the order of the board: `D0` first.
     for (name, at) in board.pins() {
@@ -712,7 +712,7 @@ fn timers(sim: &Sim, avr: &AnyAvr) -> String {
             .into_iter()
             .zip(look.outputs.iter().zip(pins))
         {
-            let pin = chip::number(sim.opened.project.board(), pin);
+            let pin = chip::number(sim.opened.project.board, pin);
             let _ = write!(told, "; OCR{number}{name} {}", made.compare);
             if let Some((hertz, duty)) = made.pulses {
                 let _ = write!(

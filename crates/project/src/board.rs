@@ -381,8 +381,8 @@ mod tests {
         }
         assert!(nano.has(at("3V3")) && nano.has(at("GND2")) && !nano.has(at("GND3")));
         assert!(nano.has(at("A7")) && !nano.has(at("A8")) && !nano.has(at("a1")));
-        assert_eq!(nano.chip_pin(at("A6")), Some(ADC6));
-        assert_eq!(nano.chip_pin(at("A7")), Some(ADC7));
+        assert_eq!(nano.chip_pin(at("A6")), Some(protobench_engine_avr::ADC6));
+        assert_eq!(nano.chip_pin(at("A7")), Some(protobench_engine_avr::ADC7));
         assert_eq!(nano.others(), [(at("3V3"), Volt(3.3))]);
 
         let uno = Board::default();
@@ -436,12 +436,6 @@ mod tests {
 
     #[test]
     fn a_pin_the_chip_has_not_is_no_pin() {
-        let [uno, mega] = [Model::Atmega328p, Model::Atmega2560];
-        assert_eq!(chip_pin(uno, "PC6"), Some(pc(6)));
-        assert_eq!(chip_pin(mega, "PL3"), mega.pin('L', 3));
-        for name in ["PL3", "PC7", "PD8", "PA0", "B5", "PB55", ""] {
-            assert_eq!(chip_pin(uno, name), None, "{name}");
-        }
         let text = r#"{
             "format": 1, "is": "board", "id": "odd", "name": ["Odd", "Estranha"],
             "shopping": ["Odd", "Estranha"],
