@@ -87,13 +87,14 @@ fn flashing(owner: &str) -> Opened {
 
 #[test]
 fn a_part_that_did_not_come_is_shown_with_nothing_to_tell() {
-    let mut sim = Sim::new(flashing("ivo")).unwrap();
+    assert!(Sim::new(flashing("ivo")).is_err());
+    let mut sim = Sim::to_see(flashing("ivo")).unwrap();
     assert!(sim.waits());
     for part in 0..2 {
         assert_eq!((sim.voltage(part), sim.current(part)), (0.0, 0.0));
         assert_eq!(sim.built.volt_seconds(part), 0.0);
         let thing = Thing::Part(part);
-        assert!(!explain::name(thing, &sim).is_empty());
+        assert_ne!(explain::name(thing, &sim), "");
         explain::explain(thing, &sim);
     }
     sim.running = true;
