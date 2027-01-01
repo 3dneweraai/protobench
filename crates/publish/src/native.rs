@@ -13,7 +13,6 @@ use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
 use crate::{
     Account, Drawer, Problem, Put, base64,
-    files::LARGEST_PICTURE,
     http::{Method, Request, Response, Step, VERSION, answers_again},
 };
 
@@ -48,10 +47,10 @@ pub fn send(request: &Request) -> Result<Response, Problem> {
     let now = SystemTime::now().duration_since(UNIX_EPOCH);
     let header = |name: &str| Some(answer.headers().get(name)?.to_str().ok()?.to_owned());
     let again = answers_again(header, now.map_or(0, |since| since.as_secs()));
-    if request.is_for_a_picture() && status == 200 {
-        // Bytes, and no more of them than a small picture has: whoever
+    if let Some(most) = request.most_bytes().filter(|_| status == 200) {
+        // Bytes, and no more of them than what is asked for has: whoever
         // owns the repository may have put anything under that name.
-        let limited = answer.body_mut().with_config().limit(LARGEST_PICTURE);
+        let limited = answer.body_mut().with_config().limit(most);
         let body = base64::encode(&limited.read_to_vec().map_err(offline)?);
         return Ok(Response {
             status,

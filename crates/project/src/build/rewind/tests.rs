@@ -152,6 +152,7 @@ fn alone(kind: Kind) -> Project {
             notes: Vec::new(),
         }],
         wires,
+        libraries: Vec::new(),
         generators: Vec::new(),
         notes: Vec::new(),
         rest: serde_json::Map::new(),

@@ -15,6 +15,7 @@ fake = []
 
 [dependencies]
 protobench-engine-avr.workspace = true
+protobench-library.workspace = true
 protobench-project.workspace = true
 protobench-schematic.workspace = true
 serde.workspace = true

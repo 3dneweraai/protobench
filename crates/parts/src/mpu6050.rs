@@ -363,12 +363,13 @@ impl Device for Mpu6050 {
         self.is_other = is_high;
     }
 
-    fn called(&mut self, at: Time, reads: bool) {
+    fn called(&mut self, at: Time, reads: bool) -> Result<(), EngineError> {
         self.pass(at);
         let from = usize::from(SAMPLES);
         self.latched
             .copy_from_slice(&self.registers[from..from + 14]);
         self.is_told = reads;
+        Ok(())
     }
 
     fn take(&mut self, at: Time, byte: u8) -> Result<bool, EngineError> {

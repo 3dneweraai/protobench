@@ -141,14 +141,14 @@ mod web {
         let now = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH);
         let now = now.map_or(0, |since| since.as_secs());
         let again = protobench_publish::answers_again(header, now);
-        if request.is_for_a_picture() && status == 200 {
-            // A picture is bytes: they are written as base64, the way
-            // whoever reads the answer expects them. And no more of them
-            // than a small picture has, whatever is under that name.
+        if let Some(most) = request.most_bytes().filter(|_| status == 200) {
+            // A picture or a library is bytes: they are written as base64,
+            // the way whoever reads the answer expects them. And no more of
+            // them than one has, whatever is under that name.
             let bytes = JsFuture::from(answer.array_buffer().map_err(said)?).await;
             let bytes = web_sys::js_sys::Uint8Array::new(&bytes.map_err(said)?);
-            if u64::from(bytes.length()) > protobench_publish::LARGEST_PICTURE {
-                return Err("the picture is too large".to_owned());
+            if u64::from(bytes.length()) > most {
+                return Err("the file is too large".to_owned());
             }
             let body = protobench_publish::base64::encode(&bytes.to_vec());
             return Ok(Response {

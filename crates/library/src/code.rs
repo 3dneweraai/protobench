@@ -1,0 +1,295 @@
+//! What the code of a part hears, and what it shows.
+//!
+//! The code itself is a WebAssembly module, `code.wasm` in the folder of the
+//! part. Here is only what is said of it in `part.json`, so that whoever runs
+//! it knows when to call it: a part that hears little costs little.
+
+use serde::Deserialize;
+
+use crate::{
+    Leg,
+    package::{OnBus, Which},
+};
+
+/// The version of what a module and the bench say to each other. A module says
+/// which one it was written for by the name of what it exports.
+pub const INTERFACE: u32 = 1;
+
+/// The longest the wire of a burst rests before its end, in seconds.
+const RESTS: f64 = 0.1;
+
+/// The code of a part, and when it is called.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Code {
+    /// The module.
+    pub wasm: Vec<u8>,
+    /// What feeds it. One with none is always awake.
+    pub fed: Option<Fed>,
+    /// What it hears.
+    pub hears: Vec<Ear>,
+    /// Whether it does something as time goes by, once a millisecond.
+    pub passes: bool,
+    /// How long after something changes its legs move, in seconds.
+    pub after: f64,
+    /// What a run that it stops calls it, where that is not its `id`.
+    pub told_as: Option<String>,
+    /// What it has to be looked at or listened to, if it has any.
+    pub shows: Option<Face>,
+}
+
+/// Between which legs a part is fed, and how much it needs.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Fed {
+    /// The leg of the supply.
+    pub by: usize,
+    /// The leg of ground, which all voltages are told from.
+    pub against: usize,
+    /// It is awake above this, in volts.
+    pub volts: f64,
+}
+
+/// What is worth a call.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Ear {
+    /// A leg goes high or low.
+    Level {
+        /// The leg.
+        leg: usize,
+        /// When.
+        at: Threshold,
+    },
+    /// The voltage between two legs moves by this much from where it last
+    /// did.
+    Step {
+        /// The leg told as positive, and the other.
+        legs: [usize; 2],
+        /// By how much, in volts.
+        volts: f64,
+    },
+    /// The voltage of a leg changes, however little. This is for what no other
+    /// ear can say, and it is dear.
+    Volts {
+        /// The leg.
+        leg: usize,
+    },
+    /// The pulses that come one after the other on a leg, all at once when it
+    /// rests low.
+    Pulses {
+        /// The leg.
+        leg: usize,
+        /// When it is high.
+        at: Threshold,
+        /// How long it is low before that is a rest, in seconds.
+        rests: f64,
+    },
+    /// The talk on an I²C bus, at the address and by the legs the part has
+    /// on it.
+    I2c(OnBus),
+}
+
+/// When a leg counts as high: from the second up, until it is down to the
+/// first.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Threshold {
+    /// In volts.
+    Volts([f64; 2]),
+    /// As a share of the supply.
+    Share([f64; 2]),
+}
+
+impl Threshold {
+    /// Whether a leg at so many volts is high, for one that was so or not.
+    pub fn is_high(&self, volts: f64, supply: f64, was: bool) -> bool {
+        let [down, up] = match self {
+            Self::Volts(both) => *both,
+            Self::Share(both) => both.map(|share| share * supply),
+        };
+        volts >= up || (was && volts > down)
+    }
+}
+
+/// What there is of a part to look at or to listen to, which its code writes
+/// and the bench draws, sounds and tells.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Face {
+    /// A glass of two lines of 16 characters.
+    Characters,
+    /// A glass of 128 by 64 dots that shine.
+    Dots,
+    /// Lights of any color.
+    Lights,
+    /// The note it is given.
+    Tone,
+    /// How often it was asked, and how often in vain.
+    Asked,
+    /// A knob that clicks as it turns.
+    Knob,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Written {
+    interface: u32,
+    fed: Option<WrittenFed>,
+    #[serde(default)]
+    hears: Vec<WrittenEar>,
+    #[serde(default)]
+    passes: bool,
+    #[serde(default)]
+    after: f64,
+    told_as: Option<String>,
+    shows: Option<Face>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WrittenFed {
+    by: Which,
+    against: Which,
+    volts: f64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+enum WrittenEar {
+    Level {
+        leg: Which,
+        volts: Option<Marks>,
+        share: Option<Marks>,
+    },
+    Step {
+        between: [Which; 2],
+        volts: f64,
+    },
+    Volts {
+        leg: Which,
+    },
+    Pulses {
+        leg: Which,
+        volts: Option<Marks>,
+        share: Option<Marks>,
+        rests: f64,
+    },
+    I2c {},
+}
+
+/// One mark, or one to go down by and one to go up by.
+#[derive(Clone, Copy, Deserialize)]
+#[serde(untagged)]
+enum Marks {
+    One(f64),
+    Two([f64; 2]),
+}
+
+impl Marks {
+    fn both(self) -> Result<[f64; 2], String> {
+        let both = match self {
+            // At the mark itself it is still low.
+            Self::One(mark) => [mark, mark.next_up()],
+            Self::Two(both) => both,
+        };
+        let is_sound = both.iter().all(|mark| mark.is_finite()) && both[0] <= both[1];
+        is_sound
+            .then_some(both)
+            .ok_or_else(|| "what a leg goes low at is not above what it goes high at".into())
+    }
+}
+
+fn threshold(
+    volts: Option<Marks>,
+    share: Option<Marks>,
+    is_fed: bool,
+) -> Result<Threshold, String> {
+    match (volts, share) {
+        (Some(volts), None) => Ok(Threshold::Volts(volts.both()?)),
+        (None, Some(_)) if !is_fed => {
+            Err("a `share` is of the supply: say what feeds it, in `fed`".into())
+        }
+        (None, Some(share)) => Ok(Threshold::Share(share.both()?)),
+        _ => Err("a leg is high by `volts` or by `share`, one of the two".into()),
+    }
+}
+
+/// A time a file can ask for.
+fn seconds(name: &str, at: f64, most: f64) -> Result<f64, String> {
+    if (0.0..=most).contains(&at) {
+        Ok(at)
+    } else {
+        Err(format!("`{name}` is from 0 to {most} seconds, not {at}"))
+    }
+}
+
+impl Written {
+    pub(crate) fn read(
+        self,
+        wasm: Option<&[u8]>,
+        legs: &[Leg],
+        bus: Option<OnBus>,
+    ) -> Result<Code, String> {
+        let Some(wasm) = wasm else {
+            return Err("`code` is told, and there is no `code.wasm` beside it".into());
+        };
+        if self.interface != INTERFACE {
+            return Err(format!(
+                "its code is for the interface {}, and this has {INTERFACE}",
+                self.interface
+            ));
+        }
+        let fed = self.fed.map(|fed| {
+            Ok::<_, String>(Fed {
+                by: fed.by.among(legs)?,
+                against: fed.against.among(legs)?,
+                volts: fed.volts,
+            })
+        });
+        let fed = fed.transpose()?;
+        let ear = |ear: &WrittenEar| -> Result<Ear, String> {
+            Ok(match ear {
+                WrittenEar::Level { leg, volts, share } => Ear::Level {
+                    leg: leg.among(legs)?,
+                    at: threshold(*volts, *share, fed.is_some())?,
+                },
+                WrittenEar::Step { between, volts } if *volts > 0.0 => Ear::Step {
+                    legs: [between[0].among(legs)?, between[1].among(legs)?],
+                    volts: *volts,
+                },
+                WrittenEar::Step { .. } => return Err("a `step` is above 0 volts".into()),
+                WrittenEar::Volts { leg } => Ear::Volts {
+                    leg: leg.among(legs)?,
+                },
+                WrittenEar::Pulses {
+                    leg,
+                    volts,
+                    share,
+                    rests,
+                } => Ear::Pulses {
+                    leg: leg.among(legs)?,
+                    at: threshold(*volts, *share, fed.is_some())?,
+                    rests: seconds("rests", *rests, RESTS)?,
+                },
+                WrittenEar::I2c {} => match (bus, fed) {
+                    (Some(bus), Some(_)) => Ear::I2c(bus),
+                    _ => return Err("one that hears `i2c` says `i2c` and `fed`".into()),
+                },
+            })
+        };
+        let hears: Vec<Ear> = self.hears.iter().map(ear).collect::<Result<_, _>>()?;
+        let same = |is: fn(&Ear) -> bool| hears.iter().filter(|ear| is(ear)).count() > 1;
+        if same(|ear| matches!(ear, Ear::Step { .. }))
+            || same(|ear| matches!(ear, Ear::Pulses { .. }))
+            || same(|ear| matches!(ear, Ear::I2c(_)))
+        {
+            return Err("it hears one `step`, one `pulses` and one `i2c` at most".into());
+        }
+        Ok(Code {
+            wasm: wasm.to_vec(),
+            fed,
+            hears,
+            passes: self.passes,
+            after: seconds("after", self.after, 1.0)?,
+            told_as: self.told_as,
+            shows: self.shows,
+        })
+    }
+}

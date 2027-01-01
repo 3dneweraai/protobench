@@ -33,20 +33,20 @@ fn powered(chip: ClockChip, start: Option<Moment>) -> Clock {
 
 fn write(clock: &mut Clock, at: Time, register: u8, bytes: &[u8]) -> Result<(), EngineError> {
     assert!(clock.answers(Clock::ADDRESS) && !clock.answers(0x57));
-    clock.called(at, false);
+    clock.called(at, false).unwrap();
     assert!(clock.take(at, register)?);
     for byte in bytes {
         assert!(clock.take(at, *byte)?);
     }
-    clock.released(at);
+    clock.released(at).unwrap();
     Ok(())
 }
 
 fn read<const N: usize>(clock: &mut Clock, at: Time, register: u8) -> [u8; N] {
     write(clock, at, register, &[]).unwrap();
-    clock.called(at, true);
+    clock.called(at, true).unwrap();
     let bytes = [(); N].map(|()| clock.give(at).unwrap());
-    clock.released(at);
+    clock.released(at).unwrap();
     bytes
 }
 
@@ -99,7 +99,7 @@ fn what_is_set_is_what_it_goes_on_from_and_the_second_begins_there() {
 fn a_time_is_read_as_it_was_when_the_master_called() {
     let mut clock = powered(DS3231, Some(START));
     write(&mut clock, ms(9_999), 0, &[]).unwrap();
-    clock.called(ms(9_999), true);
+    clock.called(ms(9_999), true).unwrap();
     let seconds = clock.give(ms(9_999)).unwrap();
     let minutes = clock.give(ms(10_001)).unwrap();
     assert_eq!((seconds, minutes), (0x59, 0x59));

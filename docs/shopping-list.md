@@ -120,6 +120,12 @@ A link has to begin with `https://`. What is wrong in the table is left out, and
 a region with no store left, or a table that is missing or cannot be read, gets
 the plain searches: a line always has somewhere to go.
 
+- **`factories`**, for the page where [a board](circuit-board.md) is ordered,
+  `board.html` beside this one: a `name`, a `region`, a `url` in which `{width}`
+  and `{height}` become the size of the board, and `paid`. How the links of a
+  factory look is not known by the page, so one that does not say `"paid":
+  false` is told as one that pays. With none in the table, the page has three.
+
 ### Two rules
 
 - **A link that pays is told, once and in few words.** The page does it by
