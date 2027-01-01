@@ -373,6 +373,14 @@ impl<C: Chip> Engine for Avr<C> {
                 }
                 Ok(())
             }
+            Input::Pin { pin, voltage } if let Some(input) = C::alone(pin.0) => {
+                let cycle = self.clock.cycles_at(at);
+                self.cpu.doze(cycle);
+                if let Some(volts) = voltage {
+                    self.cpu.volt_in(cycle, Some(input.into()), None, volts.0);
+                }
+                Ok(())
+            }
             other => Err(EngineError::Unsupported(format!("{other:?}"))),
         }
     }

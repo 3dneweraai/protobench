@@ -30,7 +30,7 @@ pub(crate) struct FlashChip {
 state!(struct FlashChip { status, busy, sleeps } leaves {});
 
 /// Which of the flash's bytes a command changed.
-type Changed = Option<Range<usize>>;
+pub(crate) type Changed = Option<Range<usize>>;
 
 impl FlashChip {
     fn status(&self, now: u64) -> u32 {

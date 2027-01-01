@@ -1,30 +1,40 @@
-# The ESP32-C3
+# The ESP32 and the ESP32-C3
 
-`crates/engine-esp` runs programs for the ESP32-C3 as `arduino-cli` leaves them:
+`crates/engine-esp` runs programs for these two as `arduino-cli` leaves them:
 the whole flash, with the second bootloader, the table of partitions and the
 program, and nothing in it changed. What it starts is the ROM of the chip, as
 Espressif publishes it, and the ROM starts the rest.
 
-Only the ESP32-C3 is here. The ESP32 itself has another processor, two of them,
-and is not simulated: nothing in the window offers either yet.
+The ESP32 is the one with two Xtensa LX6 processors, at revision 3, with 4 MB of
+flash, as in the modules sold as ESP32-WROOM-32E. The ESP32-C3 has one RISC-V
+processor. Nothing in the window offers either yet.
 
 ## Running a program by hand
 
 ```sh
-cargo run --release -p protobench-engine-esp --bin esp32c3 -- blink.ino.merged.bin --for 3000 --pins
+cargo run --release -p protobench-engine-esp --bin esp -- blink.ino.merged.bin --for 3000 --pins
 ```
 
-It prints what the program says on its serial port, and with `--pins` each change
-of a pin. `--type`, `--down` and `--up` do what a person does; `--network`,
-`--password`, `--name` and `--page` put a Wi-Fi network around the board. With no
-argument it says them all. It ends with an error at the first thing a program
-does that is not simulated, and names it.
+The beginning of the file says which of the two it is for. It prints what the
+program says on its serial port, and with `--pins` each change of a pin.
+`--type`, `--down` and `--up` do what a person does; `--network`, `--password`,
+`--name` and `--page` put a Wi-Fi network around the board. With no argument it
+says them all. It ends with an error at the first thing a program does that is
+not simulated, and names it.
 
 ## How it is made
 
-The processor, in `riscv`, knows nothing of what is around it but a bus. It
-takes a program to pieces that run with no question in between, up to the next
-jump, and keeps them until the memory they came from changes.
+The processors, in `riscv` and `xtensa`, know nothing of what is around them but
+a bus. Each takes a program to pieces that run with no question in between, up to
+the next jump, and keeps them until the memory they came from changes.
+
+What is the same in both chips is written once, in `blocks`, and takes the map of
+its registers from the chip: `c3.rs`, or `esp32.rs` and what is beside it.
+
+The two processors of the ESP32 run one at a time, always the one that is behind.
+In memory one may be up to 256 cycles ahead of the other, by slices that begin at
+the same cycles in every run. A register is only touched by the one that is
+behind, so what they ask of the blocks comes in the order of the cycles.
 
 Time is a count of ticks of 960 MHz, of which every clock of the chip is a whole
 number. Each block says when it next does something by itself, and the processor
@@ -46,17 +56,17 @@ Random numbers come from a fixed seed, and the address of the chip is fixed.
 
 | What | With | Where |
 | --- | --- | --- |
-| How each instruction reads | the disassembler of GCC, over the 341,044 instructions of a program with Wi-Fi | `riscv/named.rs`, by hand |
-| What each instruction does | the QEMU of Espressif: every short one there is, and long ones drawn at random | `riscv/against.rs`, by hand |
-| The start and the text on the serial port | the same QEMU, with the same image | by hand |
+| How each instruction reads | the disassembler of GCC, over the 341,044 instructions of a program with Wi-Fi in the ESP32-C3, and the 221,692 of a program and of the ROM in the ESP32 | `riscv/named.rs` and `xtensa/named.rs`, by hand |
+| What each instruction does | the QEMU of Espressif: every short one there is, and long ones drawn at random | `riscv/against.rs` and `xtensa/against.rs`, by hand |
+| The start and the text on the serial port | the same QEMU, with the same image. In the ESP32 one word of it is another, which tells how GPIO0 was | by hand |
 | Pins, PWM, I²C, SPI, a strip of lights, the converter | the parts of the bench, which are the ones the Uno is on | `tests/bench.rs`, in the CI |
 | Wi-Fi, HTTP and MQTT | the library of Espressif in the program on one side, and what the server and the broker were told on the other | `tests/bench.rs`, in the CI |
 | The same run on Linux and in WebAssembly | each other, by all of the state | `scripts/same.sh`, in the CI |
 
 The programs of the tests are built with the core 4.0.0 of the Arduino. The same
-sketches built with the core 3.3.13 run too and say the same, which was seen by
-hand and is not in the CI: that core joins a Wi-Fi network through the DMA, and
-4.0.0 does not.
+sketches built with the core 3.3.13 run too in the ESP32-C3 and say the same,
+which was seen by hand and is not in the CI: that core joins a Wi-Fi network
+through the DMA, and 4.0.0 does not. In the ESP32 it was not tried.
 
 The QEMU of Espressif has no pins, PWM, I²C, SPI, converter or radio. For those
 there is the manual and what the driver of Espressif expects, and no real board
@@ -64,8 +74,12 @@ yet. That is weaker than what the Uno has.
 
 Its fidelity is `Instruction`: what a program does is right, and when, to about
 what a delay asks for. How many cycles each instruction takes is the usual
-number, and not one that was measured. What waits for the flash is not counted
-as the chip has it.
+number, and not one that was measured.
+
+In the ESP32, code that is not in the cache takes 1.9 µs a line to come from the
+flash, which is counted from what goes on the wires at the speed the Arduino IDE
+sets, and was not measured. Data read from the flash does not wait, and in the
+ESP32-C3 nothing does.
 
 ## What stops a run
 
@@ -79,9 +93,13 @@ as the chip has it.
   channels that start together.
 - A serial port in infrared or RS-485, one that measures the speed of who sends,
   one that sends a break, and one that tells the other end when to wait.
-- Pins that are held as they are, and pins the processor drives by itself
-  (dedicated GPIO).
+- Pins that are held as they are, pins the processor drives by itself (dedicated
+  GPIO), and in the ESP32 pins that the always-on part drives or reads
+  (`rtc_gpio_get_level()`).
 - Bluetooth.
+- In the ESP32, too: the old timers (FRC), the touch pads, the small processor of
+  the always-on part (ULP), outputs by density (sigma-delta), the SD cards, the
+  Ethernet, and bytes read from or written to memory that only takes whole words.
 
 ## What is not as in the chip, and says nothing
 
@@ -101,16 +119,22 @@ as the chip has it.
 - The counter of the processor counts its cycles, whatever it is told to count.
 - The super watchdog never bites, and the alarm of the clock that is always on
   never rings: a program uses that one to wake from sleep.
-- The slow clock is 136 kHz, and erasing and writing the flash take their usual
-  times. Both change from one chip to the next.
+- The slow clock is 136 kHz in the ESP32-C3 and 150 kHz in the ESP32, and
+  erasing and writing the flash take their usual times. Both change from one chip
+  to the next.
 - In the air nothing is lost unless the network is told to lose it, and what is
   sent takes the time of 24 Mb/s.
+- The instructions of the ESP32 that guess at a division or a root, and the one
+  that multiplies and adds for them, are not in QEMU. The division the compiler
+  makes of them is exact over 20,000 pairs of numbers; the root was held to
+  nothing, and a guess by itself may not be the one the chip makes.
+- Blocks of the radio of which nothing is known keep what they are told.
 - Two registers of a set that is only kept give back what was written, where the
   chip may give something else.
 
 ## At the start of the serial port
 
-`Serial.begin()` of the core 4.0.0 leaves GPIO21 low for some 9 µs before it
-gives it to the port. A computer at 115200 baud takes that for the start of a
-byte, and may read the first bytes wrong. It is the program that does it, and
-the bench shows it.
+`Serial.begin()` of the core 4.0.0 leaves the pin it talks on low for some 9 µs
+in the ESP32-C3, and for longer in the ESP32, before it gives it to the port. A
+computer at 115200 baud takes that for the start of a byte, and may read the
+first bytes wrong. It is the program that does it, and the bench shows it.

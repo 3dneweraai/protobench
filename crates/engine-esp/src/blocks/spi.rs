@@ -3,12 +3,15 @@ use protobench_contracts::state;
 use super::{Block, Flags, Kept, Signals, bit, bits};
 use crate::pace::{CRYSTAL, NEVER};
 
-/// Its signals: the clock, what comes in, what goes out, and the first of the
-/// lines that choose who listens.
-const CLOCK: u8 = 63;
-pub(crate) const IN: u8 = 64;
-const OUT: u8 = 65;
-const SELECT: u8 = 68;
+/// Its signals: the clock, what comes in, what goes out, and the lines that
+/// choose who listens.
+#[derive(Debug)]
+pub(crate) struct Shape {
+    pub(crate) clock: u8,
+    pub(crate) comes: u8,
+    pub(crate) goes: u8,
+    pub(crate) chooses: &'static [u8],
+}
 
 const CTRL: u32 = 0x08;
 const DIVIDER: u32 = 0x0c;
@@ -50,7 +53,10 @@ state!(
 #[derive(Debug)]
 #[allow(clippy::struct_excessive_bools)]
 pub(crate) struct Spi {
+    shape: &'static Shape,
     kept: Kept,
+    /// Bits that come in, where they are not as many as go out.
+    back: Option<u32>,
     bus: u64,
     flags: Flags,
     words: [u32; 16],
@@ -65,8 +71,8 @@ pub(crate) struct Spi {
 }
 
 state!(struct Spi {
-    kept, bus, flags, words, step, ends, at, clock, out, chooses, heard,
-} leaves {});
+    kept, back, bus, flags, words, step, ends, at, clock, out, chooses, heard,
+} leaves { shape });
 
 /// How many bits each part of what is sent has.
 struct Parts {
@@ -79,8 +85,10 @@ struct Parts {
 }
 
 impl Spi {
-    pub(crate) fn new(bus: u64) -> Self {
+    pub(crate) fn new(bus: u64, shape: &'static Shape) -> Self {
         Self {
+            shape,
+            back: None,
             kept: Kept::new(
                 &[(0x04, 0x38), (0xe0, 0xe8), (0xf0, 0xf0)],
                 &[
@@ -111,6 +119,16 @@ impl Spi {
         self.bus = bus;
     }
 
+    /// So many bits come in, whatever goes out.
+    pub(crate) const fn takes(&mut self, count: u32) {
+        self.back = Some(count);
+    }
+
+    /// All was sent, and nobody said yet that this was seen.
+    pub(crate) const fn is_done(&self) -> bool {
+        bit(self.flags.raw, DONE)
+    }
+
     pub(crate) fn hears(&mut self, level: bool) {
         self.heard = level;
     }
@@ -122,12 +140,12 @@ impl Spi {
         } else {
             self.clock
         };
-        signals.put(CLOCK, clock, true);
-        signals.put(OUT, self.out, true);
-        signals.put(IN, false, false);
-        for n in 0..6 {
+        signals.put(self.shape.clock, clock, true);
+        signals.put(self.shape.goes, self.out, true);
+        signals.put(self.shape.comes, false, false);
+        for (n, line) in (0..).zip(self.shape.chooses) {
             let is_chosen = self.chooses && !bit(misc, n);
-            signals.put(SELECT + n as u8, is_chosen == bit(misc, 7 + n), true);
+            signals.put(*line, is_chosen == bit(misc, 7 + n), true);
         }
     }
 
@@ -137,7 +155,7 @@ impl Spi {
         let by = if bit(divider, 31) {
             1
         } else {
-            (bits(divider, 18, 4) + 1) * (bits(divider, 12, 6) + 1)
+            (bits(divider, 18, 13) + 1) * (bits(divider, 12, 6) + 1)
         };
         let source = if bit(self.kept.get(GATE), 2) {
             self.bus
@@ -155,7 +173,7 @@ impl Spi {
         let address = when(30, bits(one, 27, 5) + 1);
         let dummy = when(29, bits(one, 0, 8) + 1);
         let length = bits(self.kept.get(LENGTH), 0, 18) + 1;
-        let (out, back) = (when(27, length), when(28, length));
+        let (out, back) = (when(27, length), when(28, self.back.unwrap_or(length)));
         let both = bit(user, 0);
         let data = if both { out.max(back) } else { out + back };
         Parts {

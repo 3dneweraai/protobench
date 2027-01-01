@@ -364,3 +364,66 @@ fn a_state_comes_back_as_it_was_saved() {
     other.restore(&mut bytes.as_slice()).unwrap();
     assert!(other.bytes() == bytes);
 }
+
+/// `len` bytes at an address of the program of the Arduino, out of its flash:
+/// it begins at 64 KB, with 24 bytes and then its parts, each with where it
+/// goes and its length.
+fn of_the_program(at: u32, len: usize) -> Vec<u8> {
+    let flash = include_bytes!("../../programs/esp32/connected.bin");
+    let word = |at: usize| u32::from_le_bytes(flash[at..at + 4].try_into().unwrap());
+    let mut from = 0x1_0018;
+    loop {
+        let (place, size) = (word(from), word(from + 4));
+        if (place..place + size).contains(&at) {
+            return flash[from + 8 + (at - place) as usize..][..len].to_vec();
+        }
+        from += 8 + size as usize;
+    }
+}
+
+#[test]
+fn what_the_compiler_divides_with_divides() {
+    // `__divsf3`, from after its `entry` to its `retw.n`. It guesses, and
+    // makes the guess better with what QEMU does not have.
+    let code = of_the_program(0x4018_f967, 0x54);
+    let mut random = 0x2545_f491_4f6c_dd1d_u64;
+    let mut number = || {
+        random ^= random << 13;
+        random ^= random >> 7;
+        random ^= random << 17;
+        // None that has no number, which may come back as another that has none.
+        f32::from_bits((random >> 32) as u32)
+    };
+    let mut pairs = vec![
+        (1.0, 3.0),
+        (-7.5, 2.5),
+        (0.0, 4.0),
+        (1.0, 0.0),
+        (1e-40, 3.0),
+    ];
+    while pairs.len() < 20_000 {
+        let pair = (number(), number());
+        if !pair.0.is_nan() && !pair.1.is_nan() {
+            pairs.push(pair);
+        }
+    }
+    let mut desk = Desk::new();
+    desk.memory[0x1000..][..code.len()].copy_from_slice(&code);
+    let mut pieces = Pieces::new();
+    for (one, other) in pairs {
+        let mut cpu = at(BASE + 0x1000);
+        (cpu.a[2], cpu.a[3]) = (one.to_bits(), other.to_bits());
+        while cpu.pc < BASE + 0x1054 {
+            let next = cpu.cycles + 1;
+            assert_eq!(pieces.run(&mut cpu, &mut desk, next), Left::There);
+        }
+        let share = one / other;
+        let is_same =
+            cpu.a[2] == share.to_bits() || share.is_nan() && f32::from_bits(cpu.a[2]).is_nan();
+        assert!(
+            is_same,
+            "{one:e} / {other:e} is {share:e}, and not {:e}",
+            f32::from_bits(cpu.a[2])
+        );
+    }
+}
