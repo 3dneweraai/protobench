@@ -190,7 +190,7 @@ fn every_board_there_is_can_be_asked_for() {
     let ids: Vec<&str> = Board::all().map(Board::id).collect();
     let told = &build["inputSchema"]["properties"]["board"]["enum"];
     assert_eq!(told, &json!(ids));
-    let about = parts();
+    let about = ours();
     for id in ids {
         assert!(about.contains(&format!("`{id}`, an Arduino")), "{id}");
     }
