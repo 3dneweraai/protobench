@@ -22,6 +22,10 @@ struct Known {
     light: (Terminal, LedColor),
     hears: Terminal,
     tells: Terminal,
+    /// `SDA` and `SCL` of its I²C.
+    two_wire: [Terminal; 2],
+    /// `SCK`, `MOSI`, `MISO` and `SS` of its SPI.
+    spi: [Terminal; 4],
     /// Every pin something can be joined to, in order.
     takes: Vec<Terminal>,
     /// Those that give a voltage that is not the supply's.
@@ -82,8 +86,19 @@ fn known(board: &protobench_library::Board) -> Result<Known, String> {
     let color = &board.light.color;
     let color = serde_json::from_value(color.as_str().into());
     let color: LedColor = color.map_err(|_| format!("no light is `{}`", board.light.color))?;
+    let on = |bus: &[PinId]| -> Result<Vec<Terminal>, String> {
+        let pins = bus.iter().map(|pin| {
+            let here = pins.iter().find(|(_, its)| its == pin);
+            here.map(|(at, _)| *at)
+        });
+        let pins: Option<Vec<Terminal>> = pins.collect();
+        pins.ok_or_else(|| "a pin of a bus of its chip is at no pin of it".into())
+    };
+    let (two_wire, spi) = (on(&chip.two_wire())?, on(&chip.spi())?);
     Ok(Known {
         chip,
+        two_wire: [two_wire[0], two_wire[1]],
+        spi: [spi[0], spi[1], spi[2], spi[3]],
         pins,
         light: (terminal(&board.light.pin)?, color),
         hears: terminal(&board.usb.hears)?,
@@ -306,6 +321,23 @@ impl Board {
         self.known().tells
     }
 
+    /// Where its I²C is: `SDA` and `SCL`.
+    pub fn two_wire(self) -> [Terminal; 2] {
+        self.known().two_wire
+    }
+
+    /// Where its SPI is: `SCK`, `MOSI`, `MISO` and `SS`.
+    pub fn spi(self) -> [Terminal; 4] {
+        self.known().spi
+    }
+
+    /// The last of its pins that measure, which begin at `A0`.
+    pub fn last_analog(self) -> Terminal {
+        let measures = |at: &&Terminal| matches!(at, Terminal::Analog(_));
+        let last = self.takes().iter().filter(measures).max();
+        last.copied().unwrap_or(Terminal::Analog(0))
+    }
+
     /// How fast its crystal goes.
     pub(crate) fn clock(self) -> Hertz {
         // It is read as above 0.
@@ -401,6 +433,13 @@ mod tests {
             assert!(board.chip_pin(board.prints()).is_some());
             assert!(board.chip_pin(board.listens()).is_some());
         }
+        for id in ["uno", "nano"] {
+            let board = Board::named(id).unwrap();
+            assert_eq!(board.two_wire(), ["A4", "A5"].map(at));
+            assert_eq!(board.spi(), ["D13", "D11", "D12", "D10"].map(at));
+        }
+        let last = |id| Board::named(id).unwrap().last_analog();
+        assert_eq!([last("uno"), last("nano")], ["A5", "A7"].map(at));
         assert_eq!(Board::named("due"), None);
         assert_eq!(Board::default().id(), "uno");
     }

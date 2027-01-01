@@ -104,6 +104,38 @@ impl Model {
         }
     }
 
+    /// The pins of the two-wire interface: `SDA`, and `SCL`.
+    pub fn two_wire(self) -> [PinId; 2] {
+        match self {
+            Self::Atmega328p => two_wire::<M328p>(),
+            Self::Atmega2560 => two_wire::<M2560>(),
+        }
+    }
+
+    /// The pins of the SPI: `SCK`, `MOSI`, `MISO`, and `SS`.
+    pub fn spi(self) -> [PinId; 4] {
+        match self {
+            Self::Atmega328p => spi::<M328p>(),
+            Self::Atmega2560 => spi::<M2560>(),
+        }
+    }
+
+    /// The pins of each serial port: `RXD`, and `TXD`.
+    pub fn serials(self) -> Vec<[PinId; 2]> {
+        match self {
+            Self::Atmega328p => serials::<M328p>(),
+            Self::Atmega2560 => serials::<M2560>(),
+        }
+    }
+
+    /// The pins with an interrupt each of their own, `INT0` first.
+    pub fn interrupts(self) -> Vec<PinId> {
+        match self {
+            Self::Atmega328p => M328p::OUTSIDE.iter().map(at::<M328p>).collect(),
+            Self::Atmega2560 => M2560::OUTSIDE.iter().map(at::<M2560>).collect(),
+        }
+    }
+
     /// The registers of the I/O: the address of each among the data, and the
     /// name the datasheet gives it.
     pub fn registers(self) -> impl Iterator<Item = (u16, &'static str)> {
@@ -162,10 +194,34 @@ fn alone<C: Chip>(input: u8) -> Option<PinId> {
 fn outputs<C: Chip>(timer: usize) -> Vec<PinId> {
     let timers = C::TIMERS;
     let outputs = timers.all().get(timer).map_or(&[][..], |its| its.outputs);
-    let pins = outputs
-        .iter()
-        .map(|(port, bit)| PinId(C::first(*port) + bit));
-    pins.collect()
+    outputs.iter().map(at::<C>).collect()
+}
+
+/// The pin that is at a bit of a port.
+fn at<C: Chip>((port, bit): &(usize, u16)) -> PinId {
+    PinId(C::first(*port) + bit)
+}
+
+fn two_wire<C: Chip>() -> [PinId; 2] {
+    C::TWI.bits.map(|bit| at::<C>(&(C::TWI.port, bit.into())))
+}
+
+fn spi<C: Chip>() -> [PinId; 4] {
+    let pins = C::SPI;
+    let bits = [pins.sck, pins.mosi, pins.miso, pins.ss];
+    bits.map(|mask| at::<C>(&(pins.port, bit_of(mask))))
+}
+
+/// Which bit a mask of one is.
+fn bit_of(mask: u8) -> u16 {
+    u16::try_from(mask.trailing_zeros()).unwrap_or_default()
+}
+
+fn serials<C: Chip>() -> Vec<[PinId; 2]> {
+    let ports = C::SERIALS;
+    let pins = ports.all().iter();
+    pins.map(|port| [at::<C>(&port.receives), at::<C>(&port.sends)])
+        .collect()
 }
 
 impl AnyAvr {

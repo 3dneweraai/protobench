@@ -53,6 +53,19 @@ fn what_each_has_is_told_before_there_is_one() {
     assert_eq!(uno.outputs(1), on(uno, &[('B', 1), ('B', 2)]));
     assert_eq!(mega.outputs(1), on(mega, &[('B', 5), ('B', 6), ('B', 7)]));
     assert_eq!((uno.outputs(3), mega.outputs(6)), (vec![], vec![]));
+    // The buses, where the datasheets have them.
+    assert_eq!(uno.two_wire()[..], on(uno, &[('C', 4), ('C', 5)]));
+    assert_eq!(mega.two_wire()[..], on(mega, &[('D', 1), ('D', 0)]));
+    let pins = [('B', 5), ('B', 3), ('B', 4), ('B', 2)];
+    assert_eq!(uno.spi()[..], on(uno, &pins));
+    let pins = [('B', 1), ('B', 2), ('B', 3), ('B', 0)];
+    assert_eq!(mega.spi()[..], on(mega, &pins));
+    assert_eq!(uno.serials().concat(), on(uno, &[('D', 0), ('D', 1)]));
+    assert_eq!(mega.serials().len(), 4);
+    assert_eq!(mega.serials()[1][..], on(mega, &[('D', 2), ('D', 3)]));
+    assert_eq!(uno.interrupts(), on(uno, &[('D', 2), ('D', 3)]));
+    assert_eq!(mega.interrupts().len(), 8);
+    assert_eq!(mega.interrupts()[4..6], on(mega, &[('E', 4), ('E', 5)]));
     let named = |model: Model, name: &str| model.registers().find(|(_, its)| *its == name);
     assert_eq!(named(uno, "PINL"), None);
     assert_eq!(named(mega, "PINL"), Some((0x109, "PINL")));
