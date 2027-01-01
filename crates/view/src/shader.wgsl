@@ -49,6 +49,8 @@ struct Globals {
 @group(1) @binding(1) var smooth_sampler: sampler;
 @group(1) @binding(2) var shadows: texture_depth_2d;
 @group(1) @binding(3) var shadow_sampler: sampler_comparison;
+// What is printed on parts of libraries that are not ours.
+@group(1) @binding(4) var sheets: texture_2d_array<f32>;
 
 struct Vertex {
     @location(0) position: vec3<f32>,
@@ -252,13 +254,28 @@ fn glow(uv: vec2<f32>, wide: vec2<f32>) -> f32 {
     return sum / 9.0 * (0.4 + 0.6 * g.panel_level[panel]);
 }
 
+/// What is printed at a point of something. Well below 0 across, it is on a
+/// sheet of its own: the first from -2 to -1, the next from -3 to -2. At the
+/// edge of a thing a point may be a little outside of it, and so a little below
+/// 0. The glass of a display has no print.
+fn printed(uv: vec2<f32>) -> vec4<f32> {
+    let right = dpdx(uv);
+    let down = dpdy(uv);
+    let is_other = uv.x < -0.5;
+    let is_ours = !is_other && uv.x < 2.0;
+    let ours = textureSample(decals, smooth_sampler, select(vec2(0.999), uv, is_ours));
+    let sheet = floor(uv.x);
+    let at = vec2(uv.x - sheet, uv.y);
+    let other = textureSampleGrad(sheets, smooth_sampler, at, i32(max(-2.0 - sheet, 0.0)), right, down);
+    return select(ours, other, is_other);
+}
+
 @fragment
 fn fs_main(in: Varying) -> @location(0) vec4<f32> {
     let is_panel = in.uv.x >= 20.0;
     let is_glass = in.uv.x >= 2.0;
     let wide = fwidth(in.uv);
-    // The glass of a display has no print.
-    let print = textureSample(decals, smooth_sampler, select(in.uv, vec2(0.999), is_glass));
+    let print = printed(in.uv);
     if print.a < 0.5 {
         // A hole through the board.
         discard;

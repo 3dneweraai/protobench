@@ -193,6 +193,40 @@ mod tests {
         assert_eq!(kept.files(), [] as [PathBuf; 0]);
     }
 
+    /// Every part of ours that has words on it, asked of a library of somebody
+    /// else, looks the same.
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn what_is_printed_on_a_part_is_there_whoever_it_is_of() {
+        let file = include_bytes!("../../../library/protobench.library");
+        let pin = Pin {
+            from: "ivo/copies".to_owned(),
+            version: None,
+            commit: "1".repeat(40),
+            sha256: hash(file),
+        };
+        shelve_pinned(&pin, file).unwrap();
+        let opened = crate::Opened::from_example("plotter").unwrap();
+        let mut text = serde_json::to_value(&opened.project).unwrap();
+        text["libraries"] = serde_json::json!([pin]);
+        for part in text["parts"].as_array_mut().unwrap() {
+            let kind = format!("ivo/copies:{}", part["kind"].as_str().unwrap());
+            part["kind"] = kind.into();
+        }
+        let project = Project::read(&text.to_string()).unwrap();
+        assert!(project.is_whole());
+        let lent = crate::Opened {
+            project,
+            program: opened.program.clone(),
+        };
+        let size = (1_600, 1_000);
+        let [ours, theirs] = [opened, lent].map(|one| crate::shot(one, 100, size, true).unwrap());
+        // The same print is at another place of another picture: the last bits
+        // of a color may differ, and no more.
+        let far = ours.iter().zip(&theirs).map(|(a, b)| a.abs_diff(*b));
+        assert!(far.max().unwrap() < 24);
+    }
+
     #[test]
     fn a_project_with_no_library_asks_for_nothing() {
         let project = crate::Opened::example().unwrap().project;

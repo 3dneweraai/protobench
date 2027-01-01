@@ -10,10 +10,11 @@ use protobench_project::{Board, Kind, LedColor};
 
 use crate::{
     Body, Scene, decal, lcd,
-    mesh::Paint,
+    mesh::{Paint, WHITE},
     oled,
     place::terminal,
     scene::{LEAD, Lamp, bands, light},
+    sheets,
 };
 
 /// Where shapes are said from, and which way they look.
@@ -52,12 +53,12 @@ impl Pen {
 }
 
 /// A part being drawn: what it is, and where its legs are.
-struct Subject<'a> {
+struct Subject {
     /// The name of its folder, which its labels are found by.
     id: &'static str,
     /// What it is at, when it is a choice of a color.
     color: Option<LedColor>,
-    drawing: &'a Drawing,
+    drawing: &'static Drawing,
     settings: Vec<Setting>,
     /// The two that are only on a real table are among them.
     legs: Vec<Vec3>,
@@ -75,7 +76,7 @@ pub(crate) fn packed([red, green, blue]: Rgb) -> u32 {
     u32::from_be_bytes([0, red, green, blue])
 }
 
-impl Subject<'_> {
+impl Subject {
     /// The room it takes, drawn with this pen.
     fn room(&self, pen: &Pen) -> Body {
         let room = &self.drawing.body;
@@ -181,7 +182,7 @@ fn lies(drawing: &Drawing, legs: &[Vec3]) -> (Pen, Vec<Vec3>) {
 }
 
 /// A board with its pins in the holes, and the pen it is drawn with.
-fn seated(board: Board) -> Option<(Subject<'static>, Pen)> {
+fn seated(board: Board) -> Option<(Subject, Pen)> {
     let package = board.package();
     let drawing = package.drawing.as_ref()?;
     let legs: Vec<Vec3> = board.stands_in().map(|(_, hole)| terminal(hole)).collect();
@@ -351,9 +352,15 @@ impl Scene {
                 let right = pen.along * near(*wide);
                 let down = if *stands { -Vec3::Y } else { pen.front } * near(*tall);
                 let corners = [corner, corner + down, corner + down + right, corner + right];
-                let mut ink = Paint::new(0xff_ff_ff, near(*rough));
+                let inset = near(*inset);
+                let label = subject.drawing.labels.get(print);
+                let uvs =
+                    decal::label(subject.id, print, inset).or_else(|| sheets::label(label?, inset));
+                // With no room for its words, what they are on is there.
+                let ground = label.map_or(0xff_ff_ff, |label| packed(label.ground));
+                let (uvs, color) = uvs.map_or(([WHITE; 4], ground), |uvs| (uvs, 0xff_ff_ff));
+                let mut ink = Paint::new(color, near(*rough));
                 (ink.spinner, ink.button) = (pen.spinner, pen.button);
-                let uvs = decal::label(subject.id, print, near(*inset));
                 self.mesh.face_with(&corners, &uvs, &ink);
             }
             Shape::Screen {

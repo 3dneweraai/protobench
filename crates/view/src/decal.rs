@@ -16,7 +16,7 @@ use crate::place::{BOARD, BREADBOARD_SIZE, PITCH, column, rail, row, terminal};
 /// Its side, in pixels.
 pub(crate) const SIZE: u16 = 2048;
 /// Pixels in a millimeter.
-const SCALE: f32 = 18.0;
+pub(crate) const SCALE: f32 = 18.0;
 
 const BOARD_INK: Rgb = [0xe9, 0xee, 0xee];
 const MASK: Rgb = [0x10, 0x3f, 0x4b];
@@ -127,8 +127,23 @@ pub(crate) const TINY: [(f32, f32, bool); 9] = [
 ];
 
 impl Sheet {
+    pub(crate) fn at(corner: Vec2) -> Self {
+        let [left, top] = corner.into();
+        Self { left, top }
+    }
+
     fn corner(self) -> Vec2 {
         Vec2::new(self.left, self.top)
+    }
+
+    /// The corners of a label that is here, in a picture with this side, so
+    /// much inside its edges: top left, bottom left, bottom right, top right.
+    pub(crate) fn corners(self, label: &Label, inset: f32, side: u16) -> [[f32; 2]; 4] {
+        let [right, low] = label.size.map(|side| near(side) - inset);
+        [(inset, inset), (inset, low), (right, low), (right, inset)].map(|at| {
+            let pixel = (Vec2::from(at) + self.corner()) * SCALE;
+            (pixel / f32::from(side)).into()
+        })
     }
 
     pub(crate) fn uv(self, at: Vec2) -> [f32; 2] {
@@ -137,15 +152,36 @@ impl Sheet {
     }
 }
 
-struct Canvas {
+pub(crate) struct Canvas {
     pixels: Vec<u8>,
+    /// How many of them there are in a row, and how many rows.
+    side: u16,
     sheet: Sheet,
 }
 
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 impl Canvas {
+    /// A white one.
+    pub(crate) fn new(side: u16) -> Self {
+        Self {
+            pixels: vec![0xff; usize::from(side) * usize::from(side) * 4],
+            side,
+            sheet: BOARD_SHEET,
+        }
+    }
+
+    /// What is painted next is measured from this corner.
+    pub(crate) fn turn_to(&mut self, corner: Vec2) {
+        self.sheet = Sheet::at(corner);
+    }
+
+    /// RGBA, from the top left.
+    pub(crate) fn pixels(&self) -> &[u8] {
+        &self.pixels
+    }
+
     fn blend(&mut self, x: i32, y: i32, color: Rgb, cover: f32) {
-        let side = i32::from(SIZE);
+        let side = i32::from(self.side);
         if !(0..side).contains(&x) || !(0..side).contains(&y) || cover <= 0.0 {
             return;
         }
@@ -186,7 +222,7 @@ impl Canvas {
     fn carve(&mut self, center: Vec2, radius: f32, reach: f32, gone: impl Fn(f32) -> f32) {
         let middle = (center + self.sheet.corner()) * SCALE;
         let reach = reach * SCALE;
-        let side = usize::from(SIZE);
+        let side = usize::from(self.side);
         for y in (middle.y - reach) as usize..=(middle.y + reach) as usize {
             for x in (middle.x - reach) as usize..=(middle.x + reach) as usize {
                 #[allow(clippy::cast_precision_loss)]
@@ -263,11 +299,7 @@ impl Canvas {
 
 /// Paints it: RGBA, from the top left.
 pub(crate) fn paint() -> Vec<u8> {
-    let side = usize::from(SIZE);
-    let mut canvas = Canvas {
-        pixels: vec![0xff; side * side * 4],
-        sheet: BOARD_SHEET,
-    };
+    let mut canvas = Canvas::new(SIZE);
     board(&mut canvas);
     for tag in Tag::ALL {
         let [left, top, wide, tall] = tag.place();
@@ -309,7 +341,7 @@ const FREE: [[f32; 4]; 4] = [
     [98.5, 38.0, 113.0, 46.5],
 ];
 /// Between two of them: each is painted a little past its edges.
-const APART: f32 = 1.0;
+pub(crate) const APART: f32 = 1.0;
 
 /// Each part of ours by its name, and each board that is drawn from its folder,
 /// with what they look like.
@@ -365,27 +397,24 @@ static PLACES: LazyLock<BTreeMap<&str, BTreeMap<&str, Placed>>> = LazyLock::new(
 });
 
 #[allow(clippy::cast_possible_truncation)]
-fn near(number: f64) -> f32 {
+pub(crate) fn near(number: f64) -> f32 {
     number as f32
 }
 
-/// The corners of a label of the part or the board with this name, so much
-/// inside its edges: top left, bottom left, bottom right, top right.
-pub(crate) fn label(id: &str, name: &str, inset: f32) -> [[f32; 2]; 4] {
-    let places = PLACES.get(id);
-    let Some((label, left, top)) = places.and_then(|labels| labels.get(name)) else {
-        return [crate::mesh::WHITE; 4];
-    };
+/// The corners of a label of ours, by the name of its part or its board and by
+/// its own, so much inside its edges: top left, bottom left, bottom right, top
+/// right.
+pub(crate) fn label(id: &str, name: &str, inset: f32) -> Option<[[f32; 2]; 4]> {
+    let (label, left, top) = PLACES.get(id)?.get(name)?;
     let sheet = Sheet {
         left: *left,
         top: *top,
     };
-    let [right, low] = label.size.map(|side| near(side) - inset);
-    [(inset, inset), (inset, low), (right, low), (right, inset)].map(|p| sheet.uv(Vec2::from(p)))
+    Some(sheet.corners(label, inset, SIZE))
 }
 
 /// What is printed on a part.
-fn printed(c: &mut Canvas, label: &Label) {
+pub(crate) fn printed(c: &mut Canvas, label: &Label) {
     let point = |at: &[f64; 2]| Vec2::from(at.map(near));
     let middle = point(&label.size) / 2.0;
     c.plate(middle, middle + 0.4, 0.0, label.ground);
@@ -723,9 +752,9 @@ fn rail_line(top: bool, plus: bool) -> f32 {
 }
 
 /// The picture and its smaller versions, each half the size of the last.
-pub(crate) fn halves(full: Vec<u8>) -> Vec<Vec<u8>> {
+pub(crate) fn halves(full: Vec<u8>, side: u16) -> Vec<Vec<u8>> {
     let mut levels = vec![full];
-    let mut side = usize::from(SIZE);
+    let mut side = usize::from(side);
     while side > 1 {
         let old = &levels[levels.len() - 1];
         let half = side / 2;
