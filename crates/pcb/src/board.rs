@@ -177,7 +177,7 @@ impl Making {
             return None;
         }
         let circuit = kicad::circuit(project)?;
-        let read = |piece: &Piece| Footprint::read(kicad::footprint(piece.footprint)?);
+        let read = |piece: &Piece| Footprint::read(piece.pattern?);
         let footprints: Option<Vec<Footprint>> = circuit.pieces.iter().map(read).collect();
         let footprints = footprints?;
         let mut nets: Vec<String> = Vec::new();

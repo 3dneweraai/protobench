@@ -841,7 +841,7 @@ mod tests {
     }
 
     /// Where the page where parts are bought is.
-    const SHOP: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../web/shop");
+    pub(super) const SHOP: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../web/shop");
 
     #[test]
     fn the_page_calls_every_part_what_the_list_does_and_has_its_picture() {
@@ -953,8 +953,9 @@ mod tests {
 #[cfg(test)]
 mod window_tests {
     use egui_kittest::{Harness, kittest::Queryable};
+    use protobench_project::Kind;
 
-    use super::*;
+    use super::{tests::SHOP, *};
     use crate::{
         app::tests::{picture, window},
         bars::tests::press,
@@ -1225,8 +1226,86 @@ mod window_tests {
         }
     }
 
+    /// What a part that is new to the page is looked for by: its name, in
+    /// small letters and without what only parts its words.
+    fn words(name: &str) -> String {
+        let name = name.to_lowercase().replace([',', '(', ')'], " ");
+        let name = name.replace(" × ", "x").replace('²', "2");
+        name.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+
+    /// What its picture is called: one that is picked among a few, such as an
+    /// LED by its color, has a picture for each.
+    fn picture_name(kind: Kind) -> String {
+        let good = Good::Part(kind);
+        match good.value() {
+            Some(value) if !kind.package().shopping.names.is_empty() => {
+                format!("{}-{value}", good.key())
+            }
+            _ => good.key(),
+        }
+    }
+
+    /// Gives a line in `web/shop/parts.json` to each part that has none, and
+    /// leaves the others as they are, for a person may have mended them.
+    fn tell_the_shop() {
+        let pair = |both: &[String; 2]| {
+            let [english, portuguese] = both
+                .each_ref()
+                .map(|text| serde_json::to_string(text).unwrap());
+            format!("[{english}, {portuguese}]")
+        };
+        let of = |kind: Kind| {
+            let good = Good::Part(kind);
+            let value = good.value().unwrap_or_default();
+            let name = good.name().map(|name| {
+                if value.is_empty() {
+                    name
+                } else {
+                    name.replace(&value, "{value}")
+                }
+            });
+            let search = name.each_ref().map(|name| words(name));
+            format!(
+                r#"{{"name": {}, "search": {}, "picture": "{}.png"}}"#,
+                pair(&name),
+                pair(&search),
+                picture_name(kind)
+            )
+        };
+        let path = std::path::Path::new(SHOP).join("parts.json");
+        let mut text = std::fs::read_to_string(&path).unwrap();
+        let told: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let mut seen = std::collections::BTreeSet::new();
+        for kind in library::kinds() {
+            let key = Good::Part(kind).key();
+            if told.get(&key).is_some() || !seen.insert(key.clone()) {
+                continue;
+            }
+            let package = kind.package();
+            let choice = package.choices.first();
+            let line = match choice.filter(|_| !package.shopping.names.is_empty()) {
+                Some(choice) => {
+                    let all = choice.of.iter().map(|one| {
+                        let line = of(kind.with_chosen(&choice.name, &one.is));
+                        format!("    \"{}\": {line}", one.is)
+                    });
+                    let all = all.collect::<Vec<_>>().join(",\n");
+                    format!("{{ \"values\": {{\n{all}\n  }} }}")
+                }
+                None => of(kind),
+            };
+            // What only joins the parts goes last.
+            let last = text.find("  \"jumper\": ").unwrap();
+            text.insert_str(last, &format!("  \"{key}\": {line},\n"));
+        }
+        std::fs::write(path, text).unwrap();
+    }
+
     /// Draws the pictures in `web/shop/pictures`, each over nothing: what is
-    /// behind it is what changes from one color to the other.
+    /// behind it is what changes from one color to the other. With
+    /// `PROTOBENCH_SHOP` it gives the page what it lacks of a new part, and the
+    /// guide of the parts its list.
     #[test]
     #[ignore = "needs a GPU, or lavapipe"]
     fn each_part_has_a_picture_for_the_page() {
@@ -1238,6 +1317,12 @@ mod window_tests {
                 picture: 0,
                 over: Color32::BLACK,
             });
+        if std::env::var_os("PROTOBENCH_SHOP").is_some() {
+            tell_the_shop();
+            let guide = library::tests::GUIDE;
+            let text = std::fs::read_to_string(guide).unwrap();
+            std::fs::write(guide, library::tests::listed(&text)).unwrap();
+        }
         for (n, kind) in library::kinds().into_iter().enumerate() {
             harness.state_mut().picture = n;
             let [black, white] = [Color32::BLACK, Color32::WHITE].map(|over| {
@@ -1274,13 +1359,18 @@ mod window_tests {
                 let to = (x - left + (side - wide) / 2, y - top + (side - tall) / 2);
                 square.put_pixel(to.0, to.1, *alone.get_pixel(*x, *y));
             }
+            if std::env::var_os("PROTOBENCH_SHOP").is_some() {
+                let shop = std::path::Path::new(SHOP);
+                let path = shop
+                    .join("pictures")
+                    .join(format!("{}.png", picture_name(kind)));
+                if !path.exists() {
+                    square.save(path).unwrap();
+                }
+            }
             if let Some(folder) = std::env::var_os("PROTOBENCH_PICTURES") {
-                let name = if kind.is("led") {
-                    format!("{}-{}", good.key(), good.value().unwrap())
-                } else {
-                    good.key()
-                };
-                let path = std::path::Path::new(&folder).join(format!("part-{name}.png"));
+                let name = format!("part-{}.png", picture_name(kind));
+                let path = std::path::Path::new(&folder).join(name);
                 square.save(path).unwrap();
             }
         }
