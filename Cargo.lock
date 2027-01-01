@@ -3269,8 +3269,10 @@ dependencies = [
 name = "protobench-pcb"
 version = "0.1.0"
 dependencies = [
+ "protobench-library",
  "protobench-project",
  "protobench-schematic",
+ "serde_json",
 ]
 
 [[package]]
@@ -3337,6 +3339,7 @@ version = "0.1.0"
 dependencies = [
  "protobench-library",
  "protobench-project",
+ "serde_json",
 ]
 
 [[package]]

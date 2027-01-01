@@ -10,8 +10,11 @@
 //! every one of its pins. The breadboard is not, as a board takes its place,
 //! and neither is the program.
 
+#[cfg(test)]
+mod bare;
 mod footprints;
 mod library;
+mod made;
 mod parts;
 mod supply;
 mod sx;
@@ -90,8 +93,13 @@ pub struct Piece {
     pub value: String,
     /// What its symbol has for a value, which is never nothing.
     pub symbol_value: String,
-    /// Its footprint, with its library: see [`footprint`].
+    /// Its footprint, with its library.
     pub footprint: &'static str,
+    /// The file of its footprint, where that is not one that KiCad alone has.
+    pub pattern: Option<&'static str>,
+    /// Whether what each of its pads is for is printed by it, where there is
+    /// room.
+    pub is_told: bool,
     /// The library of its symbol.
     pub library: &'static str,
     /// What it is.
@@ -226,6 +234,8 @@ fn pieces(sheet: &write::Sheet<'_>) -> Vec<Piece> {
             },
             value,
             footprint: entry.footprint,
+            pattern: entry.pads,
+            is_told: entry.is_told,
             library: entry.library,
             description: drawing.description.clone(),
             datasheet: drawing.datasheet.clone(),
@@ -283,7 +293,7 @@ impl Kit {
                 Some(0) => parts::jumper(),
                 Some(_) => parts::supply(),
             };
-            let drawing = library::find(entry.library, entry.name)?;
+            let drawing = entry.drawing()?;
             let is_open = |leg| {
                 let net = netlist.of_leg(n, leg).and_then(|n| netlist.nets().get(n));
                 net.is_some_and(|net| net.kind == NetKind::Open)
