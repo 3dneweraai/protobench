@@ -1,5 +1,6 @@
-# What is exported to KiCad is opened by KiCad itself: see docs/kicad.md. Its
-# image is taken in some fifteen seconds, and all of it is done in two minutes.
+# What is exported to KiCad is opened by KiCad itself, see docs/kicad.md, and so
+# is the board of every example. Its image is taken in some fifteen seconds, and
+# all of it is done in a few minutes.
 name: KiCad
 
 on:
@@ -15,7 +16,7 @@ permissions:
 
 jobs:
   open:
-    name: Schematics opened by KiCad ${{ matrix.version }}
+    name: Schematics and boards opened by KiCad ${{ matrix.version }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -28,6 +29,10 @@ jobs:
         env:
           KICAD_OUT: ${{ runner.temp }}/kicad
         run: cargo test -p protobench-schematic --locked -- --ignored for_kicad_to_open
+      - name: Make the board of every example
+        env:
+          BOARD_OUT: ${{ runner.temp }}/boards
+        run: cargo test -p protobench-pcb --locked -- --ignored for_kicad_to_open
       - name: Get KiCad
         run: docker pull --quiet kicad/kicad:${{ matrix.version }}
       - name: Open them in KiCad
@@ -36,10 +41,21 @@ jobs:
             --volume "$PWD/scripts:/scripts:ro" --volume "$RUNNER_TEMP/kicad:/out" \
             kicad/kicad:${{ matrix.version }} sh /scripts/kicad-check.sh /out
       - run: python3 scripts/kicad-check.py "$RUNNER_TEMP/kicad"
+      - name: Check the boards in KiCad
+        run: |
+          docker run --rm --network none --user root --env HOME=/root \
+            --volume "$PWD/scripts:/scripts:ro" --volume "$RUNNER_TEMP/boards:/out" \
+            kicad/kicad:${{ matrix.version }} sh /scripts/board-check.sh /out
+          sudo chown -R "$USER" "$RUNNER_TEMP/boards"
+      - name: Get what draws the files of a factory
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends gerbv imagemagick
+      - run: python3 scripts/board-check.py "$RUNNER_TEMP/boards"
       - run: sudo rm -rf "$RUNNER_TEMP/kicad/footprints"
         if: always()
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: kicad-${{ matrix.version }}
-          path: ${{ runner.temp }}/kicad
+          path: |
+            ${{ runner.temp }}/kicad
+            ${{ runner.temp }}/boards

@@ -3262,6 +3262,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "protobench-pcb"
+version = "0.1.0"
+dependencies = [
+ "protobench-project",
+ "protobench-schematic",
+]
+
+[[package]]
 name = "protobench-project"
 version = "0.1.0"
 dependencies = [
