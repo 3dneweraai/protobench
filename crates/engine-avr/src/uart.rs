@@ -1,13 +1,13 @@
-//! The chip's serial port, `USART0`: a transmitter that puts a frame on `TXD`
-//! bit by bit, and a receiver that samples `RXD` and votes, as the datasheet
-//! says.
+//! One of the chip's serial ports, `USARTn`: a transmitter that puts a frame on
+//! `TXD` bit by bit, and a receiver that samples `RXD` and votes, as the
+//! datasheet says.
 //!
 //! Like a timer, it knows cycles and its own clocks, not time, and nothing
 //! calls it per clock: it is told a cycle and catches up.
 //!
 //! Where the datasheet is silent, this is what was chosen. The divider
 //! between the baud rate generator and the transmitter never stops and is
-//! never reset, so a frame starts on its next clock, up to a bit after `UDR0`
+//! never reset, so a frame starts on its next clock, up to a bit after `UDRn`
 //! is written. And the overrun flag travels with the frame that came after
 //! the lost ones, as the other two error flags travel with theirs.
 
@@ -15,27 +15,27 @@ use protobench_contracts::state;
 
 use crate::cpu::Unsupported;
 
-/// A frame came in and was not read: `RXC0`, and `RXCIE0` in `UCSR0B`.
+/// A frame came in and was not read: `RXCn`, and `RXCIEn` in `UCSRnB`.
 pub(crate) const RXC: u8 = 1 << 7;
-/// The last frame is out and no other waits: `TXC0`, and `TXCIE0`.
+/// The last frame is out and no other waits: `TXCn`, and `TXCIEn`.
 pub(crate) const TXC: u8 = 1 << 6;
-/// `UDR0` takes another byte: `UDRE0`, and `UDRIE0`.
+/// `UDRn` takes another byte: `UDREn`, and `UDRIEn`.
 pub(crate) const UDRE: u8 = 1 << 5;
-/// The stop bit of the frame to read was low: `FE0`.
+/// The stop bit of the frame to read was low: `FEn`.
 const FE: u8 = 1 << 4;
-/// Frames were lost before the frame to read: `DOR0`.
+/// Frames were lost before the frame to read: `DORn`.
 const DOR: u8 = 1 << 3;
-/// The parity of the frame to read was wrong: `UPE0`.
+/// The parity of the frame to read was wrong: `UPEn`.
 const UPE: u8 = 1 << 2;
-/// Twice the baud rate from the same divisor: `U2X0`.
+/// Twice the baud rate from the same divisor: `U2Xn`.
 const U2X: u8 = 1 << 1;
-/// `MPCM0`, which drops the frames that are not addresses.
+/// `MPCMn`, which drops the frames that are not addresses.
 const MPCM: u8 = 1 << 0;
 
-/// `RXEN0` and `TXEN0`, in `UCSR0B`.
+/// `RXENn` and `TXENn`, in `UCSRnB`.
 const RXEN: u8 = 1 << 4;
 const TXEN: u8 = 1 << 3;
-/// `UCSZ02`, which with the two in `UCSR0C` makes frames of nine bits.
+/// `UCSZn2`, which with the two in `UCSRnC` makes frames of nine bits.
 const UCSZ2: u8 = 1 << 2;
 /// The ninth bit, of the frame to read and of the next to send.
 const RXB8: u8 = 1 << 1;
@@ -99,17 +99,17 @@ struct Shift {
 }
 state!(value Shift { bit, taken, high, level, data });
 
-/// `USART0` of the `ATmega328P`, in asynchronous mode.
+/// A serial port, in asynchronous mode.
 // Six things that are so or not, and none says anything of another.
 #[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Uart {
-    /// `UCSR0B` without the bit the chip itself sets, and `UCSR0C`.
+    /// `UCSRnB` without the bit the chip itself sets, and `UCSRnC`.
     control: u8,
     format: u8,
-    /// `U2X0`.
+    /// `U2Xn`.
     double: bool,
-    /// `UBRR0`.
+    /// `UBRRn`.
     divisor: u16,
     /// The baud rate generator, which is the clock the receiver samples by,
     /// and that divided by 8 or 16, which is the transmitter's.
@@ -120,7 +120,7 @@ pub(crate) struct Uart {
 
     /// It has `TXD`: enabled, or disabled with a frame still to finish.
     sending: bool,
-    /// What `UDR0` was given and the shift register has not taken.
+    /// What `UDRn` was given and the shift register has not taken.
     next: Option<u16>,
     /// A frame is on the pin: its levels still to come, the low bit first,
     /// and how many they are.
@@ -129,7 +129,7 @@ pub(crate) struct Uart {
     left: u8,
     /// The level on `TXD`.
     out: bool,
-    /// `TXC0`.
+    /// `TXCn`.
     sent: bool,
 
     /// The level on `RXD`, and what the last sample found there.
@@ -153,7 +153,7 @@ fn flag(on: bool, mask: u8) -> u8 {
     if on { mask } else { 0 }
 }
 
-/// How many data bits `UCSZ0` asks for, if it is a size the chip has.
+/// How many data bits `UCSZn` asks for, if it is a size the chip has.
 fn size(control: u8, format: u8) -> Option<u8> {
     match (control & UCSZ2 != 0, format >> 1 & 3) {
         (false, n) => Some(5 + n),
@@ -162,7 +162,7 @@ fn size(control: u8, format: u8) -> Option<u8> {
     }
 }
 
-/// Stops at what `UCSR0B` and `UCSR0C` would ask for that is not simulated.
+/// Stops at what `UCSRnB` and `UCSRnC` would ask for that is not simulated.
 fn check(control: u8, format: u8) -> Result<(), Unsupported> {
     match format >> 6 {
         0 => {}
@@ -384,7 +384,7 @@ impl Uart {
         self.held += 1;
     }
 
-    /// Reads `UDR0`: the oldest frame, which makes room for another.
+    /// Reads `UDRn`: the oldest frame, which makes room for another.
     fn take(&mut self) -> u8 {
         let [low, _] = self.buffer[0].data.to_le_bytes();
         if self.held == 0 {
@@ -400,7 +400,7 @@ impl Uart {
         low
     }
 
-    /// `UCSR0A`.
+    /// `UCSRnA`.
     fn flags(&self) -> u8 {
         let head = if self.held > 0 {
             self.buffer[0]
@@ -443,7 +443,7 @@ impl Uart {
         ahead
     }
 
-    /// Reads one of its registers, counted from `UCSR0A`, in the cycle
+    /// Reads one of its registers, counted from `UCSRnA`, in the cycle
     /// `when`.
     pub(crate) fn read(&mut self, which: u16, when: u64) -> u8 {
         self.run_to(when);
@@ -461,7 +461,7 @@ impl Uart {
         }
     }
 
-    /// Writes one of its registers, counted from `UCSR0A`, at the cycle
+    /// Writes one of its registers, counted from `UCSRnA`, at the cycle
     /// `when`.
     pub(crate) fn write(&mut self, which: u16, value: u8, when: u64) -> Result<(), Unsupported> {
         self.run_to(when);
@@ -518,7 +518,7 @@ impl Uart {
         Ok(())
     }
 
-    /// The clocks after `UBRR0` or `U2X0` was written at `when`. The
+    /// The clocks after `UBRRn` or `U2Xn` was written at `when`. The
     /// generator, a counter that goes down to zero, takes the new divisor
     /// when it gets there, or at once when told to `reload`. The divider
     /// after it keeps its count.
@@ -571,7 +571,7 @@ impl Uart {
     }
 
     /// How it is set up, packed for [`crate::Serial`]: the cycles of a bit in
-    /// the low half, then the data bits, the parity as `UCSR0C` has it, the
+    /// the low half, then the data bits, the parity as `UCSRnC` has it, the
     /// second stop bit, and whether the transmitter and the receiver are on.
     pub(crate) fn setup(&self) -> u64 {
         let bit = u64::from(self.sampling().0) * (u64::from(self.divisor) + 1);

@@ -210,7 +210,8 @@ once, saying what stays and what changes, and then:
 - **The repository stays on GitHub exactly as it is**: every file, every
   commit, its address. The one thing changed there is that the topic
   `protobench` is taken off, so it is no longer listed as a Protobench
-  project. Other topics stay.
+  project, and `protobench-gallery` with it, so it leaves the public gallery.
+  Other topics stay.
 - **Protobench forgets the link.** The circuit stays on the bench as a
   project kept nowhere, in what can be taken back too, and the line under its
   name says `not kept`. Nothing of it is sent, however much is built, until
@@ -268,8 +269,8 @@ is still the one Protobench wrote, the next time a picture of the bench goes.
 ### A gallery
 
 [The public gallery](gallery.md) shows the projects whose authors said yes to
-it, which is another topic, `protobench-gallery`: to be on GitHub is not to be
-listed there.
+it in the panel of GitHub, with "Show it in the public gallery". That is another
+topic, `protobench-gallery`: to be on GitHub is not to be listed there.
 
 For a gallery of somebody else's, the picture is all it needs, and Protobench has
 no server for one to ask:

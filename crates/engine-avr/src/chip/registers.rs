@@ -88,12 +88,12 @@ macro_rules! third {
 macro_rules! serial {
     ($n:literal, $at:literal) => {
         block!(concat!("serial port ", $n), from $at, {
-            0: concat!("UCSR", $n, "A") => Reg::Serial(0),
-            1: concat!("UCSR", $n, "B") => Reg::Serial(1),
-            2: concat!("UCSR", $n, "C") => Reg::Serial(2),
-            4: concat!("UBRR", $n, "L") => Reg::Serial(4),
-            5: concat!("UBRR", $n, "H") => Reg::Serial(5),
-            6: concat!("UDR", $n) => Reg::Serial(6),
+            0: concat!("UCSR", $n, "A") => Reg::Serial($n, 0),
+            1: concat!("UCSR", $n, "B") => Reg::Serial($n, 1),
+            2: concat!("UCSR", $n, "C") => Reg::Serial($n, 2),
+            4: concat!("UBRR", $n, "L") => Reg::Serial($n, 4),
+            5: concat!("UBRR", $n, "H") => Reg::Serial($n, 5),
+            6: concat!("UDR", $n) => Reg::Serial($n, 6),
         })
     };
 }

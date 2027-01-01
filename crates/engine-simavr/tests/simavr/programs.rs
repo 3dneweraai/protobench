@@ -21,7 +21,7 @@ use protobench_contracts::{Input, PinId, Span, Time, Volt};
 use protobench_engine_avr::{Atmega328p, PINS, parse_hex, pb, pc, pd};
 
 use super::asm::serial::{Format, RXD, TXD, cycle, frames, line, wave};
-use super::serial::{ours, theirs};
+use super::serial::{ONLY, ours, theirs};
 use super::{SUPPLY, clock, simavr};
 
 /// The cycles of a bit at 9600 baud and at 115200, as the Arduino core sets
@@ -340,8 +340,15 @@ fn answers() -> Case {
         comes.push((at, byte));
     }
     let cycles = 20 * MS + 100 * 12 * SLOW;
-    let (_, sent) = ours(&program, inputs, cycles, (SLOW, Format::PLAIN), "echo");
-    let (_, heard) = theirs(&program, &comes, cycles, "echo");
+    let (_, sent) = ours(
+        ONLY,
+        &program,
+        inputs,
+        cycles,
+        (SLOW, Format::PLAIN),
+        "echo",
+    );
+    let (_, heard) = theirs(ONLY, &program, &comes, cycles, "echo");
     assert_eq!(sent.len(), told.len() + "ready\r\n".len());
     said("sketch echo, what it says".into(), &sent, &heard)
 }
