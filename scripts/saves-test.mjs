@@ -77,7 +77,8 @@ try {
   // Another program than the one that wrote it says it is sound.
   execFileSync("unzip", ["-tq", zip]);
   const names = execFileSync("unzip", ["-Z1", zip]).toString().trim().split("\n").sort();
-  const wanted = ["-bom.csv", ".kicad_pro", ".kicad_sch", ".net"].map((end) => `Dimmer-kicad/Dimmer${end}`);
+  const wanted = [...["-bom.csv", ".kicad_pro", ".kicad_sch", ".net"].map((end) => `Dimmer${end}`),
+    "fp-lib-table", "protobench.pretty/Arduino_UNO_R3_Shield.kicad_mod"].map((name) => `Dimmer-kicad/${name}`);
   same(names, wanted.sort(), "what is in the ZIP");
   const sheet = execFileSync("unzip", ["-p", zip, "*.kicad_sch"]).toString();
   same(sheet.startsWith("(kicad_sch") && sheet.includes('"Device:LED"'), true, "whether the schematic is in it");
