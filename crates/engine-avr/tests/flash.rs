@@ -246,3 +246,21 @@ fn a_reset_starts_in_the_bootloader_only_where_there_is_one() {
     chip.reset();
     assert_eq!(chip.program_counter(), 0x7e00);
 }
+
+#[test]
+fn a_bootloader_smaller_than_its_section_is_reached_over_what_is_erased() {
+    // As on a new Nano: 2 KB for a bootloader of 512 bytes, at their end.
+    let mut flash = vec![0xffff; BOOT];
+    flash.extend(LIT);
+    let start = 0x4000 - 1_024;
+    let mut nano = uno(&flash).with_bootloader_of(2_048);
+    let slide = (BOOT - start) as u64;
+    run(&mut nano, slide + 2).unwrap();
+    assert_eq!(nano.data(0x25), Some(0));
+    run(&mut nano, slide + 6).unwrap();
+    assert_eq!(nano.data(0x25), Some(1 << 5));
+    // An erased program is still told as one: nobody means to run it.
+    let mut none = booted(&[], &words![0x940c, 0]);
+    let wrong = run(&mut none, 100).unwrap_err();
+    assert!(wrong.to_string().contains("0xffff at 0x0000"), "{wrong}");
+}

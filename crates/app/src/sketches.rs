@@ -53,7 +53,7 @@ mod tests {
     use protobench_project::{Built, Keys, Kind, Project, Terminal, build};
 
     use super::*;
-    use crate::{EXAMPLES, FLASH, firmware};
+    use crate::{EXAMPLES, firmware};
 
     /// The circuit of an example with the firmware a sketch was compiled to.
     struct Table {
@@ -74,11 +74,12 @@ mod tests {
 
         fn new(project: &str, code: &str) -> Self {
             let project = Project::read(project).unwrap();
-            let (hex, said) = firmware::compile(code).unwrap_or_else(|error| panic!("{error}"));
+            let (hex, said) = firmware::compile(protobench_project::Board::default(), code)
+                .unwrap_or_else(|error| panic!("{error}"));
             // Nor does the compiler have anything to warn of.
             assert_eq!(said, "");
             let program = parse_hex(&hex).unwrap();
-            assert!(program.len() * 2 <= FLASH);
+            assert!(program.len() * 2 <= protobench_project::Board::default().flash());
             let built = build(&project, &program).unwrap();
             Self { project, built }
         }

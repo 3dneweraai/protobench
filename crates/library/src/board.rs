@@ -13,6 +13,8 @@ use crate::FORMAT;
 const PINS: usize = 120;
 /// The longest a name in it is, in letters.
 const NAME: usize = 40;
+/// The longest a name of the compiler's is.
+const LINE: usize = 80;
 /// And what it is called in a shop.
 const SHOPPING: usize = 100;
 /// The widest it is, in mils: half a meter.
@@ -31,6 +33,8 @@ pub struct Board {
     pub chip: String,
     /// How fast its crystal goes, in hertz.
     pub clock: u64,
+    /// The program it takes, and how one is compiled for it.
+    pub program: Program,
     /// What feeds what is joined to it.
     pub supply: Supply,
     /// The light on it that a program can turn on.
@@ -43,6 +47,59 @@ pub struct Board {
     pub stands: OnDesk,
     /// Its pins, header by header, each from the left to the right.
     pub pins: Vec<BoardPin>,
+}
+
+/// The program a board takes, and how one is compiled for it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Program {
+    /// How many bytes of it there is room for, beside its bootloader.
+    pub flash: usize,
+    /// How many bytes of memory it runs with.
+    pub ram: usize,
+    /// What arduino-cli calls the board, such as `arduino:avr:uno`.
+    pub fqbn: String,
+    /// The name a sketch knows it is on this board by, such as
+    /// `ARDUINO_AVR_UNO`.
+    pub define: String,
+    /// The folder of the Arduino core that says which pin is which.
+    pub variant: String,
+}
+
+impl Program {
+    /// What is wrong with it. Its names go in the command that compiles, so
+    /// nothing that a shell would take for more than a name is in one.
+    fn wrong(&self) -> Option<String> {
+        let is_small = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_';
+        let is_large = |c: char| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_';
+        let is_named = |text: &str| (1..=LINE).contains(&text.len());
+        let is_fqbn = self.fqbn.split(':').count() >= 3
+            && self
+                .fqbn
+                .split([':', '=', ','])
+                .all(|word| !word.is_empty())
+            && self.fqbn.chars().all(|c| is_small(c) || ":=,".contains(c));
+        if self.flash == 0 || self.ram == 0 {
+            Some("`program.flash` and `program.ram` are above 0".into())
+        } else if !is_named(&self.fqbn) || !is_fqbn {
+            Some(format!(
+                "`program.fqbn` is as arduino-cli has it, `arduino:avr:uno`, not `{}`",
+                self.fqbn
+            ))
+        } else if !is_named(&self.define) || !self.define.chars().all(is_large) {
+            Some(format!(
+                "`program.define` is large letters, digits and `_`, not `{}`",
+                self.define
+            ))
+        } else if !is_named(&self.variant) || !self.variant.chars().all(is_small) {
+            Some(format!(
+                "`program.variant` is small letters, digits and `_`, not `{}`",
+                self.variant
+            ))
+        } else {
+            None
+        }
+    }
 }
 
 /// What feeds what is joined to a board.
@@ -128,6 +185,7 @@ struct Written {
     shopping: [String; 2],
     chip: String,
     clock: u64,
+    program: Program,
     supply: Supply,
     light: Light,
     usb: Usb,
@@ -186,6 +244,9 @@ impl Board {
         if written.clock == 0 {
             return Err("`clock` is above 0".into());
         }
+        if let Some(wrong) = written.program.wrong() {
+            return Err(wrong);
+        }
         for (key, value) in [
             ("supply.volts", written.supply.volts),
             ("supply.ohms", written.supply.ohms),
@@ -205,6 +266,7 @@ impl Board {
             shopping: written.shopping,
             chip: written.chip,
             clock: written.clock,
+            program: written.program,
             supply: written.supply,
             light: written.light,
             usb: written.usb,
@@ -309,6 +371,8 @@ mod tests {
             "format": 1, "is": "board", "id": "tiny", "name": ["Tiny", "Pequena"],
             "shopping": ["Tiny board", "Placa pequena"],
             "chip": "atmega328p", "clock": 8000000,
+            "program": {"flash": 30000, "ram": 2048, "fqbn": "arduino:avr:tiny:cpu=slow",
+                        "define": "ARDUINO_AVR_TINY", "variant": "standard"},
             "supply": {"volts": 3.3, "ohms": 0.05},
             "light": {"pin": "D2", "color": "red", "ohms": 470},
             "usb": {"hears": "D1", "tells": "D0"},
@@ -353,9 +417,14 @@ mod tests {
         for (changed, to, told) in [
             ("\"format\": 1", "\"format\": 9", "format 9"),
             ("\"board\"", "\"part\"", "`is` is `board`"),
-            ("tiny", "Tiny!", "`id`"),
+            ("\"id\": \"tiny\"", "\"id\": \"Tiny!\"", "`id`"),
             ("atmega328p", "ATmega328P", "`chip`"),
             ("8000000", "0", "`clock`"),
+            ("30000", "0", "`program.flash`"),
+            (":cpu=slow", " && rm", "`program.fqbn`"),
+            ("arduino:avr:tiny:cpu=slow", "tiny", "`program.fqbn`"),
+            ("AVR_TINY", "AVR_TINY -x", "`program.define`"),
+            ("\"standard\"", "\"../else\"", "`program.variant`"),
             ("3.3", "0", "`supply.volts`"),
             ("470", "-1", "`light.ohms`"),
             ("[500, 400]", "[500, 0]", "`size`"),

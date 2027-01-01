@@ -9,6 +9,7 @@ use std::{
 };
 
 use protobench_engine_avr::parse_hex;
+use protobench_project::Board;
 
 use crate::{
     debug::Map,
@@ -26,8 +27,6 @@ pub(crate) use here::*;
 #[cfg(target_arch = "wasm32")]
 pub(crate) use page::*;
 
-/// Bytes of RAM of an Uno.
-const RAM: usize = 2_048;
 /// What only a sketch for the Arduino IDE has.
 const ARDUINO: [&str; 9] = [
     "Arduino.h",
@@ -71,9 +70,9 @@ const NO_LOOP: [&str; 2] = [
 ];
 
 const NO_CORE: [&str; 2] = [
-    "The arduino-cli of this computer has no core for the Uno: `arduino-cli \
+    "The arduino-cli of this computer has no core for this board: `arduino-cli \
     core install arduino:avr`.\n",
-    "O arduino-cli deste computador não tem o núcleo do Uno: `arduino-cli core install \
+    "O arduino-cli deste computador não tem o núcleo desta placa: `arduino-cli core install \
     arduino:avr`.\n",
 ];
 
@@ -130,6 +129,7 @@ const REMEMBERED: usize = 16;
 
 /// A source, the program it made, and the way back from one to the other.
 struct Way {
+    board: Board,
     code: String,
     program: Vec<u16>,
     map: Arc<Map>,
@@ -137,21 +137,22 @@ struct Way {
 
 /// The ways back of the last programs that were compiled, whoever asked. By
 /// the source and not by the program: two sources that differ in the name of
-/// a variable make the same program.
+/// a variable make the same program. And by the board, for each makes its own.
 static WAYS: Mutex<Vec<Way>> = Mutex::new(Vec::new());
 
 /// Remembers which line each instruction came from, read from what the
 /// compiler left beside the program. With nothing there that can be read the
 /// program runs all the same, and has no lines.
-pub(super) fn remember(code: &str, hex: &str, elf: &[u8]) {
+pub(super) fn remember(board: Board, code: &str, hex: &str, elf: &[u8]) {
     let mine = Written::of(code).file();
     let mine = mine.rsplit_once('/').map_or(mine, |(_, name)| name);
     let (Some(map), Ok(program)) = (Map::read(elf, mine), parse_hex(hex)) else {
         return;
     };
     let mut ways = WAYS.lock().unwrap_or_else(PoisonError::into_inner);
-    ways.retain(|way| way.code != code);
+    ways.retain(|way| way.board != board || way.code != code);
     ways.push(Way {
+        board,
         code: code.to_owned(),
         program,
         map: Arc::new(map),
@@ -163,9 +164,11 @@ pub(super) fn remember(code: &str, hex: &str, elf: &[u8]) {
 
 /// The program a source last made here, and the way back from it, once it
 /// was compiled.
-pub(crate) fn way_back(code: &str) -> Option<(Vec<u16>, Arc<Map>)> {
+pub(crate) fn way_back(board: Board, code: &str) -> Option<(Vec<u16>, Arc<Map>)> {
     let ways = WAYS.lock().unwrap_or_else(PoisonError::into_inner);
-    let way = ways.iter().find(|way| way.code == code);
+    let way = ways
+        .iter()
+        .find(|way| way.board == board && way.code == code);
     way.map(|way| (way.program.clone(), way.map.clone()))
 }
 
@@ -259,6 +262,7 @@ pub(super) fn hint(
 /// cause first, where it is known. `there` tells the libraries there are, when
 /// one is missing.
 pub(super) fn refused(
+    board: Board,
     written: Written,
     code: &str,
     said: &str,
@@ -266,7 +270,7 @@ pub(super) fn refused(
     language: Language,
     there: impl FnOnce() -> Vec<There>,
 ) -> String {
-    let too_large = too_large(said, language);
+    let too_large = too_large(board, said, language);
     let plain = plain(said, folder);
     match too_large {
         // There is nothing in the code to point at.
@@ -283,7 +287,7 @@ pub(super) fn refused(
 
 /// What a program takes of the chip and what the chip has, when it does not
 /// fit: arduino-cli and the linker of avr-gcc each tell it in their own way.
-fn too_large(said: &str, language: Language) -> Option<String> {
+fn too_large(board: Board, said: &str, language: Language) -> Option<String> {
     let is_full = [
         "exceeds available space in board",
         "is not within region `data'",
@@ -302,33 +306,33 @@ fn too_large(said: &str, language: Language) -> Option<String> {
             Some(number * unit)
         })
     };
-    let flash = taken("Sketch uses ", "text:").filter(|bytes| *bytes > crate::FLASH);
-    let ram = taken("Global variables use ", "data:").filter(|bytes| *bytes > RAM);
+    let (most, held) = (board.flash(), board.package().program.ram);
+    let [name, nome] = board.called();
+    let flash = taken("Sketch uses ", "text:").filter(|bytes| *bytes > most);
+    let ram = taken("Global variables use ", "data:").filter(|bytes| *bytes > held);
     let flash = flash.map(|bytes| match language {
         Language::English => format!(
-            "The program does not fit: it takes {bytes} bytes of flash, and an Uno has {}. What \
+            "The program does not fit: it takes {bytes} bytes of flash, and the {name} has {most}. What \
              takes the most is a large library, its fonts and pictures, float in print() and \
              String. A smaller font, or U8g2 in place of Adafruit_SSD1306 with Adafruit_GFX, \
-             saves several thousand.\n",
-            crate::FLASH
+             saves several thousand.\n"
         ),
         Language::Portuguese => format!(
-            "O programa não cabe: ele ocupa {bytes} bytes de flash, e um Uno tem {}. O que mais \
+            "O programa não cabe: ele ocupa {bytes} bytes de flash, e o {nome} tem {most}. O que mais \
              ocupa é uma biblioteca grande, suas fontes e imagens, float em print() e String. \
              Uma fonte menor, ou U8g2 no lugar de Adafruit_SSD1306 com Adafruit_GFX, poupa \
-             alguns milhares.\n",
-            crate::FLASH
+             alguns milhares.\n"
         ),
     });
     let ram = ram.map(|bytes| match language {
         Language::English => format!(
-            "The program does not fit: its variables take {bytes} bytes of RAM, and an Uno has \
-             {RAM}, for the stack too. What does not change can stay in flash: texts as \
+            "The program does not fit: its variables take {bytes} bytes of RAM, and the {name} \
+             has {held}, for the stack too. What does not change can stay in flash: texts as \
              F(\"text\"), tables with PROGMEM.\n"
         ),
         Language::Portuguese => format!(
-            "O programa não cabe: suas variáveis ocupam {bytes} bytes de RAM, e um Uno tem \
-             {RAM}, também para a pilha. O que não muda pode ficar na flash: textos como \
+            "O programa não cabe: suas variáveis ocupam {bytes} bytes de RAM, e o {nome} \
+             tem {held}, também para a pilha. O que não muda pode ficar na flash: textos como \
              F(\"texto\"), tabelas com PROGMEM.\n"
         ),
     });
@@ -541,6 +545,7 @@ mod tests {
                       (4%) of program storage space. Maximum is 32256 bytes.\nGlobal variables use \
                       3188 bytes (155%) of dynamic memory, leaving -1140 bytes.\n";
         let told = refused(
+            Board::default(),
             Written::Sketch,
             "",
             sketch,
@@ -549,7 +554,7 @@ mod tests {
             Vec::new,
         );
         assert!(
-            told.contains("take 3188 bytes of RAM, and an Uno has 2048"),
+            told.contains("take 3188 bytes of RAM, and the Arduino Uno has 2048"),
             "{told}"
         );
         assert!(
@@ -559,14 +564,33 @@ mod tests {
         let c = "/usr/bin/ld: main.elf section `.text' will not fit in region `text'\nMemory region  \
                  Used Size  Region Size  %age Used\n   text:          40 KB        32 KB    \
                  125.00%\n   data:         0 B         2 KB      0.00%\n";
-        let told = refused(Written::C, "", c, Path::new("/work"), ENGLISH, Vec::new);
+        let told = refused(
+            Board::default(),
+            Written::C,
+            "",
+            c,
+            Path::new("/work"),
+            ENGLISH,
+            Vec::new,
+        );
         assert!(
-            told.contains("takes 40960 bytes of flash, and an Uno has 32256"),
+            told.contains("takes 40960 bytes of flash, and the Arduino Uno has 32256"),
             "{told}"
         );
         assert!(!told.contains("RAM") && !told.contains('%'), "{told}");
-        assert_eq!(too_large("main.c:1:5: error: expected ';'", ENGLISH), None);
+        let uno = Board::default();
+        assert_eq!(
+            too_large(uno, "main.c:1:5: error: expected ';'", ENGLISH),
+            None
+        );
+        // What an Uno has room for may be too much for another.
+        let nano = Board::named("nano").unwrap();
+        let said = "text section exceeds available space in board\nSketch uses 31000 bytes";
+        assert_eq!(too_large(uno, said, ENGLISH), None);
+        let told = too_large(nano, said, ENGLISH).unwrap();
+        assert!(told.contains("the Arduino Nano has 30720"), "{told}");
         let told = refused(
+            Board::default(),
             Written::C,
             "",
             c,

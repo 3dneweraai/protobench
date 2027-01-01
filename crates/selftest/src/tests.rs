@@ -414,6 +414,10 @@ impl Transport for Watched<'_> {
         self.board.lines(on).await
     }
 
+    async fn rate(&mut self, baud: u32) -> Result<(), Lost> {
+        self.board.rate(baud).await
+    }
+
     fn clock(&self) -> std::time::Duration {
         self.board.clock()
     }
@@ -591,6 +595,10 @@ impl Transport for Heeds {
 
     async fn lines(&mut self, on: bool) -> Result<(), Lost> {
         self.board.lines(on).await
+    }
+
+    async fn rate(&mut self, baud: u32) -> Result<(), Lost> {
+        self.board.rate(baud).await
     }
 
     fn clock(&self) -> std::time::Duration {

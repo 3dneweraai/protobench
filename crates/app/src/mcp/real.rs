@@ -7,11 +7,12 @@ use std::{fmt::Write as _, time::Duration};
 
 use pollster::block_on;
 use protobench_flash::{BAUD, Image, Lost, Transport};
+use protobench_project::Board;
 use serde_json::Value;
 
 use super::tool::{Done, Effect, Given, PATH, Takes, Tool, say, words};
 use crate::{
-    board::{Port, Trouble, What, start_over},
+    board::{Port, Trouble, What, start_over, way_to},
     ports,
 };
 
@@ -37,15 +38,16 @@ pub(crate) const TOOLS: &[Tool] = &[
     .at(110),
     Tool::new(
         "send",
-        "Send a project's program to a real Uno",
+        "Send a project's program to a real board",
         "Puts the program of a project, or of `example:<name>`, on the real \
-                Arduino Uno at a port, in place of the one it has, and reads it back to be \
-                sure. Only when the person asks for it: the program it had is gone, and the \
+                board at a port, an Arduino Uno or Nano, in place of the one it has, and reads \
+                it back to be sure. A Nano may have either of two bootloaders, and both are \
+                tried. Only when the person asks for it: the program it had is gone, and the \
                 wiring on their desk is not seen from here. `run` the project first.",
         Effect::Replaces,
         |call| {
             let opened = call.opened()?;
-            say(send(&Usb, &opened.program, call.args))
+            say(send(&Usb, opened.project.board, &opened.program, call.args))
         },
     )
     .at(120)
@@ -58,7 +60,7 @@ pub(crate) const TOOLS: &[Tool] = &[
     ])),
     Tool::new(
         "hear",
-        "Hear what a real Uno prints",
+        "Hear what a real board prints",
         "Starts the program of the real board at a port over, and tells what \
                 it prints on its serial port for a while. The port is given back at the end.",
         Effect::Adds,
@@ -124,7 +126,7 @@ fn what(port: &Port) -> String {
         What::Uno => "an Arduino Uno".to_owned(),
         What::Other(name) => format!("an {name}, which no program can be sent to from here"),
         What::Bridge(chip) => {
-            format!("a {chip} chip, as clones of the Uno have, and other things too")
+            format!("a {chip} chip, as a Nano and the clones of an Uno have, and other things too")
         }
         What::Unknown(Some(name)) => format!("{name:?}, by its own name"),
         What::Unknown(None) => "something with no name".to_owned(),
@@ -183,7 +185,7 @@ pub(crate) fn uno(reach: &impl Reach, args: &Value) -> Result<Port, String> {
     let port = named(reach, args)?;
     if let What::Other(name) = port.what {
         return Err(format!(
-            "{} is an {name}, and a program can only be sent to an Arduino Uno",
+            "{} is an {name}, and a program can only be sent to an Arduino Uno or Nano",
             port.name
         ));
     }
@@ -191,9 +193,14 @@ pub(crate) fn uno(reach: &impl Reach, args: &Value) -> Result<Port, String> {
 }
 
 /// Sends a program to the board on the port that was named.
-pub(super) fn send(reach: &impl Reach, program: &[u16], args: &Value) -> Result<String, String> {
+pub(super) fn send(
+    reach: &impl Reach,
+    board: Board,
+    program: &[u16],
+    args: &Value,
+) -> Result<String, String> {
     let port = uno(reach, args)?;
-    let image = Image::from_words(program).map_err(|problem| problem.to_string())?;
+    let image = Image::from_words(way_to(board), program).map_err(|problem| problem.to_string())?;
     let mut cable = reach
         .open(&port.name, BAUD)
         .map_err(|trouble| told(&port, trouble))?;
@@ -357,16 +364,28 @@ mod tests {
             json!({"port": "/dev/sda"}),
             json!({"port": "ttyACM0"}),
         ] {
-            let error = send(&bench, &[0x1234; 200], &args).unwrap_err();
+            let error = send(&bench, Board::default(), &[0x1234; 200], &args).unwrap_err();
             assert!(error.contains("port"), "{error}");
             hear(&bench, &args).unwrap_err();
         }
         // One that is no Uno is refused by what it is, before it is touched.
-        let error = send(&bench, &[0x1234; 200], &json!({"port": "/dev/ttyACM1"})).unwrap_err();
+        let error = send(
+            &bench,
+            Board::default(),
+            &[0x1234; 200],
+            &json!({"port": "/dev/ttyACM1"}),
+        )
+        .unwrap_err();
         assert!(error.contains("Arduino Mega 2560"), "{error}");
         assert_eq!(bench.opened.borrow().len(), 0);
 
-        let told = send(&bench, &[0x1234; 200], &json!({"port": "/dev/ttyUSB0"})).unwrap();
+        let told = send(
+            &bench,
+            Board::default(),
+            &[0x1234; 200],
+            &json!({"port": "/dev/ttyUSB0"}),
+        )
+        .unwrap();
         assert!(told.starts_with("Sent 400 bytes to the ATmega328P on /dev/ttyUSB0"));
         let opened = [("/dev/ttyUSB0".to_owned(), 115_200)];
         assert_eq!(*bench.opened.borrow(), opened);
@@ -376,13 +395,13 @@ mod tests {
     fn what_goes_wrong_is_said_with_what_the_person_can_do() {
         let mut bench = bench(Fake::new().with(Wrong::Silent));
         let args = json!({"port": "/dev/ttyACM0"});
-        let error = send(&bench, &[0x1234; 200], &args).unwrap_err();
+        let error = send(&bench, Board::default(), &[0x1234; 200], &args).unwrap_err();
         assert!(
             error.starts_with("nothing answered on this port"),
             "{error}"
         );
         bench.trouble = Some(Trouble::NotAllowed(Some("dialout".to_owned())));
-        let error = send(&bench, &[0x1234; 200], &args).unwrap_err();
+        let error = send(&bench, Board::default(), &[0x1234; 200], &args).unwrap_err();
         assert!(error.contains("sudo usermod -aG dialout $USER"), "{error}");
         bench.trouble = Some(Trouble::Busy);
         let error = hear(&bench, &args).unwrap_err();
