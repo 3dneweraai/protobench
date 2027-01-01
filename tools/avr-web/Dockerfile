@@ -1,5 +1,5 @@
 # The compiler of the page: avr-gcc and its binutils built to WebAssembly, and
-# the files they compile a program for the Uno with. A browser fetches them and
+# the files they compile a program for an Uno, a Nano or a Mega with. A browser fetches them and
 # compiles by itself, with no server: docs/compiling-in-the-page.md.
 #
 # It has three parts, each of which can be made alone, side by side:
