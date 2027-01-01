@@ -778,7 +778,10 @@ impl Resistive {
         };
         for &capacitor in &self.pieces[index].capacitors {
             let (a, b) = self.netlist.elements[capacitor].nodes();
-            self.goals[capacitor] = volts(a) - volts(b);
+            self.goals[capacitor] = match rest {
+                Some(_) => volts(a) - volts(b),
+                None => f64::INFINITY,
+            };
         }
         // All of it has to be there: a capacitor may only be passing by.
         let is_there = |e: &usize| (self.junctions[*e][1] - self.held[*e]).abs() < ARRIVED;
@@ -873,7 +876,12 @@ impl Resistive {
                 return None;
             };
             let speed = self.currents[c].0.abs() / capacitance.0;
-            let step = (SHARE * (self.goals[c] - self.held[c]).abs()).max(STEP);
+            let way = (self.goals[c] - self.held[c]).abs();
+            let step = if way.is_finite() {
+                (SHARE * way).max(STEP)
+            } else {
+                ASTRAY
+            };
             (speed > SLOW).then_some(step / speed)
         });
         let legs = self.pieces[index].slow.iter();
