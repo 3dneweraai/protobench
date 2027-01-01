@@ -612,10 +612,10 @@ fn a_circuit_goes_to_another_chip_with_its_program_compiled_for_it() {
     goes(&mut harness);
     let now = harness.state().sim.opened.clone();
     assert_eq!((now.project.board, &now.program), (mega, &vec![0xcfff, 7]));
-    assert!(protobench_arrange::is_same_circuit(
-        &was.project,
-        &now.project
-    ));
+    // The file of a project on another board is of a newer format.
+    let mut before = was.project.clone();
+    before.format = now.project.format;
+    assert!(protobench_arrange::is_same_circuit(&before, &now.project));
     // `blink.c` names the ports of the chip.
     let said = harness.state().said.clone().unwrap().0;
     assert!(said.contains("PB5"), "{said}");
