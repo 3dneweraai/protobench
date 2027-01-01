@@ -239,6 +239,8 @@ as pastas.
 
 - **As nossas mantêm os nomes que têm**, `"kind": "servo"`, e um projeto que só
   usa essas não muda um byte.
+- Um arquivo que cita bibliotecas é de `"format": 4`. Um programa de antes de elas
+  existirem diz que precisa de um mais novo, e não que o arquivo está quebrado.
 - O que vale é o commit e o hash; a versão é para as pessoas. Uma tag que mudou de
   lugar não muda um projeto. Passar a uma versão mais nova é pedido, mostra o que
   muda, e dá para desfazer.

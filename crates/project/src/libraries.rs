@@ -390,6 +390,25 @@ mod tests {
         assert!(alone.contains("inside a project"), "{alone}");
     }
 
+    /// Of a program from before there were libraries, which takes up to format
+    /// 3: it says to update, and not that the file is broken.
+    #[test]
+    fn a_file_that_names_libraries_is_of_a_format_of_its_own() {
+        let format = |project: &Project| {
+            let file: Value = serde_json::from_str(&project.write().unwrap()).unwrap();
+            file["format"].clone()
+        };
+        let mut project = Project::read(&lamps()).unwrap();
+        assert_eq!(format(&project), crate::FORMAT_OF_LIBRARIES);
+        assert_eq!(Project::read(&project.write().unwrap()).unwrap(), project);
+        project.parts.truncate(1);
+        project.drop_unused();
+        assert_eq!(format(&project), crate::FORMAT);
+        let later = lamps().replace("\"format\": 2", "\"format\": 5");
+        let wrong = Project::read(&later).unwrap_err().to_string();
+        assert_eq!(wrong, "format 5 needs a newer Protobench");
+    }
+
     #[test]
     fn a_library_with_no_part_in_the_project_is_let_go() {
         let mut project = Project::read(&lamps()).unwrap();

@@ -239,6 +239,8 @@ its folders.
 
 - **Ours keep the names they have**, `"kind": "servo"`, and a project that uses
   only them does not change by a byte.
+- A file that names libraries is of `"format": 4`. A program from before there were
+  any says it needs a newer one, and not that the file is broken.
 - The commit and the hash are what count; the version is for people. A tag that
   was moved does not change a project. Going to a newer version is asked for,
   shows what changes, and can be undone.
