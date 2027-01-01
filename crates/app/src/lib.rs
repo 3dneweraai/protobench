@@ -125,6 +125,8 @@ mod webports;
 mod when;
 mod why;
 mod wiring;
+#[cfg(not(target_arch = "wasm32"))]
+mod workshop;
 
 use protobench_engine_avr::parse_hex;
 use protobench_project::{Built, Project, build, build_to_see};
@@ -137,6 +139,8 @@ pub use doctor::doctor;
 pub use mcp::serve;
 #[cfg(not(target_arch = "wasm32"))]
 pub use trials::trial;
+#[cfg(not(target_arch = "wasm32"))]
+pub use workshop::library;
 
 /// A project that comes with Protobench.
 #[derive(Debug)]
