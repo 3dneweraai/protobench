@@ -196,6 +196,9 @@ const show = () => {
     "Abra um projeto e veja funcionar aqui na página, com o que ele leva e como se monta. Depois faça uma cópia sua.");
   at("foot").replaceChildren(
     element("p", { textContent: say(
+      "To have yours here: open it in Protobench, press the GitHub button and turn on “Show it in the public gallery”. It takes about two hours to show, and to leave when you turn it off.",
+      "Pra ter o seu aqui: abra no Protobench, aperte o botão do GitHub e ligue “Mostrar na galeria pública”. Leva cerca de duas horas pra aparecer, e pra sair quando você desliga.") }),
+    element("p", { textContent: say(
       "Each project belongs to whoever made it, and is kept in a repository of theirs on GitHub. We do not check them one by one: if something is wrong, press Report.",
       "Cada projeto é de quem fez, e fica guardado num repositório da pessoa no GitHub. A gente não confere um por um: se algo está errado, aperte Denunciar.") }));
 
