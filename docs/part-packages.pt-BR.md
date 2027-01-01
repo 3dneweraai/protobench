@@ -22,9 +22,9 @@ consegue dizer é defeito do formato, e é o formato que muda.
 | Palavras que a encontram, e o grupo em que fica | `guide.json`, `search` e `shelf` |
 | Como se chama numa loja, por valor; pacotes; em que termina o cabo dela; como se reconhece cada perna | `part.json`, `shopping` |
 | Ajustes: faixa, valor de fábrica e em repouso, unidade, como se escreve; se a mão mexe nele com tudo andando, até onde e com que palavras, ou os valores entre os quais se escolhe | `part.json`, `settings` |
-| Pernas: nome, para que serve cada uma, seu lugar no símbolo e na pegada do KiCad, quais têm de estar ligadas | `part.json`, `legs` |
+| Pernas: nome, para que serve cada uma, seu lugar no símbolo e na pegada do KiCad, quais têm de estar ligadas, ao resto do circuito ou uma na outra | `part.json`, `legs` |
 | O que há entre as pernas: resistência, capacitor, diodo, transistor, contato, por fórmulas dos ajustes | `part.json`, `branches` |
-| O máximo que aguenta, como se tira a média disso, e o que acontece com ela além disso | `part.json`, `limits` |
+| O máximo que aguenta, como se tira a média disso, o que acontece com ela além disso, e a maior tensão que um módulo aguenta | `part.json`, `limits` |
 | O que precisam o verificador, o "por que não funciona" e o teste de ligação: por onde conduz, que perna empurra, escuta, responde ou é de um barramento, e o que ela está ali para fazer | `part.json`, `legs`, `branches` e `deeds` |
 | O que faz no tempo | `code.wasm`, e o que ela ouve e mostra em `part.json`, `code` |
 | O que um cenário enxerga dela: luz, cor, texto, pontos, ângulo, velocidade, nota, saídas | `part.json`, `shows` |
@@ -81,6 +81,8 @@ chama o módulo com algo inteiro:
 | --- | --- |
 | `level` | Uma perna foi para alto ou baixo, por limites em volts ou como parte da alimentação |
 | `step` | A tensão entre duas pernas andou tanto |
+| `held` | Algo passou a segurar uma perna, ou soltou |
+| `leaves` | Uma tensão saiu de onde a peça disse que ela não é nada |
 | `volts` | Toda mudança: o ouvido cru, para o que os outros não dizem |
 | `i2c` | Um byte de uma conversa no endereço dele, e o começo e o fim dela |
 | `pulses` | Todos os pulsos de uma rajada, quando o fio descansa |
@@ -173,15 +175,15 @@ a antiga continua como era.
 
 ### Lugar para o que vem depois
 
-Nada disto está feito. Está aqui para que a interface 1 tenha onde pôr, e cada um é
+Fora a data e a hora de um relógio, nada disto está feito. Está aqui para que a interface 1 tenha onde pôr, e cada um é
 uma soma.
 
 | O quê | Como entra |
 | --- | --- |
 | SPI | Um ouvido, `spi`: a peça é escolhida, chegou um byte com o nível da perna que separa comando de dado, e o byte que volta; ela é solta. Bytes que não pedem resposta chegam muitos de uma vez, como os pulsos. |
 | Uma tela colorida, de 240 por 320, desenhada depressa | Uma imagem na memória da própria peça, 150 KiB do 1 MiB, dois bytes por ponto. O bloco diz onde ela está e quantas vezes mudou, e a janela a lê uma vez por imagem que desenha, nunca a cada byte. |
-| O que dura sem energia, como a hora de um relógio | Um pedaço de memória que a peça aponta, e que não se apaga quando a energia vai embora. Faz parte da execução e volta no tempo com ela. |
-| A data | Um ajuste da peça, guardado no projeto. O relógio do computador nunca entra, ou a execução não seria a mesma duas vezes. |
+| O que dura sem energia, como a hora de um relógio | Feito: a memória de uma peça não se apaga quando a energia vai embora, e a peça apaga em `fed` o que ela esquece. Faz parte da execução e volta no tempo com ela. |
+| A data | Feito: um ajuste da peça com `"unit": "date"`, guardado no projeto, em segundos inteiros desde 2000 pra quem o lê numa fórmula ou no código. O relógio do computador nunca entra, ou a execução não seria a mesma duas vezes. |
 | Um cartão de memória | A imagem dele é um arquivo do projeto. A peça pede ao bloco um setor pelo número e é chamada quando ele está lá; o que ela grava fica com a execução, e só vira arquivo quando alguém pede. |
 
 ### A mesma execução toda vez
@@ -220,8 +222,8 @@ protobench.library    tudo num arquivo só, feito por `protobench library pack`
 
 `protobench.library` é o que se carrega: um arquivo só, sempre os mesmos bytes a
 partir das mesmas pastas. Um pedido o traz, um SHA-256 o identifica, e ele não
-tem como chegar pela metade. A CI que vem com o modelo recusa um que não bata com
-as pastas.
+tem como chegar pela metade. O `protobench library check` recusa um que não bata
+com as pastas.
 
 ### Num projeto
 
@@ -239,13 +241,15 @@ as pastas.
 
 - **As nossas mantêm os nomes que têm**, `"kind": "servo"`, e um projeto que só
   usa essas não muda um byte.
+- Um arquivo que cita bibliotecas é de `"format": 4`. Um programa de antes de elas
+  existirem diz que precisa de um mais novo, e não que o arquivo está quebrado.
 - O que vale é o commit e o hash; a versão é para as pessoas. Uma tag que mudou de
   lugar não muda um projeto. Passar a uma versão mais nova é pedido, mostra o que
   muda, e dá para desfazer.
 - O que foi carregado fica guardado no computador ou no navegador, pelo hash, e é
-  usado dali sem rede. Qualquer cópia com aquele hash vale o mesmo que o original,
-  então a pasta do projeto pode levá-la, em `libraries/`, e publicar um projeto a
-  põe ali quando a biblioteca é pública.
+  usado dali sem rede. Qualquer cópia com aquele hash vale o mesmo que o original.
+  Um projeto ainda não leva uma: se o repositório de uma biblioteca some, quem
+  nunca tinha aberto o projeto vê os blocos, e não as peças.
 - **Quando não dá para obter uma biblioteca**, o projeto abre mesmo assim. As
   peças dela aparecem como blocos simples, com pernas e fios, a bancada diz qual
   biblioteca falta e por quê, e não roda: rodar sem uma peça seria outro circuito.
@@ -268,7 +272,10 @@ dentro dos limites, ou dizer algo falso. Por isso:
 - Antes de carregar pela primeira vez uma biblioteca que não é nossa, a janela diz
   de quem é, qual versão, quantas peças tem e quantas levam código, que ninguém no
   Protobench a conferiu, e o que ela não alcança. Abrir um projeto que cita uma
-  pergunta o mesmo.
+  pergunta o mesmo. A resposta fica guardada naquele computador, pelo nome da
+  biblioteca e pelo hash do arquivo: um projeto que cita outro arquivo da mesma
+  biblioteca pergunta de novo, e uma versão mais nova que a própria pessoa pediu,
+  não.
 - As peças dela levam o nome da biblioteca onde quer que apareçam.
 - Palavras são texto simples, com tamanho máximo: sem links e sem formatação. As
   formas e as imagens têm limite de pontos e de tamanho.
@@ -294,19 +301,15 @@ O programa busca o arquivo com o login do GitHub da própria pessoa e passa adia
 só os bytes. A chave nunca entra num projeto, no código de uma biblioteca nem no
 servidor hospedado, que recusa uma biblioteca privada e diz por quê.
 
-Quem adiciona uma biblioteca privada tem dois caminhos, nesta ordem, com o que cada
-um deixa o programa fazer dito antes da escolha:
+Quem adiciona uma biblioteca privada dá **uma chave só para esta biblioteca**. Ela
+deixa o Protobench ler aquele repositório. Não consegue escrever nele, nem ver
+nenhum outro. A janela abre a página do GitHub onde ela é feita e diz o que marcar
+ali: só este repositório, e *Contents: read-only*.
 
-1. **Uma chave só para esta biblioteca.** Ela deixa o Protobench ler aquele
-   repositório. Não consegue escrever nele, nem ver nenhum outro. A janela abre a
-   página do GitHub onde ela é feita e diz o que marcar ali: só este repositório, e
-   *Contents: read-only*.
-2. **Entrar de novo, permitindo repositórios privados.** É mais rápido, e dá mais:
-   o GitHub não separa ler de escrever aqui, então o Protobench poderia ler e mudar
-   todos os repositórios privados da pessoa. Ele só leria bibliotecas, mas a
-   permissão tem esse tamanho.
-
-O login que todo mundo tem continua pedindo só `public_repo`.
+O login que todo mundo tem continua pedindo só `public_repo`. Entrar de novo
+permitindo mais seria mais rápido, mas o GitHub não separa ler de escrever ali: o
+Protobench poderia mudar todos os repositórios privados da pessoa, só para ler uma
+biblioteca. Por isso não é oferecido.
 
 A chave fica onde está a do login, naquele computador ou naquele navegador, pelo
 nome da biblioteca, e não vai a lugar nenhum além de `api.github.com`. Sair do
@@ -359,14 +362,14 @@ lê é a crate `library`. Em cada pasta de lá:
 - `symbol.json`: como ela é desenhada num esquema, e o que ela é no KiCad.
 - `drawing.json`: como ela é na bancada, com o que está impresso nela e o que
   gira, brilha ou se aperta, e como é vista de cima nas páginas do guia.
-- `code/`: o que ela faz no tempo, em Rust, para as 13 que têm memória ou relógio.
+- `code/`: o que ela faz no tempo, em Rust, para as 19 que têm memória ou relógio.
 
 O verificador, o teste de ligação, a montagem, o esquema, a bancada e a janela
 perguntam à peça o que ela tem, nunca qual ela é. O que o código dela faz passa
 pelo interpretador, que está na crate `parts`, atrás de um trait só, `Works`. Ainda
-em Rust ali dentro, até cada um ter a sua pasta: os motores do relógio, dos dois
-motores de passo, do acelerômetro, do cartão de memória, do display colorido e do
-receptor de infravermelho.
+em Rust ali dentro, até cada um ter a sua pasta: os motores do
+acelerômetro, do cartão de memória, do display colorido e do receptor de
+infravermelho.
 
 ## A ordem
 

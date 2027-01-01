@@ -1,7 +1,8 @@
 //! What each thing on the desk is, what it does, and what goes on in it now.
 
+use protobench_contracts::PinId;
 use protobench_project::{
-    Along, Asked, Keys, Kind, Panel, Range, Screen, Terminal, Unit, guide::Now,
+    Along, Asked, Board, Keys, Kind, Panel, Range, Screen, Terminal, Unit, date, guide::Now,
 };
 use protobench_view::Thing;
 
@@ -209,8 +210,8 @@ pub(crate) fn explain(thing: Thing, sim: &Sim) -> Explanation {
             let now = end.map(|end| net_now(*end, sim)).unwrap_or_default();
             (about.to_owned(), now)
         }
-        Thing::Pin(pin) => (about_pin(pin), net_now(pin, sim)),
-        Thing::OtherPin(name) => (about_other_pin(name).to_owned(), Vec::new()),
+        Thing::Pin(pin) => (about_pin(project.board, pin), net_now(pin, sim)),
+        Thing::OtherPin(name) => (about_other_pin(project.board, name), Vec::new()),
         Thing::Hole(hole) => {
             let mut about = about_hole(hole);
             if let Some(pin) = project.board.pin_by(hole) {
@@ -355,7 +356,17 @@ fn read_now(read: &'static Now, n: usize, kind: Kind, sim: &Sim) -> Vec<Line> {
         }
         Now::Angle => {
             let angle = sim.built.moves(n).angle;
-            vec![(tr("Angle", "Ângulo"), format!("{angle:.0}°"))]
+            let mut now = vec![(tr("Angle", "Ângulo"), format!("{angle:.0}°"))];
+            let steps = sim.built.steps(n).unwrap_or_default();
+            if steps.lost.abs() >= 1.0 {
+                let lost = format!("{:.0}", steps.lost.abs());
+                now.push((tr("Steps lost", "Passos perdidos"), lost));
+            }
+            if steps.is_clashing {
+                let told = tr("against each other", "uma contra a outra");
+                now.push((tr("Coils", "Bobinas"), told.to_owned()));
+            }
+            now
         }
         Now::Lines => lines_now(n, sim),
         Now::Keys => keys_now(n, sim),
@@ -365,6 +376,7 @@ fn read_now(read: &'static Now, n: usize, kind: Kind, sim: &Sim) -> Vec<Line> {
             now
         }
         Now::Answers { .. } => answers_now(n, kind, sim),
+        Now::Time => time_now(n, sim),
         Now::Pixels => pixels_now(n, sim),
         Now::Dots => dots_now(n, sim),
         Now::Outputs { let_go_by } => {
@@ -483,6 +495,23 @@ fn answers_now(n: usize, kind: Kind, sim: &Sim) -> Vec<Line> {
         now.push((why, refused.to_string()));
     }
     now
+}
+
+fn time_now(n: usize, sim: &Sim) -> Vec<Line> {
+    let Some(clock) = sim.built.clock(n) else {
+        return Vec::new();
+    };
+    let stands = || tr("it stands still", "está parado").to_owned();
+    vec![
+        (
+            tr("It shows", "Ele marca"),
+            clock.shown().map_or_else(stands, date::told),
+        ),
+        (
+            tr("Times read", "Vezes lido"),
+            clock.asked().answered().to_string(),
+        ),
+    ]
 }
 
 fn pixels_now(n: usize, sim: &Sim) -> Vec<Line> {
@@ -626,14 +655,14 @@ fn net_now(terminal: Terminal, sim: &Sim) -> Vec<(&'static str, String)> {
     now
 }
 
-fn about_pin(pin: Terminal) -> String {
+fn about_pin(board: Board, pin: Terminal) -> String {
     let general = tr(
         "A pin the program controls. As an output it gives 5 V or 0 V, up to about 20 mA. As an \
          input it tells whether what is on it is high or low.",
         "Um pino que o programa controla. Como saída, dá 5 V ou 0 V, até uns 20 mA. Como \
          entrada, diz se o que está ligado nele está em nível alto ou baixo.",
     );
-    let special = match pin {
+    match pin {
         Terminal::Ground | Terminal::GroundAlso(_) => {
             return tr(
                 "The 0 V everything is measured from. Current comes out of 5 V or of a pin, goes \
@@ -661,64 +690,87 @@ fn about_pin(pin: Terminal) -> String {
             )
             .to_owned();
         }
-        Terminal::Analog(6 | 7) => {
-            return tr(
-                "Measures a voltage from 0 to 5 V, as the other analog pins do, and nothing else: \
-                 it is no digital pin.",
-                "Mede uma tensão de 0 a 5 V, como os outros pinos analógicos, e mais nada: não \
-                 funciona como pino digital.",
-            )
-            .to_owned();
-        }
-        Terminal::Analog(n) => {
-            let bus = tr(
-                " This one is also part of the I²C bus, for sensors and displays.",
-                " Este também faz parte do barramento I²C, de sensores e displays.",
-            );
-            let analog = tr(
-                "Measures a voltage from 0 to 5 V, as a number from 0 to 1023: a knob, a light \
-                 sensor. It also works as a digital pin.",
-                "Mede uma tensão de 0 a 5 V, como um número de 0 a 1023: um potenciômetro, um \
-                 sensor de luz. Também funciona como pino digital.",
-            );
-            return format!("{analog}{}", if n >= 4 { bus } else { "" });
-        }
-        Terminal::Digital(0 | 1) => tr(
-            " This one is also the serial port, which talks to the computer: best left free.",
-            " Este também é a porta serial, que conversa com o computador: melhor deixar livre.",
-        ),
-        Terminal::Digital(2) => tr(
-            " This one can also interrupt the program the moment something changes.",
-            " Este também pode interromper o programa na hora em que algo muda.",
-        ),
-        Terminal::Digital(3) => tr(
-            " This one can also interrupt the program, and dim an LED by switching very fast \
-             (PWM).",
-            " Este também pode interromper o programa, e regular o brilho de um LED ligando e \
-             desligando muito rápido (PWM).",
-        ),
-        Terminal::Digital(5 | 6 | 9) => tr(
-            " This one can also dim an LED or set the speed of a motor, by switching very fast \
-             (PWM).",
-            " Este também regula o brilho de um LED ou a velocidade de um motor, ligando e \
-             desligando muito rápido (PWM).",
-        ),
-        Terminal::Digital(10 | 11) => tr(
-            " This one also does PWM, and is part of the SPI bus, for memory cards and screens.",
-            " Este também faz PWM, e faz parte do barramento SPI, de cartões de memória e telas.",
-        ),
-        Terminal::Digital(12) => tr(
-            " This one is also part of the SPI bus, for memory cards and screens.",
-            " Este também faz parte do barramento SPI, de cartões de memória e telas.",
-        ),
-        Terminal::Digital(13) => tr(
-            " This one also has the board's own LED on it, marked L.",
-            " Neste também está o LED da própria placa, marcado com L.",
-        ),
-        _ => "",
+        _ => {}
+    }
+    let chip = board.chip();
+    let Some(its) = board.chip_pin(pin) else {
+        return general.to_owned();
     };
-    format!("{general}{special}")
+    if chip.place(its).is_none() {
+        return tr(
+            "Measures a voltage from 0 to 5 V, as the other analog pins do, and nothing else: it \
+             is no digital pin.",
+            "Mede uma tensão de 0 a 5 V, como os outros pinos analógicos, e mais nada: não \
+             funciona como pino digital.",
+        )
+        .to_owned();
+    }
+    let mut told = vec![if matches!(pin, Terminal::Analog(_)) {
+        tr(
+            "Measures a voltage from 0 to 5 V, as a number from 0 to 1023: a knob, a light \
+             sensor. It also works as a digital pin.",
+            "Mede uma tensão de 0 a 5 V, como um número de 0 a 1023: um potenciômetro, um sensor \
+             de luz. Também funciona como pino digital.",
+        )
+    } else {
+        general
+    }];
+    told.extend(also(board, pin, its));
+    told.join(" ")
 }
+
+/// What a pin of a board can do besides, each in a sentence.
+fn also(board: Board, pin: Terminal, its: PinId) -> Vec<&'static str> {
+    let chip = board.chip();
+    let mut told = Vec::new();
+    if [board.listens(), board.prints()].contains(&pin) {
+        told.push(tr(
+            "This one is also the serial port, which talks to the computer: best left free.",
+            "Este também é a porta serial, que conversa com o computador: melhor deixar livre.",
+        ));
+    } else if chip.serials().concat().contains(&its) {
+        told.push(tr(
+            "This one is also part of another serial port, for a module that talks by one.",
+            "Este também faz parte de outra porta serial, pra um módulo que conversa por uma.",
+        ));
+    }
+    if chip.interrupts().contains(&its) {
+        told.push(tr(
+            "This one can also interrupt the program the moment something changes.",
+            "Este também pode interromper o programa na hora em que algo muda.",
+        ));
+    }
+    if (0..TIMERS).any(|timer| chip.outputs(timer).contains(&its)) {
+        told.push(tr(
+            "This one can also dim an LED or set the speed of a motor, by switching very fast \
+             (PWM).",
+            "Este também regula o brilho de um LED ou a velocidade de um motor, ligando e \
+             desligando muito rápido (PWM).",
+        ));
+    }
+    if board.two_wire().contains(&pin) {
+        told.push(tr(
+            "This one is also part of the I²C bus, for sensors and displays.",
+            "Este também faz parte do barramento I²C, de sensores e displays.",
+        ));
+    }
+    if board.spi().contains(&pin) {
+        told.push(tr(
+            "This one is also part of the SPI bus, for memory cards and screens.",
+            "Este também faz parte do barramento SPI, de cartões de memória e telas.",
+        ));
+    }
+    if board.light() == pin {
+        told.push(tr(
+            "This one also has the board's own LED on it, marked L.",
+            "Neste também está o LED da própria placa, marcado com L.",
+        ));
+    }
+    told
+}
+
+/// No chip of ours has more.
+const TIMERS: usize = 6;
 
 /// The name of a pin that does nothing here, as it is printed on the board.
 pub(crate) fn other_pin(name: &str) -> &str {
@@ -727,8 +779,9 @@ pub(crate) fn other_pin(name: &str) -> &str {
     name.split(' ').next().unwrap_or(name)
 }
 
-fn about_other_pin(name: &str) -> &'static str {
-    match name {
+fn about_other_pin(board: Board, name: &str) -> String {
+    let [sda, scl] = board.two_wire().map(|at| at.to_string());
+    let told = match name {
         "VIN" => tr(
             "Where power comes in with no USB, 7 to 12 V. It goes through the regulator, and is \
              joined to the power jack on a board that has one.",
@@ -752,18 +805,19 @@ fn about_other_pin(name: &str) -> &'static str {
             "A tensão que vale como máximo pros pinos analógicos, quando 5 V é demais.",
         ),
         "SDA" => tr(
-            "The data line of the I²C bus, for sensors and displays. It is the same as A4.",
-            "A linha de dados do barramento I²C, de sensores e displays. É o mesmo que o A4.",
+            "The data line of the I²C bus, for sensors and displays. It is the same as {sda}.",
+            "A linha de dados do barramento I²C, de sensores e displays. É o mesmo que o {sda}.",
         ),
         "SCL" => tr(
-            "The clock line of the I²C bus, for sensors and displays. It is the same as A5.",
-            "A linha de relógio do barramento I²C, de sensores e displays. É o mesmo que o A5.",
+            "The clock line of the I²C bus, for sensors and displays. It is the same as {scl}.",
+            "A linha de relógio do barramento I²C, de sensores e displays. É o mesmo que o {scl}.",
         ),
         _ => tr(
             "Goes nowhere: it is kept for later boards.",
             "Não vai a lugar nenhum: é reservado pra placas futuras.",
         ),
-    }
+    };
+    told.replace("{sda}", &sda).replace("{scl}", &scl)
 }
 
 fn about_hole(hole: Terminal) -> String {
@@ -1114,6 +1168,36 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn each_pin_is_told_by_what_its_board_has_there() {
+        let [uno, nano] = ["uno", "nano"].map(|id| Board::named(id).unwrap());
+        let told = |board, pin: &str| about_pin(board, terminal(pin));
+        let has = |pin: &str, english, portuguese| told(uno, pin).contains(tr(english, portuguese));
+        for (pin, does) in [
+            ("D0", "serial"),
+            ("D3", "PWM"),
+            ("D9", "PWM"),
+            ("D11", "PWM"),
+            ("D11", "SPI"),
+            ("D13", "SPI"),
+            ("A4", "I²C"),
+            ("A5", "I²C"),
+        ] {
+            assert!(has(pin, does, does), "{pin}: {does}");
+        }
+        for (pin, does) in [("D4", "PWM"), ("D2", "PWM"), ("A3", "I²C"), ("D9", "SPI")] {
+            assert!(!has(pin, does, does), "{pin}: {does}");
+        }
+        assert!(has("D2", "interrupt", "interromper") && has("D3", "interrupt", "interromper"));
+        assert!(!has("D4", "interrupt", "interromper"));
+        assert!(has("D13", "marked L", "marcado com L"));
+        // With no port behind it, it measures and does nothing else.
+        let digital = tr("no digital pin", "não funciona como pino digital");
+        assert!(told(nano, "A7").contains(digital) && !told(nano, "A5").contains(digital));
+        assert!(about_other_pin(uno, "SDA").contains("A4"));
+        assert!(about_other_pin(uno, "SCL").contains("A5"));
+    }
+
+    #[test]
     fn it_says_what_goes_on_right_now() {
         let mut sim = Sim::new(Opened::blink().unwrap()).unwrap();
         sim.run_for(Span::from_ms(100));
@@ -1126,6 +1210,68 @@ pub(crate) mod tests {
         assert_eq!(value(Thing::Hole(terminal("a8")), 1), "R1, D8");
         let empty = value(Thing::Hole(terminal("a1")), 0);
         assert_eq!(empty, tr("nothing plugged in", "nada ligado"));
+    }
+
+    /// The turntable, a while after its button was pressed.
+    fn turned(project: &str) -> Sim {
+        let project = protobench_project::Project::read(project).unwrap();
+        let program = Opened::program_called(&project.firmware).unwrap();
+        let mut sim = Sim::new(Opened { project, program }).unwrap();
+        sim.run_for(Span::from_ms(50));
+        sim.hold(Some(0));
+        for ms in [100, 1_600] {
+            sim.run_for(Span::from_ms(ms));
+            sim.hold(None);
+        }
+        sim
+    }
+
+    #[test]
+    fn it_says_how_a_stepper_goes_and_that_its_pins_are_swapped() {
+        let mut examples = crate::EXAMPLES.iter();
+        let ours = examples.find(|e| e.firmware == "turntable.hex").unwrap();
+        let now = |sim: &Sim| explain(Thing::Part(1), sim).now;
+        let good = now(&turned(ours.project));
+        assert_eq!(good[0].1, "90°");
+        assert_eq!(good[1].0, tr("Current", "Corrente"));
+
+        // The two wires in the middle, one in the place of the other.
+        let swapped = ours.project.replace("\"D9\"", "\"D?\"");
+        let swapped = swapped
+            .replace("\"D10\"", "\"D9\"")
+            .replace("\"D?\"", "\"D10\"");
+        let bad = now(&turned(&swapped));
+        assert_ne!(bad[0].1, "90°");
+        let said = |name: &str| bad.iter().find(|(is, _)| *is == name).map(|(_, at)| &**at);
+        let against = tr("against each other", "uma contra a outra");
+        assert_eq!(said(tr("Coils", "Bobinas")), Some(against));
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn a_press_turns_the_turntable_on_the_bench() {
+        use crate::app::tests::{picture, place, window};
+        use egui_kittest::kittest::Queryable;
+
+        let size = eframe::egui::vec2(1360.0, 860.0);
+        let mut harness = window(size, eframe::egui::Theme::Light);
+        harness.run_steps(4);
+        harness.state_mut().sim.budget = f64::INFINITY;
+        harness.state_mut().open_ours("turntable");
+        harness.run_steps(4);
+        let button = place(&harness, Thing::Part(0), size);
+        harness.hover_at(button);
+        harness.drag_at(button);
+        harness.run_steps(8);
+        harness.drop_at(button);
+        let motor = place(&harness, Thing::Part(1), size);
+        harness.hover_at(motor);
+        harness.drag_at(motor);
+        harness.drop_at(motor);
+        harness.run_steps(110);
+        picture(&mut harness, "turntable.png");
+        assert_eq!(harness.state().sim.error, None);
+        harness.get_by_label("90°");
     }
 
     #[test]

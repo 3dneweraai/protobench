@@ -41,6 +41,7 @@ fn controls(sim: &Sim) -> Value {
                     }
                     Look::Tick(at) => json!({"look": "tick", "at": at}),
                     Look::Clicks(at) => json!({"look": "clicks", "at": at}),
+                    Look::Date { at, ends } => json!({"look": "date", "at": at, "ends": ends}),
                     Look::Slide {
                         at,
                         ends,
@@ -411,6 +412,14 @@ mod tests {
         assert_eq!(looks, ["hold", "slide"]);
         assert_eq!(told[1]["unit"], "%");
         assert_eq!(told[1]["what"].as_array().unwrap().len(), 2);
+
+        let sim = Sim::new(example("alarm.hex")).unwrap();
+        let told = controls(&sim);
+        let all = told.as_array().unwrap();
+        let date = all.iter().find(|c| c["look"] == "date").unwrap();
+        // Seconds since 2000, as its page takes them.
+        assert_eq!(date["at"], 852_101_995.0);
+        assert_eq!(date["ends"][0], 0.0);
     }
 
     fn stage(size: egui::Vec2) -> Harness<'static, Stage> {

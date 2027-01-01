@@ -4,7 +4,7 @@
 use protobench_instruments::{
     Capture, Decoded, Decoder, Level, Limit, Look, Names, Row, Trigger, Want, Way, rows,
 };
-use protobench_project::{Recording, Terminal};
+use protobench_project::{Board, Recording, Terminal};
 use web_time::Instant;
 
 use crate::{
@@ -62,24 +62,31 @@ impl Kind {
         }
     }
 
-    /// Its lines, whether each may be left out, and the pin of an Uno it is
-    /// on, when there is only one.
-    pub(super) fn lines(self) -> &'static [(&'static str, bool, Option<Terminal>)] {
+    /// Its lines, and whether each may be left out.
+    pub(super) fn lines(self) -> &'static [(&'static str, bool)] {
         match self {
-            Self::Uart => &[("TX", false, Some(Terminal::Digital(1)))],
-            Self::I2c => &[
-                ("SDA", false, Some(Terminal::Analog(4))),
-                ("SCL", false, Some(Terminal::Analog(5))),
-            ],
+            Self::Uart => &[("TX", false)],
+            Self::I2c => &[("SDA", false), ("SCL", false)],
             Self::Spi => &[
-                ("SCK", false, Some(Terminal::Digital(13))),
-                ("MOSI", false, Some(Terminal::Digital(11))),
-                ("MISO", true, Some(Terminal::Digital(12))),
-                ("SS", true, Some(Terminal::Digital(10))),
+                ("SCK", false),
+                ("MOSI", false),
+                ("MISO", true),
+                ("SS", true),
             ],
             Self::OneWire | Self::Dht | Self::Ws2812 | Self::Pwm | Self::Servo => {
-                &[("DATA", false, None)]
+                &[("DATA", false)]
             }
+        }
+    }
+
+    /// The pins of a board its lines are on, in the same order: none of what
+    /// can be on any.
+    fn usual(self, board: Board) -> Vec<Terminal> {
+        match self {
+            Self::Uart => vec![board.prints()],
+            Self::I2c => board.two_wire().to_vec(),
+            Self::Spi => board.spi().to_vec(),
+            Self::OneWire | Self::Dht | Self::Ws2812 | Self::Pwm | Self::Servo => Vec::new(),
         }
     }
 }
@@ -271,7 +278,7 @@ impl Analyzer {
         self.buses.clear();
         self.waits = Waits::Nothing;
         let mut bus = Bus::new(Kind::I2c);
-        let [sda, scl] = [4, 5].map(Terminal::Analog);
+        let [sda, scl] = sim.opened.project.board.two_wire();
         let has = |at| self.lines.contains(&at);
         if has(sda) && has(scl) && !sim.opened.project.on_i2c(sda, scl).is_empty() {
             bus.lines = vec![Some(sda), Some(scl)];
@@ -356,7 +363,7 @@ impl Analyzer {
         }
         for n in (0..self.buses.len()).rev() {
             let bus = &mut self.buses[n];
-            for (at, (_, is_spare, _)) in bus.lines.iter_mut().zip(bus.kind.lines()) {
+            for (at, (_, is_spare)) in bus.lines.iter_mut().zip(bus.kind.lines()) {
                 if *is_spare {
                     at.take_if(|at| *at == gone);
                 }
@@ -384,10 +391,15 @@ impl Analyzer {
     pub(super) fn add_bus(&mut self, sim: &mut Sim, kind: Kind) {
         let mut bus = Bus::new(kind);
         let first = self.lines.first().copied();
-        for (at, (_, is_spare, usual)) in bus.lines.iter_mut().zip(kind.lines()) {
+        let usual = kind.usual(sim.opened.project.board);
+        for (n, (at, (_, is_spare))) in bus.lines.iter_mut().zip(kind.lines()).enumerate() {
             let has = |at: &Terminal| self.lines.contains(at);
             // What may be left out is, unless it is there already.
-            *at = usual.or(first).filter(|at| !is_spare || has(at));
+            *at = usual
+                .get(n)
+                .copied()
+                .or(first)
+                .filter(|at| !is_spare || has(at));
         }
         let needed: Vec<Terminal> = bus.lines.iter().flatten().copied().collect();
         for at in needed {

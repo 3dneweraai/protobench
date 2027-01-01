@@ -48,11 +48,15 @@ export const hex = (elf) => {
   }
   const lines = [];
   const line = (at, kind, data) => {
-    const record = [data.length, at >> 8, at & 0xff, kind, ...data];
+    const record = [data.length, (at >> 8) & 0xff, at & 0xff, kind, ...data];
     record.push(-record.reduce((sum, byte) => sum + byte, 0) & 0xff);
     lines.push(`:${record.map((byte) => byte.toString(16).padStart(2, "0")).join("").toUpperCase()}`);
   };
-  for (let at = 0; at < flash.length; at += 16) line(at, 0, Array.from(flash.slice(at, at + 16), (byte) => byte ?? 0xff));
+  for (let at = 0; at < flash.length; at += 16) {
+    // Which 64 KB the lines after it are of.
+    if (at && at % 0x10000 === 0) line(0, 4, [0, at >> 16]);
+    line(at, 0, Array.from(flash.slice(at, at + 16), (byte) => byte ?? 0xff));
+  }
   line(0, 1, []);
   return `${lines.join("\n")}\n`;
 };

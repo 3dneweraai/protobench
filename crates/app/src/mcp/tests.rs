@@ -2153,3 +2153,33 @@ void loop() {
         assert!(told.contains(part), "{part}: {told}");
     }
 }
+
+#[test]
+fn a_run_sets_a_clock_by_its_date_and_tells_what_it_shows() {
+    let run = |steps: Value| {
+        call(
+            "run",
+            &json!({"path": "example:alarm-clock", "steps": steps}),
+        )
+    };
+    let set = |to: Value| json!([{"set": "U1", "time": to}, {"ms": 1500}]);
+    let (told, wrong) = run(set(json!("2028-02-28T23:59:59")));
+    assert!(!wrong, "{told}");
+    let clock = told.lines().find(|line| line.contains("U1 ds3231"));
+    let clock = clock.unwrap();
+    assert!(clock.contains("time=2028-02-28T23:59:59"), "{told}");
+    assert!(
+        clock.contains(", it shows 2028-02-29T00:00:00, read "),
+        "{told}"
+    );
+
+    let (told, wrong) = run(set(json!("noon")));
+    assert!(wrong && told.contains("`noon` is no date"), "{told}");
+    let (told, wrong) = run(set(json!(12)));
+    assert!(
+        wrong && told.contains("`time` is a date, such as"),
+        "{told}"
+    );
+    let (told, wrong) = run(set(json!("1999-12-31T23:59:59")));
+    assert!(wrong && told.contains("from 2000-01-01T00:00:00"), "{told}");
+}

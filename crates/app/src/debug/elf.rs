@@ -150,6 +150,8 @@ struct Section<'a> {
 
 #[derive(Debug)]
 pub(super) struct Elf<'a> {
+    /// Which of the families of chips it is for, as avr-gcc numbers them.
+    family: u8,
     sections: Vec<Section<'a>>,
 }
 
@@ -187,6 +189,7 @@ impl<'a> Elf<'a> {
             })
         });
         Some(Self {
+            family: Reader::new(bytes, 0x24).u8()? & 0x7f,
             sections: sections.collect::<Option<_>>()?,
         })
     }
@@ -222,7 +225,13 @@ impl<'a> Elf<'a> {
             .filter_map(|name| self.section(name))
             .map(|section| (section.address & 0xffff).saturating_add(section.size))
             .max()
-            .unwrap_or(0x100)
+            .unwrap_or_else(|| self.start_of_ram().into())
+    }
+
+    /// Where the RAM begins, after the registers and the I/O: those with more
+    /// than 128 KB of flash have more of them.
+    pub(super) fn start_of_ram(&self) -> u16 {
+        if self.family == 6 { 0x200 } else { 0x100 }
     }
 
     /// The names of the symbols that are functions, or places in the

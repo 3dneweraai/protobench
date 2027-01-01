@@ -334,7 +334,8 @@ fn row(ui: &mut Ui, entry: &Entry, look: Look) -> Drawn {
     let room = (width - LEFT - RIGHT).max(40.0);
     let name = (room - ABOUT, 1);
     let name = words(ui, &entry.name, theme::medium(13.0), t.ink, name);
-    let hint = words(ui, entry.hint, theme::regular(11.5), t.ink_dim, (room, 2));
+    let hint = library::with_origin(entry.kind, entry.hint);
+    let hint = words(ui, &hint, theme::regular(11.5), t.ink_dim, (room, 2));
     let tall = name.size().y + 1.0 + hint.size().y;
     let size = vec2(width, (tall + 16.0).max(56.0));
     let (rect, response) = ui.allocate_exact_size(size, sense(look));
@@ -496,6 +497,14 @@ fn switch(ui: &mut Ui, word: &str, name: &str, on: bool) -> Response {
 }
 
 impl App {
+    /// What was used last, of what this project can have: a part of a library
+    /// goes where that library is named.
+    fn used_here(&self) -> Vec<Kind> {
+        let project = &self.sim.opened.project;
+        let used = self.shelf.kept.used.iter().copied();
+        used.filter(|kind| project.has_at_hand(*kind)).collect()
+    }
+
     /// A part was put on the bench: it is the first of those used last.
     pub(crate) fn used(&mut self, kind: Kind) {
         let used = &mut self.shelf.kept.used;
@@ -832,7 +841,7 @@ impl App {
             if !found {
                 self.nothing(ui, sizes == [0]);
             }
-            if !searched && self.shelf.group.is_none() && !self.shelf.kept.used.is_empty() {
+            if !searched && self.shelf.group.is_none() && !self.used_here().is_empty() {
                 let title = tr("Used last", "Usados por último");
                 under(ui, view, (title, ""), |ui| self.used_last(ui, narrow));
             }
@@ -1073,7 +1082,7 @@ impl App {
         let each = (width - 4.0 * many(fit - 1)) / many(fit);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
-            for kind in self.shelf.kept.used.clone().into_iter().take(fit) {
+            for kind in self.used_here().into_iter().take(fit) {
                 let entry = library::entry(kind);
                 let name = library::short(kind);
                 let font = theme::regular(10.5);
@@ -1287,7 +1296,8 @@ impl App {
             let wide = ui.available_width() - buttons;
             let name = words(ui, &name, theme::bold(14.0), t.ink, (wide, 2));
             let group = library::group(card.kind).title();
-            let group = words(ui, group, theme::regular(11.5), t.ink_faint, (wide, 1));
+            let group = library::with_origin(card.kind, group);
+            let group = words(ui, &group, theme::regular(11.5), t.ink_faint, (wide, 1));
             let (rect, _) = ui.allocate_exact_size(vec2(wide, TALL), Sense::hover());
             let tall = name.size().y + 1.0 + group.size().y;
             let at = rect.left_center() - vec2(0.0, tall / 2.0);
@@ -1629,12 +1639,14 @@ mod tests {
 
             harness.get_by_label(Group::Power.title()).click();
             harness.run_steps(3);
-            let power = [
-                Kind::ours("servo"),
-                Kind::ours("motor"),
-                Kind::ours("relay"),
-            ]
-            .map(library::title);
+            let power: Vec<Kind> = library::kinds()
+                .into_iter()
+                .filter(|kind| library::group(*kind) == Group::Power)
+                .collect();
+            for id in ["servo", "motor", "relay"] {
+                assert!(power.contains(&Kind::ours(id)), "{id}");
+            }
+            let power: Vec<String> = power.into_iter().map(library::title).collect();
             assert_eq!(names(&harness), power);
             picture(&mut harness, &format!("parts-group-{night}.png"));
             // Something looked for is looked for everywhere.

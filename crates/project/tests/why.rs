@@ -575,6 +575,37 @@ fn a_servo_wants_pulses_and_power() {
 }
 
 #[test]
+fn a_stepper_wants_power_and_coils_that_do_not_fight() {
+    let pins = [8, 9, 10, 11];
+    let outputs = pins.map(output);
+    let wires = |fed| {
+        [
+            ["GND", "M1.GND"],
+            [fed, "M1.VCC"],
+            ["D8", "M1.IN1"],
+            ["D9", "M1.IN2"],
+            ["D10", "M1.IN3"],
+            ["D11", "M1.IN4"],
+        ]
+    };
+    let on = |fed, coils: [u16; 2]| {
+        let project = table(&[("M1", Kind::ours("stepper"))], &wires(fed));
+        let coils = coils.map(high);
+        Run::once(project, &[&outputs[..], &coils].concat())
+    };
+    // Two side by side pull it half way between them.
+    let answer = on("5V", [8, 9]).works("M1", Deed::Turns);
+    let angle = answer.steps.last().unwrap().proof.clone();
+    assert!(matches!(angle, Some(Proof::Degrees(angle)) if angle.abs() < 1.0));
+    // Two that face each other are what comes of the pins in the order they
+    // are printed.
+    let step = on("5V", [8, 10]).stops("M1", Deed::Turns);
+    assert_eq!(step.check, Check::Does(Deed::Turns));
+    let step = on("T+2", [8, 9]).stops("M1", Deed::Turns);
+    assert_eq!(step.check, Check::Fed);
+}
+
+#[test]
 fn a_sensor_with_its_two_pins_swapped_is_told() {
     let sensor = Kind::ours("distance_sensor").with("cm", 30.0);
     let wires = [
@@ -822,4 +853,129 @@ fn a_motion_sensor_is_heard_once_the_program_reads_it() {
     let run = Run::new(project, &parse_hex(hex).unwrap()).after(300);
     let step = run.stops("U1", Deed::IsHeard);
     assert_eq!(step.check, Check::Answers);
+}
+
+#[test]
+fn a_motor_on_a_supply_of_its_own_wants_its_ground_on_that_of_the_board() {
+    let parts = [("PS1", Kind::ours("supply")), ("M1", Kind::ours("motor"))];
+    let around = [["PS1.+", "M1.1"], ["PS1.-", "M1.2"]];
+    let on = |more: &[[&str; 2]]| {
+        let project = table(&parts, &[&around[..], more].concat());
+        Run::once(project, &[])
+    };
+    let run = on(&[["PS1.-", "GND"]]);
+    run.works("M1", Deed::Turns);
+    run.works("PS1", Deed::Outputs);
+    let step = on(&[]).stops("PS1", Deed::Outputs);
+    let found = step.finding.unwrap().trouble;
+    assert_eq!(found, Trouble::NoCommonGround);
+}
+
+#[test]
+fn a_motor_of_four_wires_wants_its_driver_awake_fed_and_told_to_step() {
+    let parts = |volts| {
+        [
+            ("PS1", Kind::ours("supply").with("volts", volts)),
+            ("U1", Kind::ours("a4988")),
+            ("M1", Kind::ours("nema17")),
+        ]
+    };
+    let wires = [
+        ["PS1.-", "GND"],
+        ["PS1.+", "U1.VMOT"],
+        ["5V", "U1.VDD"],
+        ["GND", "U1.GND"],
+        ["D3", "U1.STEP"],
+        ["D4", "U1.DIR"],
+        ["U1.1A", "M1.A+"],
+        ["U1.1B", "M1.A-"],
+        ["U1.2A", "M1.B+"],
+        ["U1.2B", "M1.B-"],
+    ];
+    let on = |volts, more: &[[&str; 2]], does: &[Vec<u16>]| {
+        let project = table(&parts(volts), &[&wires[..], more].concat());
+        Run::new(project, &forever(&[output(3), output(4)], does)).after(300)
+    };
+    let steps = [toggle(3), wait(HALF)];
+    let awake = [["U1.RESET", "U1.SLEEP"]];
+    let run = on(12.0, &awake, &steps);
+    run.works("M1", Deed::Turns);
+    run.works("U1", Deed::Outputs);
+
+    // A forgotten wire between RESET and SLEEP, and RESET held low.
+    let step = on(12.0, &[], &steps).stops("M1", Deed::Turns);
+    assert!(matches!(
+        step.finding.unwrap().trouble,
+        Trouble::LooseLegs { .. }
+    ));
+    let low = [["U1.RESET", "GND"]];
+    let step = on(12.0, &low, &steps).stops("M1", Deed::Turns);
+    assert_eq!(step.check, Check::High);
+    // ENABLE held high.
+    let off = [awake[0], ["U1.ENABLE", "5V"]];
+    let step = on(12.0, &off, &steps).stops("M1", Deed::Turns);
+    assert_eq!(step.check, Check::Low);
+    // Too few volts for the motor.
+    let step = on(5.0, &awake, &steps).stops("M1", Deed::Turns);
+    assert_eq!(step.check, Check::Powered { least: 8.0 });
+    // Held still by its driver, nobody told it to step.
+    let step = on(12.0, &awake, &[]).stops("M1", Deed::Turns);
+    assert_eq!(step.check, Check::Told(Talk::Bits));
+}
+
+#[test]
+fn a_clock_is_heard_once_the_program_asks_it_the_time() {
+    let text = include_str!("../../../examples/alarm/alarm.json");
+    let hex = include_str!("../../../examples/alarm/alarm.hex");
+    let project = Project::read(text).unwrap();
+    let program = parse_hex(hex).unwrap();
+    let mut run = Run::new(project.clone(), &program);
+    run = run.after(300);
+    run.works("U1", Deed::IsHeard);
+
+    // A program that talks to the display alone never asks it.
+    let hex = include_str!("../../../examples/thermometer/thermometer.hex");
+    let run = Run::new(project, &parse_hex(hex).unwrap()).after(300);
+    let step = run.stops("U1", Deed::IsHeard);
+    assert_eq!(step.check, Check::Answers);
+}
+
+#[test]
+fn the_older_clock_is_not_heard_on_three_volts() {
+    let hex = include_str!("../../../examples/alarm/alarm.hex");
+    let program = parse_hex(hex).unwrap();
+    let on = |kind, volts| {
+        let parts = [
+            ("PS1", Kind::ours("supply").with("volts", volts)),
+            ("U1", Kind::ours(kind)),
+        ];
+        let wires = [
+            ["GND", "PS1.-"],
+            ["GND", "U1.GND"],
+            ["PS1.+", "U1.VCC"],
+            ["A4", "U1.SDA"],
+            ["A5", "U1.SCL"],
+        ];
+        Run::new(table(&parts, &wires), &program).after(300)
+    };
+    on("ds1307", 5.0).works("U1", Deed::IsHeard);
+    on("ds3231", 3.3).works("U1", Deed::IsHeard);
+    let step = on("ds1307", 3.3).stops("U1", Deed::IsHeard);
+    assert_eq!(step.check, Check::Powered { least: 4.5 });
+}
+
+/// The example goes on when its clock is not there, and says it.
+#[test]
+fn the_alarm_clock_says_that_no_clock_answers() {
+    let text = include_str!("../../../examples/alarm/alarm.json");
+    let hex = include_str!("../../../examples/alarm/alarm.hex");
+    let mut project = Project::read(text).unwrap();
+    // The two wires of its bus.
+    let bus = ["e23", "d24"].map(|hole| Terminal::parse(hole).unwrap());
+    let wires = project.wires.len();
+    project.wires.retain(|wire| !bus.contains(&wire.to));
+    assert_eq!(project.wires.len(), wires - 2);
+    let run = Run::new(project, &parse_hex(hex).unwrap()).after(600);
+    let [_, second] = run.built.screen(run.part("LCD1")).unwrap().lines();
+    assert_eq!(second, "    No clock    ");
 }

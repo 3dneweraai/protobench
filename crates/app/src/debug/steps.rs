@@ -8,7 +8,7 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use protobench_contracts::Span;
 use protobench_core::BenchError;
-use protobench_engine_avr::Atmega328p;
+use protobench_engine_avr::AnyAvr;
 
 use super::{Held, Map};
 use crate::sim::Sim;
@@ -30,7 +30,7 @@ pub(crate) enum Why {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Goal {
     /// Getting to one of these addresses.
-    stops: Vec<u16>,
+    stops: Vec<u32>,
     /// And not from inside a function called on the way: the way back is at
     /// least this high in the RAM.
     above: Option<u16>,
@@ -44,7 +44,7 @@ pub(crate) struct Debugger {
     /// Lines of the source it stops before, counted from 1.
     pub(crate) lines: BTreeSet<u32>,
     /// Instructions it stops before, by their addresses in bytes.
-    pub(crate) addresses: BTreeSet<u16>,
+    pub(crate) addresses: BTreeSet<u32>,
     goal: Option<Goal>,
     /// Why it is stopped, when a stop of these is what stopped it.
     pub(crate) why: Option<Why>,
@@ -56,7 +56,7 @@ pub(crate) struct Debugger {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Level {
     /// Where in it: the instruction it does next, or goes on from.
-    pub(crate) at: u16,
+    pub(crate) at: u32,
     pub(crate) function: Option<String>,
     /// The line of the person's file, when it is in it.
     pub(crate) line: Option<u32>,
@@ -66,7 +66,7 @@ pub(crate) struct Level {
 }
 
 /// Where the way back of what the chip does now is, as far as is known.
-fn height(map: Option<&Map>, chip: &Atmega328p) -> u16 {
+fn height(map: Option<&Map>, chip: &AnyAvr) -> u16 {
     let frame = map.and_then(|map| map.frame(chip.program_counter()));
     frame.map_or(chip.stack_pointer(), |frame| {
         let base = if frame.by_y {
@@ -80,7 +80,7 @@ fn height(map: Option<&Map>, chip: &Atmega328p) -> u16 {
 
 /// The function the program is in, and those that wait for it, the last
 /// called first.
-pub(crate) fn levels(map: &Map, chip: &Atmega328p) -> Vec<Level> {
+pub(crate) fn levels(map: &Map, chip: &AnyAvr) -> Vec<Level> {
     let mut found = Vec::new();
     let (mut at, mut sp, mut y) = (chip.program_counter(), chip.stack_pointer(), chip.word(28));
     // Where it goes on is after the call, which may be of another line.
@@ -106,16 +106,20 @@ pub(crate) fn levels(map: &Map, chip: &Atmega328p) -> Vec<Level> {
         let Some(frame) = frame.filter(|_| !is_main) else {
             break;
         };
-        // The high half of the way back is below the low one.
-        let [low, high] = [above, above.wrapping_sub(1)].map(|at| chip.data(at));
-        let Some((low, high)) = low.zip(high).filter(|_| above >= 0x100) else {
+        // The high half of the way back is below the low one, and below it, on
+        // a chip with more than 128 KB, what does not fit in the two.
+        let is_far = chip.model().flash() > 0x2_0000;
+        let back = |far: u16| chip.data(above.wrapping_sub(far));
+        let far = if is_far { back(2) } else { Some(0) };
+        let ways = (back(0), back(1), far, above >= chip.model().ram().start);
+        let (Some(low), Some(high), Some(far), true) = ways else {
             break;
         };
         if let Some((low, high)) = frame.kept {
             let half = |far: u16| chip.data(above.wrapping_sub(far)).unwrap_or(0);
             y = u16::from_le_bytes([half(low), half(high)]);
         }
-        at = u16::from_le_bytes([low, high]).wrapping_mul(2);
+        at = u32::from_le_bytes([low, high, far, 0]) * 2;
         sp = above;
         called = if is_handler { 0 } else { 2 };
     }
@@ -137,7 +141,7 @@ impl Debugger {
     }
 
     /// Every address the chip is to stop before.
-    fn stops(&self) -> Vec<u16> {
+    fn stops(&self) -> Vec<u32> {
         let mut stops = self.breakpoints();
         stops.extend(self.goal.iter().flat_map(|goal| &goal.stops));
         stops.sort_unstable();
@@ -146,18 +150,18 @@ impl Debugger {
     }
 
     /// The addresses of what a person set to stop at.
-    pub(crate) fn breakpoints(&self) -> Vec<u16> {
+    pub(crate) fn breakpoints(&self) -> Vec<u32> {
         let map = self.map.as_deref();
         let lines = self.lines.iter();
         let of_lines = lines.filter_map(|line| Some(map?.stops_of(*line)?.1));
-        let mut all: Vec<u16> = of_lines.flatten().collect();
+        let mut all: Vec<u32> = of_lines.flatten().collect();
         all.extend(&self.addresses);
         all
     }
 
     /// The chip got to an address it was to stop before. Whether that ends
     /// what was going on.
-    fn is_there(&mut self, chip: &Atmega328p) -> bool {
+    fn is_there(&mut self, chip: &AnyAvr) -> bool {
         let at = chip.program_counter();
         self.why = if self.breakpoints().contains(&at) {
             Some(Why::Breakpoint)
@@ -174,7 +178,7 @@ impl Debugger {
 
 impl Sim {
     /// The chip, to look inside it.
-    pub(crate) fn chip(&self) -> Option<&Atmega328p> {
+    pub(crate) fn chip(&self) -> Option<&AnyAvr> {
         self.built.avr()
     }
 
@@ -239,7 +243,7 @@ impl Sim {
     /// Goes on from where it is, to stop before one of these instructions
     /// and nowhere else.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn run_to(&mut self, stops: &[u16]) {
+    pub(crate) fn run_to(&mut self, stops: &[u32]) {
         self.debug.lines.clear();
         self.debug.addresses = stops.iter().copied().collect();
         self.debug.goal = None;
@@ -256,7 +260,7 @@ impl Sim {
 
     /// Does one instruction, or goes into the interrupt that comes before it.
     pub(crate) fn step_instruction(&mut self) {
-        if self.error.is_some() {
+        if self.error.is_some() || self.waits() {
             return;
         }
         self.forget_goal();
@@ -309,7 +313,7 @@ impl Sim {
         let (text, size) = chip.instruction(at);
         if ["call", "rcall", "icall"].contains(&text.split(' ').next().unwrap_or_default()) {
             self.go(Goal {
-                stops: vec![at.wrapping_add(size)],
+                stops: vec![at + u32::from(size)],
                 above: Some(chip.stack_pointer()),
             });
         } else {

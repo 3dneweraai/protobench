@@ -29,7 +29,7 @@ use wasmi::{
 
 use self::face::Shown;
 use crate::{
-    Asked, Knob, Moves, Panel, Pixels, Screen, Tone,
+    Asked, Hours, Knob, Moves, Panel, Pixels, Screen, Steps, Tone,
     works::{Setting, Works},
 };
 
@@ -136,6 +136,7 @@ struct Calls {
     heard: Option<TypedFunc<(i64, i64), ()>>,
     stepped: Option<TypedFunc<(i64, f64), ()>>,
     moved: Option<TypedFunc<(i64, i32), ()>>,
+    held: Option<TypedFunc<(i64, i32, i32), ()>>,
     burst: Option<TypedFunc<(i64, i32, i32), ()>>,
     called: Option<TypedFunc<(i64, i32), ()>>,
     take: Option<TypedFunc<(i64, i32), i32>>,
@@ -176,6 +177,20 @@ struct Pull {
     ohms: f64,
 }
 
+/// A voltage that is nothing to a part while it is from here to there.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+struct Leave {
+    is: f64,
+    from: f64,
+    to: f64,
+}
+
+impl Leave {
+    fn is_left(&self) -> bool {
+        !(self.from..=self.to).contains(&self.is)
+    }
+}
+
 /// A module on the bench: its memory, and what it last said.
 struct Guest {
     id: String,
@@ -195,6 +210,8 @@ struct Guest {
     /// The voltages of its legs as it is to see them, and which are high.
     volts: Vec<f64>,
     levels: u64,
+    /// The voltages it hears leave where they are nothing to it.
+    leaves: Vec<Leave>,
     pulls: Vec<Pull>,
     /// Whether any of its legs was ever pulled.
     is_driving: bool,
@@ -255,11 +272,16 @@ impl Guest {
             .call(&mut store, ())
             .map_err(|wrong| format!("its code does not start: {}", said(&wrong)))?;
         let block = usize::try_from(block).unwrap_or(usize::MAX);
-        let fits = block.checked_add(block::SIZE);
+        let leaves = code
+            .hears
+            .iter()
+            .filter(|ear| matches!(ear, Ear::Leaves(_)));
+        let leaves = leaves.count();
+        let size = block::SIZE + leaves * block::LEAVE;
+        let fits = block.checked_add(size);
         if fits.is_none_or(|end| end > memory.data_size(&store)) || block % 8 != 0 {
             return Err(format!(
-                "its block, at {block}, is not {} bytes of its memory at a multiple of 8",
-                block::SIZE
+                "its block, at {block}, is not {size} bytes of its memory at a multiple of 8"
             ));
         }
         let hears = |is: fn(&Ear) -> bool| code.hears.iter().any(is);
@@ -285,6 +307,12 @@ impl Guest {
                 "moved",
                 hears(|ear| matches!(ear, Ear::Volts { .. })),
             )?,
+            held: call_of(
+                &store,
+                instance,
+                "held",
+                hears(|ear| matches!(ear, Ear::Held { .. })),
+            )?,
             burst: call_of(
                 &store,
                 instance,
@@ -295,7 +323,12 @@ impl Guest {
             take: call_of(&store, instance, "take", hears_i2c)?,
             give: call_of(&store, instance, "give", hears_i2c)?,
             released: call_of(&store, instance, "released", false)?,
-            wake: call_of(&store, instance, "wake", false)?,
+            wake: call_of(
+                &store,
+                instance,
+                "wake",
+                hears(|ear| matches!(ear, Ear::Leaves(_))),
+            )?,
             pass: call_of(&store, instance, "pass", code.passes)?,
         };
         let base = memory.data(&store).to_vec();
@@ -312,6 +345,7 @@ impl Guest {
             spends: 0,
             volts: vec![0.0; block::LEGS],
             levels: 0,
+            leaves: vec![Leave::default(); leaves],
             pulls: vec![Pull::default(); block::LEGS],
             is_driving: false,
             wakes: Some(Time::ZERO),
@@ -334,6 +368,9 @@ impl Guest {
         fresh.shown = self.shown.take();
         fresh.volts = std::mem::take(&mut self.volts);
         fresh.levels = self.levels;
+        for (leave, was) in fresh.leaves.iter_mut().zip(&self.leaves) {
+            leave.is = was.is;
+        }
         *self = fresh;
         self.show().map_err(|wrong| wrong.to_string())
     }
@@ -357,12 +394,17 @@ impl Guest {
     fn tell(&mut self) {
         let block = self.block;
         let memory = self.memory.data_mut(&mut self.store);
-        let Some(memory) = memory.get_mut(block..block + block::SIZE) else {
+        let size = block::SIZE + self.leaves.len() * block::LEAVE;
+        let Some(memory) = memory.get_mut(block..block + size) else {
             return;
         };
         let (volts, _) = memory[block::VOLTS..].as_chunks_mut::<8>();
         for (told, volts) in volts.iter_mut().zip(&self.volts) {
             *told = volts.to_le_bytes();
+        }
+        for (n, leave) in self.leaves.iter().enumerate() {
+            let at = block::LEAVES + n * block::LEAVE;
+            memory[at..at + 8].copy_from_slice(&leave.is.to_le_bytes());
         }
         memory[block::LEVELS..block::LEVELS + 8].copy_from_slice(&self.levels.to_le_bytes());
     }
@@ -382,6 +424,11 @@ impl Guest {
         }
         let wakes = i64::from_le_bytes(number(memory, block + block::WAKES));
         self.wakes = u64::try_from(wakes).ok().map(Time::from_ps);
+        for (n, leave) in self.leaves.iter_mut().enumerate() {
+            let at = block + block::LEAVES + n * block::LEAVE;
+            [leave.from, leave.to] =
+                [8, 16].map(|past| f64::from_le_bytes(number(memory, at + past)));
+        }
         let [angle, speed, pulled] = std::array::from_fn(|n| {
             let told = f64::from_le_bytes(number(memory, block + block::MOVES + n * 8));
             if told.is_finite() { told } else { 0.0 }
@@ -751,6 +798,7 @@ impl Works for Coded {
     fn asked(&self) -> Option<&Asked> {
         match &self.shown {
             Some(Shown::Asked(asked)) => Some(asked),
+            Some(Shown::Hours(hours)) => Some(hours.asked()),
             _ => None,
         }
     }
@@ -759,6 +807,21 @@ impl Works for Coded {
         // This one is not shared: it is asked of the module.
         match lock(&self.guest).shown {
             Some(Shown::Knob(knob)) => Some(knob),
+            _ => None,
+        }
+    }
+
+    fn steps(&self) -> Option<Steps> {
+        // Nor is this one.
+        match lock(&self.guest).shown {
+            Some(Shown::Steps(steps)) => Some(steps),
+            _ => None,
+        }
+    }
+
+    fn clock(&self) -> Option<&Hours> {
+        match &self.shown {
+            Some(Shown::Hours(hours)) => Some(hours),
             _ => None,
         }
     }

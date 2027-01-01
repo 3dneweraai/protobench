@@ -241,6 +241,10 @@ mod tests {
         github.release(LAMPS, "v2.0.0");
         github.asked.clear();
         let again = Bring::pinned(&one.pin, None).unwrap();
+        // A browser keeps that file, and nothing that may be another one later.
+        assert!(again.start().is_for_ever());
+        assert!(!new(None).start().is_for_ever());
+        assert!(!new(Some("v1.0.0")).start().is_for_ever());
         assert_eq!(bring(&mut github, again).unwrap(), one);
         // And asks the API for nothing.
         assert_eq!(github.asked.len(), 1);

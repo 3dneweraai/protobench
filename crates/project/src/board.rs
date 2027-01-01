@@ -3,7 +3,7 @@
 use std::sync::LazyLock;
 
 use protobench_contracts::{Hertz, Ohm, PinId, Volt};
-use protobench_engine_avr::{ADC6, ADC7, pb, pc, pd};
+use protobench_engine_avr::Model;
 use protobench_library::{Gives, OUR_BOARDS, OnDesk, our_boards};
 use serde::{Deserialize, Serialize, de};
 
@@ -16,11 +16,16 @@ pub struct Board(usize);
 /// What the program asks of a board all the time, found once.
 #[derive(Debug)]
 struct Known {
+    chip: Model,
     /// The pins that are pins of the chip, `D0` first, and which each is.
     pins: Vec<(Terminal, PinId)>,
     light: (Terminal, LedColor),
     hears: Terminal,
     tells: Terminal,
+    /// `SDA` and `SCL` of its I²C.
+    two_wire: [Terminal; 2],
+    /// `SCK`, `MOSI`, `MISO` and `SS` of its SPI.
+    spi: [Terminal; 4],
     /// Every pin something can be joined to, in order.
     takes: Vec<Terminal>,
     /// Those that give a voltage that is not the supply's.
@@ -55,9 +60,8 @@ static KNOWN: LazyLock<Vec<Known>> = LazyLock::new(|| {
 
 /// Reads what is said in names.
 fn known(board: &protobench_library::Board) -> Result<Known, String> {
-    if board.chip != "atmega328p" {
-        return Err(format!("the program has no chip called `{}`", board.chip));
-    }
+    let chip = Model::named(&board.chip)
+        .ok_or_else(|| format!("the program has no chip called `{}`", board.chip))?;
     let terminal =
         |name: &str| Terminal::parse(name).ok_or_else(|| format!("no terminal is called `{name}`"));
     let (mut pins, mut takes, mut others) = (Vec::new(), Vec::new(), Vec::new());
@@ -71,8 +75,9 @@ fn known(board: &protobench_library::Board) -> Result<Known, String> {
             others.push((at, Volt(volts)));
         }
         if let Some(name) = &pin.chip {
-            let of_chip =
-                chip_pin(name).ok_or_else(|| format!("the chip has no pin called `{name}`"))?;
+            let of_chip = chip
+                .pin_named(name)
+                .ok_or_else(|| format!("the chip has no pin called `{name}`"))?;
             pins.push((at, of_chip));
         }
     }
@@ -81,7 +86,19 @@ fn known(board: &protobench_library::Board) -> Result<Known, String> {
     let color = &board.light.color;
     let color = serde_json::from_value(color.as_str().into());
     let color: LedColor = color.map_err(|_| format!("no light is `{}`", board.light.color))?;
+    let on = |bus: &[PinId]| -> Result<Vec<Terminal>, String> {
+        let pins = bus.iter().map(|pin| {
+            let here = pins.iter().find(|(_, its)| its == pin);
+            here.map(|(at, _)| *at)
+        });
+        let pins: Option<Vec<Terminal>> = pins.collect();
+        pins.ok_or_else(|| "a pin of a bus of its chip is at no pin of it".into())
+    };
+    let (two_wire, spi) = (on(&chip.two_wire())?, on(&chip.spi())?);
     Ok(Known {
+        chip,
+        two_wire: [two_wire[0], two_wire[1]],
+        spi: [spi[0], spi[1], spi[2], spi[3]],
         pins,
         light: (terminal(&board.light.pin)?, color),
         hears: terminal(&board.usb.hears)?,
@@ -154,25 +171,6 @@ fn seat(board: &protobench_library::Board, front: char) -> Result<Seat, String> 
         }
     }
     Ok(seat)
-}
-
-/// A pin of the chip by its name, such as `PB5`, or `ADC6`, which is of no port.
-fn chip_pin(name: &str) -> Option<PinId> {
-    match name {
-        "ADC6" => return Some(ADC6),
-        "ADC7" => return Some(ADC7),
-        _ => {}
-    }
-    let &[b'P', port, bit @ b'0'..=b'7'] = name.as_bytes() else {
-        return None;
-    };
-    let bit = u16::from(bit - b'0');
-    match port {
-        b'B' if bit < 6 => Some(pb(bit)),
-        b'C' if bit < 7 => Some(pc(bit)),
-        b'D' => Some(pd(bit)),
-        _ => None,
-    }
 }
 
 impl Board {
@@ -280,6 +278,17 @@ impl Board {
         &KNOWN[self.0]
     }
 
+    /// The chip it has.
+    pub fn chip(self) -> Model {
+        self.known().chip
+    }
+
+    /// What it has written at a pin of the chip: the terminal it goes to.
+    pub fn at(self, pin: PinId) -> Option<Terminal> {
+        let found = self.pins().iter().find(|(_, its)| *its == pin);
+        found.map(|(at, _)| *at)
+    }
+
     /// Its pins that are pins of the chip, `D0` first, and which each is.
     pub fn pins(self) -> &'static [(Terminal, PinId)] {
         &self.known().pins
@@ -310,6 +319,23 @@ impl Board {
     /// The pin the program reads what is typed by.
     pub fn listens(self) -> Terminal {
         self.known().tells
+    }
+
+    /// Where its I²C is: `SDA` and `SCL`.
+    pub fn two_wire(self) -> [Terminal; 2] {
+        self.known().two_wire
+    }
+
+    /// Where its SPI is: `SCK`, `MOSI`, `MISO` and `SS`.
+    pub fn spi(self) -> [Terminal; 4] {
+        self.known().spi
+    }
+
+    /// The last of its pins that measure, which begin at `A0`.
+    pub fn last_analog(self) -> Terminal {
+        let measures = |at: &&Terminal| matches!(at, Terminal::Analog(_));
+        let last = self.takes().iter().filter(measures).max();
+        last.copied().unwrap_or(Terminal::Analog(0))
     }
 
     /// How fast its crystal goes.
@@ -345,6 +371,8 @@ impl<'de> Deserialize<'de> for Board {
 
 #[cfg(test)]
 mod tests {
+    use protobench_engine_avr::{pb, pc, pd};
+
     use super::*;
 
     fn at(name: &str) -> Terminal {
@@ -385,8 +413,8 @@ mod tests {
         }
         assert!(nano.has(at("3V3")) && nano.has(at("GND2")) && !nano.has(at("GND3")));
         assert!(nano.has(at("A7")) && !nano.has(at("A8")) && !nano.has(at("a1")));
-        assert_eq!(nano.chip_pin(at("A6")), Some(ADC6));
-        assert_eq!(nano.chip_pin(at("A7")), Some(ADC7));
+        assert_eq!(nano.chip_pin(at("A6")), Some(protobench_engine_avr::ADC6));
+        assert_eq!(nano.chip_pin(at("A7")), Some(protobench_engine_avr::ADC7));
         assert_eq!(nano.others(), [(at("3V3"), Volt(3.3))]);
 
         let uno = Board::default();
@@ -405,6 +433,13 @@ mod tests {
             assert!(board.chip_pin(board.prints()).is_some());
             assert!(board.chip_pin(board.listens()).is_some());
         }
+        for id in ["uno", "nano"] {
+            let board = Board::named(id).unwrap();
+            assert_eq!(board.two_wire(), ["A4", "A5"].map(at));
+            assert_eq!(board.spi(), ["D13", "D11", "D12", "D10"].map(at));
+        }
+        let last = |id| Board::named(id).unwrap().last_analog();
+        assert_eq!([last("uno"), last("nano")], ["A5", "A7"].map(at));
         assert_eq!(Board::named("due"), None);
         assert_eq!(Board::default().id(), "uno");
     }
@@ -427,6 +462,9 @@ mod tests {
         for at in ["GND", "5V", "a1", "T+1", "~1"] {
             assert_eq!(uno.chip_pin(Terminal::parse(at).unwrap()), None);
         }
+        assert_eq!(uno.chip(), Model::Atmega328p);
+        assert_eq!(uno.at(pc(5)), Some(Terminal::Analog(5)));
+        assert_eq!(uno.at(pc(6)), None, "the reset is on no pin of the bench");
         assert_eq!(uno.light(), Terminal::Digital(13));
         assert_eq!(uno.lit(), (LedColor::Yellow, Ohm(1_000.0)));
         assert_eq!(uno.prints(), Terminal::Digital(1));
@@ -437,10 +475,6 @@ mod tests {
 
     #[test]
     fn a_pin_the_chip_has_not_is_no_pin() {
-        assert_eq!(chip_pin("PC6"), Some(pc(6)));
-        for name in ["PB6", "PC7", "PD8", "PA0", "B5", "PB55", ""] {
-            assert_eq!(chip_pin(name), None, "{name}");
-        }
         let text = r#"{
             "format": 1, "is": "board", "id": "odd", "name": ["Odd", "Estranha"],
             "shopping": ["Odd", "Estranha"],
@@ -451,6 +485,9 @@ mod tests {
             "program": {"flash": 1, "ram": 1, "fqbn": "a:b:c", "define": "A", "variant": "a"},
             "headers": [{"at": [0, 0], "pins": [
                 {"name": "D0", "chip": "PD0"}, {"name": "D1", "chip": "PD1"},
+                {"name": "D2", "chip": "PB2"}, {"name": "D3", "chip": "PB3"},
+                {"name": "D4", "chip": "PB4"}, {"name": "D5", "chip": "PB5"},
+                {"name": "D6", "chip": "PC4"}, {"name": "D7", "chip": "PC5"},
                 {"name": "GND", "gives": "ground"}, {"name": "5V", "gives": "supply"}
             ]}]
         }"#;
@@ -463,6 +500,7 @@ mod tests {
         for (from, to, told) in [
             ("atmega328p", "z80", "no chip called `z80`"),
             ("\"PD1\"", "\"PZ1\"", "no pin called `PZ1`"),
+            ("\"PC4\"", "\"PC3\"", "a pin of a bus of its chip"),
             ("\"5V\"", "\"12V\"", "no terminal is called `12V`"),
             ("\"red\"", "\"pink\"", "no light is `pink`"),
             (

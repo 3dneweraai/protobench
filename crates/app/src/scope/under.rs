@@ -171,7 +171,7 @@ impl App {
         ui.horizontal(|ui| {
             ui.set_height(26.0);
             ui.spacing_mut().item_spacing.x = 5.0;
-            for (n, (name, _)) in bus.protocol.lines().iter().enumerate() {
+            for (n, name) in bus.protocol.names().iter().enumerate() {
                 self.line(ui, n, name);
             }
             match bus.protocol {

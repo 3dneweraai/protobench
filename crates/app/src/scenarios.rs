@@ -70,9 +70,9 @@ macro_rules! own {
 
 /// The scenarios that come with the examples: the program of each, what the
 /// file is called, and its text.
-const OWN: [(&str, &str, &str); 16] = own!(
-    "blink" "chaser" "crossing" "dimmer" "fan" "level" "melody" "nightlight" "parking"
-    "plotter" "rainbow" "safe" "talk" "thermometer" "volume" "weather"
+const OWN: [(&str, &str, &str); 19] = own!(
+    "alarm" "blink" "chaser" "conveyor" "crossing" "dimmer" "fan" "level" "melody" "nightlight"
+    "parking" "plotter" "rainbow" "safe" "talk" "thermometer" "turntable" "volume" "weather"
 );
 
 /// What a file is called with no folder and no ending: so is a scenario of it

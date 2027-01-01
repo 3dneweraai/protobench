@@ -202,7 +202,7 @@ fn whatever_is_in_a_file_it_is_refused_or_drawn() {
     };
     let kinds = library::kinds();
     let mut taken = 0;
-    for _ in 0..400 {
+    for _ in 0..600 {
         let mut project = Project::empty("x", "a.hex");
         project.breadboard = next(2) == 0;
         let kind = next(kinds.len());

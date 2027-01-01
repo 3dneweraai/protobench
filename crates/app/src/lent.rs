@@ -10,13 +10,13 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use protobench_library::{Pin, shelve_pinned};
+use protobench_library::{Pin, hash, shelve_pinned};
 use protobench_project::Project;
 use protobench_publish::{Bring, Brought, Problem, native};
 
 /// The key that reads a private library, for a terminal: it is sent to
 /// GitHub's API, and kept nowhere.
-const KEY: &str = "PROTOBENCH_LIBRARY_TOKEN";
+pub(crate) const KEY: &str = "PROTOBENCH_LIBRARY_TOKEN";
 
 /// Where they are kept.
 fn folder() -> Option<PathBuf> {
@@ -25,6 +25,19 @@ fn folder() -> Option<PathBuf> {
     return Some(crate::toolchain::folder()?.join("libraries"));
     #[cfg(test)]
     return None;
+}
+
+/// The file of one that is kept here, when it is still the one.
+pub(crate) fn kept(pin: &Pin) -> Option<Vec<u8>> {
+    let file = fs::read(place(&folder()?, pin)).ok()?;
+    (hash(&file) == pin.sha256).then_some(file)
+}
+
+/// Keeps one for the next time.
+pub(crate) fn remember(pin: &Pin, file: &[u8]) {
+    if let Some(folder) = folder() {
+        let _ = keep(&place(&folder, pin), file);
+    }
 }
 
 /// The file it is kept in. Its name is 64 digits, which reading the project
@@ -43,15 +56,16 @@ pub(crate) fn whole(project: Project) -> Result<Project, String> {
     whole_by(project, folder().as_deref(), from_github)
 }
 
-/// The key that reads a private library, when the terminal has one.
-fn key() -> Option<String> {
-    let given = std::env::var(KEY).ok();
-    given.filter(|key| !key.trim().is_empty())
+/// The key that reads a library: that of the terminal, when there is one, or
+/// the one that was given in the window, for this library alone.
+fn key_of(from: &str) -> Option<String> {
+    let given = std::env::var(KEY).ok().filter(|key| !key.trim().is_empty());
+    given.or_else(|| crate::store::load_library_keys().remove(from))
 }
 
 /// Brings one from GitHub.
 fn from_github(pin: &Pin) -> Result<Vec<u8>, String> {
-    let key = key();
+    let key = key_of(&pin.from);
     let bring = Bring::pinned(pin, key.as_deref().map(str::trim));
     ask(bring, key.is_some()).map(|brought| brought.file)
 }
@@ -112,7 +126,7 @@ fn keep(kept: &Path, file: &[u8]) -> std::io::Result<()> {
 mod tests {
     use std::cell::Cell;
 
-    use protobench_library::{hash, pack_folder};
+    use protobench_library::pack_folder;
 
     use super::*;
 

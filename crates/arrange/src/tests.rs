@@ -18,9 +18,11 @@ macro_rules! examples {
     };
 }
 
-const EXAMPLES: [(&str, &str); 19] = examples!(
+const EXAMPLES: [(&str, &str); 22] = examples!(
+    "alarm",
     "blink",
     "chaser",
+    "conveyor",
     "crossing",
     "dimmer",
     "fan",
@@ -36,6 +38,7 @@ const EXAMPLES: [(&str, &str); 19] = examples!(
     "stored",
     "talk",
     "thermometer",
+    "turntable",
     "volume",
     "weather"
 );
@@ -208,6 +211,11 @@ fn arrange_all() -> Vec<Example> {
     })
 }
 
+/// Those drawn by hand with less to them than comes of arranging them: the
+/// motor of this one is right at the legs of its driver that it goes to, with
+/// the ends of its coils in the holes beside them and no wire.
+const WELL_LAID: [&str; 1] = ["conveyor"];
+
 #[test]
 fn every_example_is_the_same_circuit_with_less_to_it() {
     let start = std::time::Instant::now();
@@ -224,7 +232,8 @@ fn every_example_is_the_same_circuit_with_less_to_it() {
     }
     say(&format!("arrange: all examples took {:?}", start.elapsed()));
     for (name, way, project, arranged, [before, after]) in all {
-        if *way == Way::Breadboard && project.breadboard {
+        let is_known = WELL_LAID.contains(name);
+        if *way == Way::Breadboard && project.breadboard && !is_known {
             assert!(after < before, "{name}: {before:?} {after:?}");
         }
         for part in &arranged.project.parts {
@@ -246,8 +255,11 @@ fn every_example_is_the_same_circuit_with_less_to_it() {
 /// Those where wires cross more than they did, and it is known: without rows to
 /// share there are more of them, or the way there has no room for all to go
 /// around. Who asks is told.
-const CROSS_MORE: [(&str, Way); 9] = [
+const CROSS_MORE: [(&str, Way); 13] = [
+    ("alarm", Way::Direct),
     ("chaser", Way::Direct),
+    ("conveyor", Way::Breadboard),
+    ("conveyor", Way::Direct),
     ("crossing", Way::Direct),
     ("level", Way::Breadboard),
     ("level", Way::Direct),
@@ -256,6 +268,7 @@ const CROSS_MORE: [(&str, Way); 9] = [
     ("parking", Way::Direct),
     ("plotter", Way::Direct),
     ("thermometer", Way::Direct),
+    ("turntable", Way::Direct),
 ];
 
 #[test]
@@ -264,8 +277,9 @@ fn wires_cross_no_more_than_they_did_but_where_it_is_known() {
         let is_known = CROSS_MORE.contains(&(*name, *way));
         let is_more = after.crossings > before.crossings;
         assert!(!is_more || is_known, "{name} {way:?}: {before:?} {after:?}");
-        // Nor by far: it was 22 for a row of lights.
-        let most = 3 * before.crossings + 5;
+        // Nor by far: it was 22 for a row of lights. Two parts on one bus, with
+        // no rows to share, cross 10 times.
+        let most = 3 * before.crossings + 7;
         assert!(after.crossings <= most, "{name} {way:?}: {after:?}");
     }
 }

@@ -22,9 +22,9 @@ say is a fault of the format, and the format is what changes.
 | Words it is found by, and the group it is in | `guide.json`, `search` and `shelf` |
 | What it is called in a shop, by value; packs; what its cable ends in; how a leg is told from the others | `part.json`, `shopping` |
 | Settings: range, value out of the box and at rest, unit, how it is written; whether a hand moves it while it runs, how far and in what words, or the values it is chosen from | `part.json`, `settings` |
-| Legs: name, what each is for, its place on the KiCad symbol and footprint, which have to be joined | `part.json`, `legs` |
+| Legs: name, what each is for, its place on the KiCad symbol and footprint, which have to be joined, to the rest of the circuit or to each other | `part.json`, `legs` |
 | What is between the legs: resistance, capacitor, diode, transistor, contact, by formulas of the settings | `part.json`, `branches` |
-| The most it takes, how that is averaged, and what happens to it past that | `part.json`, `limits` |
+| The most it takes, how that is averaged, what happens to it past that, and the most volts a module stands | `part.json`, `limits` |
 | What the checker, "why does it not work" and the wiring test need: which way conducts, which leg pushes, listens, answers, or is of a bus, and the deeds it is there to do | `part.json`, `legs`, `branches` and `deeds` |
 | What it does in time | `code.wasm`, and what it hears and shows in `part.json`, `code` |
 | What a scenario can see of it: light, color, text, dots, angle, speed, note, outputs | `part.json`, `shows` |
@@ -81,6 +81,8 @@ calls the module with something whole:
 | --- | --- |
 | `level` | A leg went high or low, by thresholds in volts or as a share of the supply |
 | `step` | The voltage between two legs moved by so much |
+| `held` | Something began to hold a leg, or let go of it |
+| `leaves` | A voltage went out of where the part said it is nothing to it |
 | `volts` | Every change: the raw ear, for what the others cannot say |
 | `i2c` | A byte of a talk at its address, and its start and end |
 | `pulses` | All the pulses of a burst, once the wire rests |
@@ -173,15 +175,15 @@ the old one goes on as it was.
 
 ### Room for what comes next
 
-None of this is built. It is here so that interface 1 has where to put it, and
+But for the date and the time of a clock, none of this is built. It is here so that interface 1 has where to put it, and
 each is an addition.
 
 | What | How it goes in |
 | --- | --- |
 | SPI | An ear, `spi`: the part is chosen, a byte came with the level of the leg that tells a command from data, and the byte that goes back; it is let go. Bytes that need no answer come many at a time, as pulses do. |
 | A color screen, 240 by 320, drawn fast | A picture in the part's own memory, 150 KiB of the 1 MiB, two bytes a dot. The block says where it is and how many times it changed, and the window reads it once for each picture it draws, never for each byte. |
-| What lasts with no power, such as the time of a clock | A piece of memory the part names, which is not wiped when power goes. It is part of the run and goes back in time with it. |
-| The date | A setting of the part, kept in the project. The clock of the computer never enters, or a run would not be the same twice. |
+| What lasts with no power, such as the time of a clock | Built: the memory of a part is not wiped when power goes, and the part wipes in `fed` what it forgets. It is part of the run and goes back in time with it. |
+| The date | Built: a setting of the part with `"unit": "date"`, kept in the project, whole seconds since 2000 for who reads it in a formula or in code. The clock of the computer never enters, or a run would not be the same twice. |
 | A memory card | Its image is a file of the project. The part asks the block for a sector by its number and is called when it is there; what it writes is kept by the run, and becomes a file only when somebody asks for it. |
 
 ### The same run every time
@@ -220,8 +222,7 @@ protobench.library    all of it in one file, made by `protobench library pack`
 
 `protobench.library` is what is loaded: one file, always the same bytes from the
 same folders. One request gets it, one SHA-256 names it, and it cannot arrive
-half done. The CI that comes with the template refuses one that does not match
-its folders.
+half done. `protobench library check` refuses one that does not match its folders.
 
 ### In a project
 
@@ -239,13 +240,15 @@ its folders.
 
 - **Ours keep the names they have**, `"kind": "servo"`, and a project that uses
   only them does not change by a byte.
+- A file that names libraries is of `"format": 4`. A program from before there were
+  any says it needs a newer one, and not that the file is broken.
 - The commit and the hash are what count; the version is for people. A tag that
   was moved does not change a project. Going to a newer version is asked for,
   shows what changes, and can be undone.
 - What was loaded is kept on the computer or in the browser, by its hash, and
   used from there with no network. Any copy with that hash is as good as the
-  original, so a project's own folder may carry it, in `libraries/`, and
-  publishing a project puts it there when the library is public.
+  original. A project does not carry one yet: with the repository of a library
+  gone, who never opened the project before has its blocks and not its parts.
 - **When a library cannot be had**, the project still opens. Its parts are
   drawn as plain blocks with their legs and wires, the bench says which library
   is missing and why, and does not run: a run without a part would be another
@@ -268,7 +271,10 @@ or say something false. So:
 - Before a library that is not ours is loaded for the first time, the window
   says whose it is, which version, how many parts it has and how many carry
   code, that nobody at Protobench checked it, and what it cannot reach. Opening
-  a project that names one asks the same.
+  a project that names one asks the same. The answer is kept on that computer,
+  by the name of the library and the hash of its file: a project that names
+  another file of the same library asks again, and a newer version that the
+  person asked for does not.
 - Its parts carry the name of their library wherever they are listed.
 - Words are plain text with a length: no links and no formatting. Its shapes
   and pictures have a limit of points and of size.
@@ -293,19 +299,15 @@ The program fetches the file with the person's own GitHub sign-in and hands on
 its bytes. The key never goes into a project, a library's code or the hosted
 server, which refuses a private library and says why.
 
-Whoever adds a private library is offered two ways, in this order, with what each
-lets the program do said before the choice:
+Whoever adds a private library gives **a key for this library only**. It lets
+Protobench read that one repository. It cannot write to it, nor see any other.
+The window opens the page of GitHub where it is made and says what to mark
+there: only this repository, and *Contents: read-only*.
 
-1. **A key for this library only.** It lets Protobench read that one repository.
-   It cannot write to it, nor see any other. The window opens the page of GitHub
-   where it is made and says what to mark there: only this repository, and
-   *Contents: read-only*.
-2. **To sign in again, allowing private repositories.** It is quicker, and it
-   gives more: GitHub does not separate reading from writing here, so Protobench
-   could read and change every private repository of that person. It would only
-   read libraries, but the permission is that wide.
-
-The sign-in that everybody has goes on asking only for `public_repo`.
+The sign-in that everybody has goes on asking only for `public_repo`. Signing in
+again with more would be quicker, but GitHub does not separate reading from
+writing there: Protobench could then change every private repository of that
+person, only to read a library. So it is not offered.
 
 The key is kept where the one of the sign-in is, on that computer or in that
 browser, by the name of the library, and goes nowhere but to `api.github.com`.
@@ -358,14 +360,13 @@ The crate `library` reads it. In each folder there:
 - `drawing.json`: what it looks like on the bench, with what is printed on it
   and what turns, shines or is pressed, and what it is from above on the pages of
   the guide.
-- `code/`: what it does in time, in Rust, for the 13 that have a memory or a clock.
+- `code/`: what it does in time, in Rust, for the 19 that have a memory or a clock.
 
 The checker, the wiring test, the assembly, the schematic, the bench and the
 window ask a part what it has and never which one it is. What its code does goes
 through the interpreter, which is in the crate `parts`, behind one trait, `Works`.
-Still Rust in there, until each has a folder: the engines of the clock, the two
-stepper motors, the accelerometer, the memory card, the color display and the
-infrared receiver.
+Still Rust in there, until each has a folder: the engines of the accelerometer,
+the memory card, the color display and the infrared receiver.
 
 ## The order
 

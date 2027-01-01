@@ -220,7 +220,7 @@ impl Sim {
 
     /// The instruction the program was at just before now. The bench is there
     /// after it.
-    pub(crate) fn instruction_before(&mut self) -> Option<Mark> {
+    pub(crate) fn instruction_before(&mut self) -> Option<Mark<u32>> {
         let mut search = self.built.search(Sought::Chip(Trail::Step));
         // One that sleeps for long was at none.
         match self.look_back(&mut search, 0.1)? {

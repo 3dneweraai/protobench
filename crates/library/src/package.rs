@@ -8,6 +8,7 @@ use crate::{
     Deed, Element, Formula, Need, Setting,
     circuit::{Junction, Npn, Told},
     code::{self, Code},
+    date,
     drawing::{Drawing, Known, Rgb, maybe_color},
     guide::{self, Guide, check_filled},
     needs::WrittenDeed,
@@ -27,6 +28,9 @@ pub const MOST_SETTINGS: usize = 8;
 pub const MOST_CHOICES: usize = 4;
 /// The longest a name in it is, in letters.
 const NAME: usize = 40;
+
+/// The most volts what works at 5 V is fed with.
+const FED: f64 = 5.5;
 
 /// A contact that is open, in ohms.
 pub const OPEN: f64 = 1e10;
@@ -204,6 +208,9 @@ pub struct Group {
     pub all: Vec<usize>,
     /// Any one of these.
     pub any: Vec<usize>,
+    /// Legs of the part itself that one of `all` is joined by too, as RESET of
+    /// a driver is to its SLEEP. Joined to any other it is still loose.
+    pub or_to: Vec<usize>,
 }
 
 impl Group {
@@ -251,6 +258,10 @@ pub enum Unit {
     Farad,
     /// From nothing to all of it, written in percent.
     Share,
+    /// V.
+    Volt,
+    /// A.
+    Ampere,
     /// °C.
     Celsius,
     /// cm.
@@ -261,12 +272,14 @@ pub enum Unit {
     YesOrNo,
     /// Whole clicks, to one side or the other.
     Clicks,
+    /// A date and a time of no zone: see [`date`].
+    Date,
 }
 
 impl Unit {
     /// Whether there is anything between one of it and another.
     pub fn is_smooth(self) -> bool {
-        !matches!(self, Self::YesOrNo | Self::Clicks)
+        !matches!(self, Self::YesOrNo | Self::Clicks | Self::Date)
     }
 }
 
@@ -357,10 +370,10 @@ pub struct Range {
     /// Its name in a project.
     pub name: String,
     /// The least and the most it can be.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "date::maybe")]
     pub from: Option<f64>,
     /// See [`Range::from`].
-    #[serde(default)]
+    #[serde(default, deserialize_with = "date::maybe")]
     pub to: Option<f64>,
     /// What it is above, where there is no most.
     #[serde(default)]
@@ -374,10 +387,11 @@ pub struct Range {
     #[serde(default)]
     pub made: Option<[f64; 2]>,
     /// What it is at when the part comes out of the box.
+    #[serde(deserialize_with = "date::amount")]
     pub new: f64,
     /// What it is at when nobody touches it, where a hand sets it while it
     /// runs. That is not part of what was built.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "date::maybe")]
     pub rest: Option<f64>,
     /// What it is measured in, by which it is written and read.
     #[serde(default)]
@@ -457,7 +471,7 @@ impl Named {
 impl Range {
     /// Whether it is a value the part is picked with, such as its resistance.
     pub fn is_measured(&self) -> bool {
-        matches!(self.unit, Some(Unit::Ohm | Unit::Farad))
+        matches!(self.unit, Some(Unit::Ohm | Unit::Farad | Unit::Volt))
     }
 
     /// From where to where a hand takes it, where it goes little by little.
@@ -503,11 +517,20 @@ impl Range {
         Ok(())
     }
 
+    /// A value of it, as a file has it.
+    fn written(&self, at: f64) -> String {
+        match self.unit {
+            Some(Unit::Date) => date::written(at),
+            _ => at.to_string(),
+        }
+    }
+
     /// What it takes, in words: `from 0 to 1`, `above 0`. `None` where it takes
     /// anything.
     pub fn told(&self) -> Option<String> {
+        let written = |at| self.written(at);
         match (self.from, self.to, self.above) {
-            (Some(from), Some(to), _) => Some(format!("from {from} to {to}")),
+            (Some(from), Some(to), _) => Some(format!("from {} to {}", written(from), written(to))),
             (.., Some(above)) => Some(format!("above {above}")),
             _ => None,
         }
@@ -528,7 +551,8 @@ impl Range {
             return Ok(());
         }
         let takes = self.told().unwrap_or_default();
-        Err(format!("`{}` is {takes}, not {value}", self.name))
+        let not = self.written(value);
+        Err(format!("`{}` is {takes}, not {not}", self.name))
     }
 }
 
@@ -556,6 +580,9 @@ pub struct Limits {
     /// Whether it stands that all the time and more for a moment: what burns
     /// it is the heat, and not a peak.
     pub by_heat: bool,
+    /// The most it is fed with, in volts, where it is a module that stands
+    /// more than what works at 5 V does.
+    pub volts: Option<f64>,
 }
 
 /// How a part stands on the table.
@@ -797,6 +824,8 @@ struct WrittenGroup {
     all: Vec<Which>,
     #[serde(default)]
     any: Vec<Which>,
+    #[serde(default)]
+    or_to: Vec<Which>,
 }
 
 impl WrittenGroup {
@@ -808,6 +837,7 @@ impl WrittenGroup {
             when: read(&self.when)?,
             all: read(&self.all)?,
             any: read(&self.any)?,
+            or_to: read(&self.or_to)?,
         })
     }
 }
@@ -1209,6 +1239,33 @@ impl Package {
             && self.branches.iter().all(lets_by)
     }
 
+    /// The legs it feeds others by, its + and its −, where that is what it is
+    /// there for.
+    pub fn feeds(&self) -> Option<(usize, usize)> {
+        let ends = self.ends.first().copied();
+        ends.filter(|(plus, _)| self.is_module() && self.legs[*plus].pushes)
+    }
+
+    /// The most volts a module is fed with. `None` for what is no module, or
+    /// feeds itself.
+    pub fn most_volts(&self) -> Option<f64> {
+        let is_fed = self.is_module() && self.feeds().is_none();
+        is_fed.then(|| self.limits.volts.unwrap_or(FED))
+    }
+
+    /// The legs it gives a current between, one way or the other, as what
+    /// drives a motor does to each of its coils.
+    pub fn bridges(&self) -> Vec<(usize, usize)> {
+        let mut all = self.ways(|branch| branch.is == Element::Pushes);
+        all.retain(|(one, other)| self.legs[*one].pushes && self.legs[*other].pushes);
+        all
+    }
+
+    /// Whether what goes through it first is what it takes for itself.
+    fn is_module(&self) -> bool {
+        self.branches.first().is_some_and(|b| b.how == How::Supply)
+    }
+
     /// The most current a branch of it takes, with these settings. `None`
     /// where that is not what goes wrong, or for settings no part has.
     pub fn amperes(&self, settings: &[Setting]) -> Option<f64> {
@@ -1333,6 +1390,7 @@ mod tests {
             when: vec![2, 4],
             all: vec![3],
             any: vec![5, 6],
+            or_to: vec![],
         };
         assert_eq!(relay.missing(|leg| leg == 0), [0_usize; 0]);
         assert_eq!(relay.missing(|leg| leg == 4), [3, 5, 6]);

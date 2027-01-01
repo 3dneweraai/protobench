@@ -11,15 +11,18 @@ use protobench_contracts::{
     TransistorModel, Volt,
 };
 use protobench_core::{Bench, BenchError, EngineId, NetId, PartId, ProbeId};
-use protobench_engine_avr::{Atmega328p, FlashError};
+use protobench_engine_avr::{AnyAvr, FlashError};
 use protobench_library::{Element as Is, How, OPEN};
 use protobench_parts::{
-    Asked, Framing, Keys, Knob, Line, Load, Panel, Pixels, Screen, Tone, UsbSerial, Works,
+    Asked, Framing, Hours, Keys, Knob, Line, Load, Panel, Pixels, Screen, Steps, Tone, UsbSerial,
+    Works,
 };
 
 pub use protobench_parts::Moves;
 
-use crate::{Board, Kind, LedColor, Part, Project, Terminal, harm::Harms, heed::Heeds};
+use crate::{
+    Board, Kind, LedColor, Part, Project, Terminal, findings::given, harm::Harms, heed::Heeds,
+};
 
 /// A project ready to run.
 #[derive(Debug)]
@@ -138,12 +141,12 @@ impl Built {
     }
 
     /// The board's microcontroller, to look inside it.
-    pub fn avr(&self) -> Option<&Atmega328p> {
+    pub fn avr(&self) -> Option<&AnyAvr> {
         self.bench.engine(self.chip)
     }
 
     /// The same, to tell it where to stop.
-    pub fn avr_mut(&mut self) -> Option<&mut Atmega328p> {
+    pub fn avr_mut(&mut self) -> Option<&mut AnyAvr> {
         self.bench.engine_mut(self.chip)
     }
 
@@ -151,7 +154,7 @@ impl Built {
     /// interrupt that comes before it. One that sleeps is waited for, until
     /// it wakes or `most` is over. A stop where it is now is passed.
     pub fn step(&mut self, most: Span) -> Result<(), BenchError> {
-        let cycles = |built: &Self| built.avr().map(Atmega328p::cycles);
+        let cycles = |built: &Self| built.avr().map(AnyAvr::cycles);
         if let Some(chip) = self.avr_mut() {
             chip.pass_stop();
         }
@@ -278,7 +281,10 @@ impl Built {
 
     /// The voltage across a part now: across its first branch.
     pub fn voltage(&self, part: usize) -> f64 {
-        let first = self.parts.get(part).map(|made| made.branches[0]);
+        let first = self
+            .parts
+            .get(part)
+            .and_then(|made| made.branches.first().copied());
         let volts = first.and_then(|first| self.bench.part_voltage(first));
         volts.map_or(0.0, |v| v.0)
     }
@@ -303,7 +309,10 @@ impl Built {
     /// seconds: over a stretch of time it gives the average of what
     /// [`Built::voltage`] tells of an instant.
     pub fn volt_seconds(&self, part: usize) -> f64 {
-        let first = self.parts.get(part).map(|made| made.branches[0]);
+        let first = self
+            .parts
+            .get(part)
+            .and_then(|made| made.branches.first().copied());
         let usage = first.and_then(|first| self.bench.usage(first));
         usage.map_or(0.0, |usage| usage.volt_seconds)
     }
@@ -385,6 +394,16 @@ impl Built {
     /// answered, and how often it could not.
     pub fn asked(&self, part: usize) -> Option<&Asked> {
         self.works(part)?.asked()
+    }
+
+    /// How the steps of a motor go, where it goes by steps.
+    pub fn steps(&self, part: usize) -> Option<Steps> {
+        self.works(part)?.steps()
+    }
+
+    /// The clock in a part, where it keeps the time.
+    pub fn clock(&self, part: usize) -> Option<&Hours> {
+        self.works(part)?.clock()
     }
 
     /// The keys of a keypad that are held down.
@@ -667,7 +686,8 @@ fn assemble(mut bench: Bench, project: &Project, program: &[u16]) -> Result<Buil
     let on = |terminal: Terminal| nets[&strip(terminal)];
 
     let (volts, ohms) = board.supply();
-    let avr = Atmega328p::new(program, board.clock(), volts).map_err(Problem::Flash)?;
+    let avr = board.chip().with(program, board.clock(), volts);
+    let avr = avr.map_err(Problem::Flash)?;
     let port = avr.serial();
     let chip = bench.add(avr);
     let mut rail = |terminal: Terminal, volts| {
@@ -725,10 +745,10 @@ fn assemble(mut bench: Bench, project: &Project, program: &[u16]) -> Result<Buil
 
     let mut heeds = Heeds::of_chip(&mut bench, chip, &pins, &nets, board_led);
     let mut parts = Vec::new();
-    for part in &project.parts {
+    for (part, gives) in project.parts.iter().zip(given(project)) {
         let legs: Vec<NetId> = part.legs.iter().map(|leg| on(*leg)).collect();
         let made = make(&mut bench, part, &legs)?;
-        heeds.part(&mut bench, part.kind, &made.branches, made.engine);
+        heeds.part(&mut bench, part.kind, &made.branches, made.engine, gives);
         parts.push(made);
     }
     // After all else, so that a bench with none is the one it always was.

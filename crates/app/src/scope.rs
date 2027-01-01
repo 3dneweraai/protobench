@@ -5,7 +5,7 @@ use eframe::egui::{
     self, Align, Align2, Color32, CursorIcon, FontId, Key, Layout, Modifiers, Painter, Pos2, Rect,
     Sense, Shape, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
 };
-use protobench_project::Terminal;
+use protobench_project::{Board, Terminal};
 use protobench_view::Thing;
 use web_time::Instant;
 
@@ -110,17 +110,21 @@ pub(crate) enum Protocol {
 }
 
 impl Protocol {
-    /// Its lines, and the pins of an Uno they are on.
-    fn lines(self) -> &'static [(&'static str, Terminal)] {
+    /// The names of its lines.
+    fn names(self) -> &'static [&'static str] {
         match self {
-            Self::Uart => &[("TX", Terminal::Digital(1)), ("RX", Terminal::Digital(0))],
-            Self::I2c => &[("SDA", Terminal::Analog(4)), ("SCL", Terminal::Analog(5))],
-            Self::Spi => &[
-                ("SCK", Terminal::Digital(13)),
-                ("MOSI", Terminal::Digital(11)),
-                ("MISO", Terminal::Digital(12)),
-                ("CS", Terminal::Digital(10)),
-            ],
+            Self::Uart => &["TX", "RX"],
+            Self::I2c => &["SDA", "SCL"],
+            Self::Spi => &["SCK", "MOSI", "MISO", "CS"],
+        }
+    }
+
+    /// The pins of a board its lines are on, in the same order.
+    fn pins(self, board: Board) -> Vec<Terminal> {
+        match self {
+            Self::Uart => vec![board.prints(), board.listens()],
+            Self::I2c => board.two_wire().to_vec(),
+            Self::Spi => board.spi().to_vec(),
         }
     }
 
@@ -513,7 +517,8 @@ impl Scope {
             lowest_first: false,
         };
         let lines = &mut bus.lines;
-        for (n, (_, pin)) in protocol.lines().iter().enumerate() {
+        let pins = protocol.pins(sim.opened.project.board);
+        for (n, pin) in pins.iter().enumerate() {
             let is_used = sim.built.net(*pin).is_some_and(|_| {
                 let (pins, _) = points(sim);
                 pins.contains(pin)

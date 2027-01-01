@@ -50,7 +50,7 @@ pub use edit::{Refusal, WIRE_COLORS};
 pub use findings::{Finding, Pick, Severity, Trouble, Words, fill, findings, nominal, quantity};
 pub use generators::Generator;
 pub use harm::{Harm, Hurt, Suffers};
-pub use heed::{CHIP_LIMIT, Did, PIN_LIMIT, PartDid, PinDid, SUPPLY_LIMIT};
+pub use heed::{CHIP_LIMIT, Did, PIN_LIMIT, PIN_VOLTS, PartDid, PinDid, SUPPLY_LIMIT};
 pub use kind::Kind;
 pub use merge::{Changes, Last, Merged};
 pub use needs::{Deed, Need, Talk};
@@ -61,9 +61,11 @@ pub use protobench_core::Tally;
 pub use protobench_engine_avr::{PinUse, Reads};
 pub use protobench_instruments::Wave;
 pub use protobench_library::{
-    Choice, Hand, Note as Advice, Pin, Range, Reversed, Shows, Side as Pole, Unit, guide,
+    Choice, Hand, Note as Advice, Pin, Range, Reversed, Shows, Side as Pole, Unit, date, guide,
 };
-pub use protobench_parts::{Asked, Framing, Keys, Knob, Line, Panel, Pixels, Screen, Tone};
+pub use protobench_parts::{
+    Asked, Framing, Hours, Keys, Knob, Line, Panel, Pixels, Screen, Steps, Tone,
+};
 pub use record::{Facts, Record};
 pub use recording::Recording;
 pub use replay::Replay;
@@ -80,6 +82,9 @@ pub const FORMAT: u32 = 2;
 /// The one a project on another board than an Uno is written in: a program from
 /// before there were others would take it for an Uno, and refuses it instead.
 pub const FORMAT_OF_BOARDS: u32 = 3;
+/// The one of a file that names libraries of parts, for the same reason. It is
+/// only in the file: in a [`Project`] the libraries themselves say it.
+pub const FORMAT_OF_LIBRARIES: u32 = 4;
 
 /// The licenses a project may carry. All let anyone use, study, change and
 /// share it.
@@ -320,14 +325,17 @@ impl Project {
         let value: serde_json::Value = serde_json::from_str(text).map_err(ReadError::Invalid)?;
         let format = value.get("format").and_then(serde_json::Value::as_u64);
         if let Some(format) = format.and_then(|f| u32::try_from(f).ok())
-            && format > FORMAT_OF_BOARDS
+            && format > FORMAT_OF_LIBRARIES
         {
             return Err(ReadError::Newer(format));
         }
         if value.get("license").is_none_or(serde_json::Value::is_null) {
             return Err(ReadError::NoLicense);
         }
-        let project: Self = libraries::read(value).map_err(ReadError::Invalid)?;
+        let mut project: Self = libraries::read(value).map_err(ReadError::Invalid)?;
+        if project.format == FORMAT_OF_LIBRARIES {
+            project.format = project.format_now();
+        }
         let sound = project.check().map_err(serde::de::Error::custom);
         sound.map_err(ReadError::Invalid)?;
         Ok(project)

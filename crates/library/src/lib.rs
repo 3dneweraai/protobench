@@ -14,6 +14,7 @@ mod board;
 mod boards;
 mod circuit;
 mod code;
+pub mod date;
 pub mod drawing;
 mod formula;
 pub mod guide;
@@ -30,7 +31,7 @@ pub use board::{
 };
 pub use boards::{OUR_BOARDS, our_boards};
 pub use circuit::{Diode, Element, Junction, Lit, Model, Npn};
-pub use code::{Code, Ear, Face, Fed, INTERFACE, Threshold};
+pub use code::{Across, Code, Ear, Face, Fed, INTERFACE, Threshold};
 pub use formula::{Formula, Setting};
 pub use needs::{Deed, Need, Talk};
 pub use ours::{names, our_pin, ours};

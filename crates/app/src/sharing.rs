@@ -176,6 +176,25 @@ pub(crate) fn connect(ctx: &egui::Context, opened: &Opened) -> Github {
     github
 }
 
+/// Does something on the GitHub in memory that the window talks to.
+#[cfg(test)]
+pub(crate) fn with_github(does: impl FnOnce(&mut protobench_publish::fake::GitHub)) {
+    PRETEND.with(|pretend| does(&mut pretend.borrow().borrow_mut()));
+}
+
+/// The line the libraries of a project come by.
+pub(crate) fn line_for_libraries(ctx: &egui::Context) -> Box<dyn crate::net::Net> {
+    #[cfg(not(test))]
+    return Box::new(crate::net::Line::new(ctx));
+    #[cfg(test)]
+    {
+        let _ = ctx;
+        let there = PRETEND.with(|pretend| pretend.borrow().clone());
+        let offline = OFFLINE.with(|offline| offline.borrow().clone());
+        Box::new(crate::net::pretend::Pretend::on(&there, &offline))
+    }
+}
+
 /// The lines the versions of a project are read by.
 #[cfg(not(test))]
 pub(crate) fn lines(ctx: &egui::Context) -> Vec<Box<dyn crate::net::Net>> {
@@ -405,7 +424,7 @@ fn kept() -> &'static str {
     tr("Kept, public, at", "Guardado, público, em")
 }
 
-fn link(ui: &mut Ui, text: &str, page: &str) {
+pub(crate) fn link(ui: &mut Ui, text: &str, page: &str) {
     if ui.link(text).on_hover_text(page).clicked() {
         ui.ctx().open_url(OpenUrl::new_tab(page));
     }
