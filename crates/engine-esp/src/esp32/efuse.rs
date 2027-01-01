@@ -2,16 +2,18 @@ use protobench_contracts::state;
 
 use crate::blocks::Block;
 
-/// Ticks they take to be read again: 2 µs, which was not measured. The ROM of this revision looks that it does take a
-/// while, and starts again when it does not.
+/// Ticks they take to be read again: 2 µs, which was not measured. The ROM of
+/// this revision looks that it does take a while, and starts again when it does
+/// not.
 const READING: u64 = 2 * 960;
 
-/// The fast clock inside the chip, as it is written in the fuses: in hundreds of
-/// kilohertz. The ROM finds the frequency of the crystal by it.
+/// The fast clock inside the chip, as it is written in the fuses: in hundreds
+/// of kilohertz. The ROM finds the frequency of the crystal by it.
 pub(super) const FAST: u32 = 85;
 
 /// The reference of the converter to digital, as it was measured in the
-/// factory: 1.1 V and nothing more or less. The highest bit is the sign of what it is off by.
+/// factory: 1.1 V and nothing more or less. The highest bit is the sign of what
+/// it is off by.
 const REFERENCE: u32 = 1 << 4;
 
 /// What was written once and for all in an ESP32: its address on a network,
@@ -53,6 +55,11 @@ impl Efuse {
         words[5] = 1 << 20;
         words[0x1fc / 4] = 0x1604_2600;
         Self { words, until: 0 }
+    }
+
+    /// As after a reset: nothing reads them again.
+    pub(super) const fn reset(&mut self) {
+        self.until = 0;
     }
 }
 

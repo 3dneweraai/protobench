@@ -11,6 +11,8 @@ const PLACES: u32 = 0x60;
 /// Where the shared port has the clock it goes by, and how long a silence is.
 const CLOCK: u32 = 0x78;
 const SILENCE: u32 = 0x60;
+/// And which bit it is at, of what it sends and of what it hears.
+const DOING: u32 = 0x6c;
 
 /// `FRAME`: it goes by the clock of the peripherals, and not by the 1 MHz
 /// that is there whatever clock the processor has.
@@ -128,7 +130,11 @@ impl Block for Port {
                 self.read += u32::from(self.waiting(now) != 0);
                 self.port.block.read(FIFO, now)
             }
-            STATUS => self.port.block.read(STATUS, now),
+            STATUS => {
+                let doing = self.port.block.read(DOING, now)?;
+                let all = self.port.block.read(STATUS, now)?;
+                Some(all | bits(doing, 4, 4) << 24 | bits(doing, 0, 4) << 8)
+            }
             0x30 => Some(0),
             PLACES => {
                 let last = self.read + self.waiting(now);
@@ -196,6 +202,21 @@ mod tests {
             }
             port.turn(now);
         }
+    }
+
+    #[test]
+    fn it_says_that_a_byte_is_still_on_its_way() {
+        let mut port = Port::new(BUS);
+        let doing = |port: &mut Port| bits(port.read(STATUS, 0).unwrap_or(0), 24, 4);
+        assert_eq!(doing(&mut port), 0);
+        assert_eq!(port.write(FIFO, 0x55, 0), Some(()));
+        // None waits, and the port is at the bits of one until the last.
+        assert_eq!(port.read(STATUS, 0).map(|word| bits(word, 16, 8)), Some(0));
+        while port.next() != u64::MAX {
+            assert_ne!(doing(&mut port), 0);
+            port.turn(port.next());
+        }
+        assert_eq!(doing(&mut port), 0);
     }
 
     #[test]

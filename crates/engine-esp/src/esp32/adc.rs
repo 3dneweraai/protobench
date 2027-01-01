@@ -111,6 +111,11 @@ impl Adc {
         };
     }
 
+    /// As when power comes, with nothing outside yet.
+    pub(super) fn power(&mut self) {
+        *self = Self::new();
+    }
+
     /// The voltage on a pin, whether a channel is there or not.
     pub(super) fn hears(&mut self, pin: usize, volts: f64) {
         self.millivolts[pin] = 1_000.0 * volts;

@@ -278,6 +278,7 @@ impl Soc {
         self.uarts = Each([0; 3].map(|_| Port::new(CRYSTAL)));
         self.timers = Each([0, 1].map(|n| Group::new(now, CRYSTAL, n == 0)));
         self.adc.reset();
+        self.efuse.reset();
         self.ledc = Groups::new(CRYSTAL);
         self.rmt = Rmt::new(CRYSTAL);
         self.i2c = Each([0, 1].map(|n| i2c::Port::new(n, CRYSTAL)));
@@ -309,6 +310,7 @@ impl Soc {
         self.leads.fill(NOWHERE);
         self.show_all();
         self.pins.power();
+        self.adc.power();
         self.radio.power();
         self.reset(0);
         self.touched = 0;
@@ -458,7 +460,10 @@ impl Soc {
     /// Gives the peripherals what is on the pins they listen to.
     fn lead_in(&mut self, now: u64) {
         let (asks, shouts) = (self.pins.asks(), self.pins.shouts());
-        self.ask(source::PINS, 2, u32::from(shouts) << 1 | u32::from(asks));
+        for who in 0..2 {
+            let which = u32::from(shouts[who]) << 1 | u32::from(asks[who]);
+            self.is_turned |= self.dport.ask_one(who, source::PINS, 2, which);
+        }
         for (n, who) in PORTS.into_iter().enumerate() {
             let level = self.pins.heard(UART[n]);
             self.uarts[n].uart().hears(level, now);
@@ -902,7 +907,6 @@ impl Bus for Side<'_> {
         }
         let bytes = &value.to_le_bytes()[..len as usize];
         if self.soc.memory.write(at, bytes) {
-            self.soc.is_turned |= self.soc.memory.is_rewritten();
             return Ok(());
         }
         let at = self.register(at, cycle)?;
@@ -912,7 +916,6 @@ impl Bus for Side<'_> {
         } else {
             None
         };
-        self.soc.is_turned |= self.soc.memory.is_rewritten();
         done.ok_or_else(|| self.soc.unsupported(at, Some(value)))
     }
 
@@ -920,11 +923,11 @@ impl Bus for Side<'_> {
     fn turned(&mut self) -> bool {
         // A pin that may have moved is told at once, and not when the next
         // thing happens.
-        std::mem::take(&mut self.soc.is_turned) || self.soc.is_moved
+        self.soc.is_turned || self.soc.is_moved || self.soc.memory.is_rewritten()
     }
 
     fn rewritten(&mut self) -> bool {
-        // Both processors have to be told: the engine asks.
+        // Both processors have to be told, which the engine does.
         false
     }
 
@@ -1055,16 +1058,23 @@ impl Esp32 {
         self.cores.get(who).map(|core| &core.cpu)
     }
 
-    /// Starts again, for a reason.
-    fn start_for(&mut self, bite: Bite, cause: Cause, now: u64) {
+    /// Starts again, for a reason: all of it, or those of the processors that
+    /// `whom` says.
+    fn start_for(&mut self, bite: Bite, cause: Cause, whom: [bool; 2], now: u64) {
         let cycle = self.cycle(now);
         if bite == Bite::Processor {
-            self.soc.rtc.start_one(0, cause);
-            self.start_one(0, cycle);
+            for who in (0..2).filter(|who| whom[*who]) {
+                // One that is held at its start is there already.
+                if !self.cores[who].is_held {
+                    self.soc.rtc.start_one(who, cause);
+                    self.start_one(who, cycle);
+                }
+            }
             return;
         }
         if bite == Bite::Chip {
             self.soc.rtc = Rtc::new();
+            self.soc.pins.forget_pads();
         }
         self.soc.rtc.start(cause, now);
         self.soc.reset(cycle);
@@ -1094,41 +1104,50 @@ impl Esp32 {
                 Bite::Processor => Cause::SoftwareProcessor,
                 _ => Cause::Software,
             };
-            self.start_for(bite, cause, now);
+            self.start_for(bite, cause, [true, false], now);
         } else if let Some((n, bite)) = (0..2).find_map(|n| Some((n, self.soc.timers[n].bite()?))) {
             let cause = match (bite, n) {
                 (Bite::Processor, _) => Cause::MainDogProcessor,
                 (_, 0) => Cause::MainDog,
                 _ => Cause::SecondMainDog,
             };
-            self.start_for(bite, cause, now);
+            // Each of these watches one of them.
+            self.start_for(bite, cause, [n == 0, n == 1], now);
         } else if let Some(bite) = self.soc.rtc.bite() {
             let cause = match bite {
                 Bite::Processor => Cause::SlowDogProcessor,
                 Bite::Chip => Cause::SlowDogChip,
                 _ => Cause::SlowDog,
             };
-            self.start_for(bite, cause, now);
+            let whom = self.soc.rtc.bites();
+            self.start_for(bite, cause, whom, now);
+        }
+    }
+
+    /// Code that is another is read again.
+    fn forget_rewritten(&mut self) {
+        if self.soc.memory.is_rewritten() && self.soc.memory.rewritten() {
+            for core in self.cores.iter_mut() {
+                core.pieces.forget();
+            }
         }
     }
 
     /// Tells the processors what is around them at `now`: who holds them,
     /// which interrupts ask, and which code is another.
     fn tell(&mut self, now: u64) {
-        if self.soc.memory.is_rewritten() && self.soc.memory.rewritten() {
-            for core in self.cores.iter_mut() {
-                core.pieces.forget();
-            }
-        }
+        self.forget_rewritten();
         let cycle = self.cycle(now);
         let stops = self.soc.rtc.stops();
         let is_held = self.soc.dport.is_second_held();
+        // Asked of one that is held, it does nothing later.
+        let starts_second = self.soc.rtc.starts_second();
         if is_held {
             self.cores[1].is_held = true;
         } else if self.cores[1].is_held {
             self.soc.rtc.start_one(1, Cause::ByTheFirst);
             self.start_one(1, cycle);
-        } else if self.soc.rtc.starts_second() {
+        } else if starts_second {
             self.soc.rtc.start_one(1, Cause::SoftwareProcessor);
             self.start_one(1, cycle);
         }
@@ -1146,7 +1165,7 @@ impl Esp32 {
         }
     }
 
-    /// The processor that is behind, if one runs.
+    /// The processor that is behind, if one runs: the first, when neither is.
     fn behind(&self) -> Option<usize> {
         let running = (0..2).filter(|who| self.cores[*who].is_running);
         running.min_by_key(|who| self.cores[*who].cpu.cycles)
@@ -1189,17 +1208,29 @@ impl Esp32 {
             let at = self.cores[who].cpu.cycles;
             let slice = (at / SLICE + 1) * SLICE;
             let last = bound.min(self.cycle(end)) - 1;
-            (slice.min(bound), other.cpu.cycles.min(last))
+            // At the same cycle the first goes first, whoever was let run.
+            let others = other.cpu.cycles - who as u64;
+            (slice.min(bound), others.min(last))
         } else {
             (bound.min(self.cycle(end)), NEVER)
         };
-        let core = &mut self.cores[who];
-        let mut side = Side {
-            soc: &mut self.soc,
-            until: may,
-            is_second: who == 1,
-        };
-        core.pieces.run(&mut core.cpu, &mut side, until)
+        loop {
+            let core = &mut self.cores[who];
+            let mut side = Side {
+                soc: &mut self.soc,
+                until: may,
+                is_second: who == 1,
+            };
+            let left = core.pieces.run(&mut core.cpu, &mut side, until);
+            let is_other = self.soc.memory.is_rewritten();
+            self.forget_rewritten();
+            // That code is another does not end its turn: what counts as code
+            // that was run is not the same after going back in time. All else
+            // does, and so does having to wait for the other processor.
+            if !is_other || left != Left::Turned || self.soc.is_turned || self.soc.is_moved {
+                return left;
+            }
+        }
     }
 }
 
@@ -1306,5 +1337,124 @@ impl Engine for Esp32 {
         self.restore(from)?;
         self.soc.show_all();
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use protobench_contracts::Span;
+
+    use super::*;
+
+    const CODE: u32 = 0x4008_0000;
+    /// A word in the memory beside the code, which counts as code that was run.
+    const SHARED: u32 = CODE + 0x80;
+    /// One the always-on part keeps for the program.
+    const KEPT: u32 = 0x3ff4_804c;
+
+    /// Two programs that go round for ever, in 11 cycles and in some more, and
+    /// add to the same word of the memory and to the same register.
+    fn both() -> Esp32 {
+        let mut chip = Esp32::new(Esp32::ROM, &[], Volt(3.3)).unwrap();
+        let goes_round: [&[u8]; 6] = [
+            &[0x22, 0x20, 0x00], // l32i a2, a0, 0
+            &[0x2a, 0x22],       // add.n a2, a2, a2
+            &[0x1b, 0x22],       // addi.n a2, a2, 1
+            &[0x22, 0x60, 0x00], // s32i a2, a0, 0
+            &[0x42, 0x21, 0x00], // l32i a4, a1, 0
+            &[0x4a, 0x32],       // add.n a3, a2, a4
+        ];
+        let keeps: &[u8] = &[0x32, 0x61, 0x00]; // s32i a3, a1, 0
+        for who in 0..2 {
+            let mut code = goes_round.concat();
+            code.extend_from_slice(keeps);
+            for _ in 0..3 * who {
+                code.extend_from_slice(&[0x1b, 0x55]); // addi.n a5, a5, 1
+            }
+            let back = 0_u32.wrapping_sub(code.len() as u32 + 4);
+            code.extend_from_slice(&(back << 6 | 6).to_le_bytes()[..3]); // j
+            let at = CODE + 0x40 * who as u32;
+            assert!(chip.soc.memory.write(at, &code));
+            let core = &mut chip.cores[who];
+            core.cpu.pc = at;
+            (core.cpu.a[0], core.cpu.a[1]) = (SHARED, KEPT);
+            (core.is_held, core.is_running) = (false, true);
+        }
+        for (at, value) in [(0x3ff0_0030, 1), (0x3ff0_002c, 0)] {
+            assert!(chip.soc.write_register(at, value, 0).is_some());
+        }
+        chip
+    }
+
+    fn is_at(chip: &Esp32) -> Vec<u8> {
+        let mut state = Vec::new();
+        chip.snapshot(&mut state).unwrap();
+        state
+    }
+
+    fn run(chip: &mut Esp32, ns: u64) {
+        let deadline = chip.now() + Span::from_ps(1_000 * ns);
+        // The pins say once how they are when it starts.
+        while chip.now() < deadline {
+            chip.advance(deadline, &mut Vec::new()).unwrap();
+        }
+    }
+
+    #[test]
+    fn two_processors_take_turns_the_same_however_they_are_cut() {
+        const LASTS: u64 = 120_000;
+        let mut whole = both();
+        run(&mut whole, LASTS);
+        assert!(whole.cores.iter().all(|core| core.cpu.a[3] != 0));
+        for step in [25, 40, 75, 1_000] {
+            let mut cut = both();
+            for _ in 0..LASTS / step {
+                run(&mut cut, step);
+            }
+            assert!(is_at(&cut) == is_at(&whole), "cut each {step} ns");
+        }
+        // And with the time going back all along.
+        let mut again = both();
+        for _ in 0..LASTS / 3_000 {
+            let was = is_at(&again);
+            run(&mut again, 3_000);
+            again.rewind(&mut &was[..]).unwrap();
+            run(&mut again, 3_000);
+        }
+        assert!(is_at(&again) == is_at(&whole), "it went back");
+    }
+
+    #[test]
+    fn a_watchdog_starts_the_processor_it_watches() {
+        let mut chip = both();
+        // The second main one: a count of 12.5 ns, 8,000 of them, and then it
+        // starts a processor again.
+        for (at, value) in [(0x4c, 1 << 16), (0x50, 8_000), (0x48, 1 << 31 | 2 << 29)] {
+            assert!(
+                chip.soc
+                    .write_register(0x3ff6_0000 + at, value, 0)
+                    .is_some()
+            );
+        }
+        run(&mut chip, 50_000);
+        assert_eq!(chip.soc.rtc.read(0x34, 0), Some(0x3041));
+        run(&mut chip, 300_000);
+        assert_eq!(chip.soc.rtc.read(0x34, 0), Some(0x3000 | 11 << 6 | 1));
+        let ran = [0, 1].map(|who| chip.cores[who].cpu.pc.wrapping_sub(CODE) < 0x80);
+        assert_eq!(ran, [true, false]);
+    }
+
+    #[test]
+    fn nothing_outside_is_left_when_the_power_comes_again() {
+        let mut chip = both();
+        let pin = PinId(36);
+        let voltage = Some(Volt(1.0));
+        let before = is_at(&both());
+        chip.apply(Time::ZERO, Input::Pin { pin, voltage }).unwrap();
+        chip.reset();
+        let mut first = both();
+        first.reset();
+        assert!(before != is_at(&first));
+        assert!(is_at(&chip) == is_at(&first));
     }
 }

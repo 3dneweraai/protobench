@@ -8,7 +8,9 @@ use crate::blocks::{Block, FIRST, sha1, sha256};
 #[derive(Debug, Clone, Default)]
 pub(super) struct Sha {
     text: [u32; 32],
-    hash: [u32; 8],
+    /// What each of the two has so far: one may begin while the other is
+    /// between two blocks.
+    hash: [[u32; 8]; 2],
 }
 
 state!(struct Sha { text, hash } leaves {});
@@ -41,20 +43,21 @@ impl Block for Sha {
         if value & 1 == 0 {
             return Some(());
         }
+        let hash = &mut self.hash[usize::from(is_long)];
         match at & 0xf {
             does @ (0 | 4) => {
                 if does == 0 {
-                    self.hash = FIRST[if is_long { 2 } else { 0 }];
+                    *hash = FIRST[if is_long { 2 } else { 0 }];
                 }
                 let mut text = [0; 16];
                 text.copy_from_slice(&self.text[..16]);
                 if is_long {
-                    sha256(&mut self.hash, text);
+                    sha256(hash, text);
                 } else {
-                    sha1(&mut self.hash, text);
+                    sha1(hash, text);
                 }
             }
-            8 => self.text[..8].copy_from_slice(&self.hash),
+            8 => self.text[..8].copy_from_slice(hash),
             _ => {}
         }
         Some(())
@@ -68,13 +71,17 @@ mod tests {
     #[test]
     fn it_hashes_abc() {
         let mut sha = Sha::default();
-        for (start, sum) in [(SHA_1, 0xa999_3e36), (SHA_256, 0xba78_16bf)] {
+        let kinds = [(SHA_1, 0xa999_3e36), (SHA_256, 0xba78_16bf)];
+        for (start, _) in kinds {
             for n in 0..16 {
                 let word = [0x6162_6380, 0x18][usize::from(n == 15)];
                 let word = if n == 0 || n == 15 { word } else { 0 };
                 assert_eq!(sha.write(4 * n, word, 0), Some(()));
             }
             assert_eq!(sha.write(start, 1, 0), Some(()));
+        }
+        // Each has its own, whichever began last.
+        for (start, sum) in kinds {
             assert_eq!(sha.write(start + 8, 1, 0), Some(()));
             assert_eq!(sha.read(0, 0), Some(sum));
         }

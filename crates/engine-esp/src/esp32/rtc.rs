@@ -149,6 +149,12 @@ impl Rtc {
         std::mem::replace(&mut self.starts_second, false)
     }
 
+    /// Which processors its watchdog starts again, when that is what it does.
+    pub(crate) fn bites(&self) -> [bool; 2] {
+        let conf = self.kept.get(DOG);
+        [bit(conf, 9), bit(conf, 8)]
+    }
+
     fn set_dog(&mut self) {
         let conf = self.kept.get(DOG);
         let is_start = bit(conf, 10);
@@ -191,8 +197,9 @@ impl Block for Rtc {
                     self.told = now / (TICKS / SLOW);
                 }
             }
-            // To sleep.
-            STATE if bit(value, 31) => return None,
+            // To sleep, and to start the small processor or the pins that
+            // feel a touch by a timer.
+            STATE if value & (1 << 31 | 1 << 24 | 1 << 23) != 0 => return None,
             // To hold pins as they are.
             0xc8 if value != 0 => return None,
             0x3c => self.flags.let_through = value,
@@ -258,6 +265,8 @@ mod tests {
         assert_eq!(rtc.stops(), [false, true]);
         rtc.start_one(1, Cause::SoftwareProcessor);
         assert_eq!(rtc.read(RESET, 0), Some(0x3301));
-        assert_eq!(rtc.write(STATE, 1 << 31, 0), None);
+        for asks in [23, 24, 31] {
+            assert_eq!(rtc.write(STATE, 1 << asks, 0), None);
+        }
     }
 }

@@ -64,9 +64,9 @@ Random numbers come from a fixed seed, and the address of the chip is fixed.
 | The same run on Linux and in WebAssembly | each other, by all of the state | `scripts/same.sh`, in the CI |
 
 The programs of the tests are built with the core 4.0.0 of the Arduino. The same
-sketches built with the core 3.3.13 run too in the ESP32-C3 and say the same, which
-was seen by hand and is not in the CI: that core joins a Wi-Fi network through the DMA, and
-4.0.0 does not.
+sketches built with the core 3.3.13 run too in the ESP32-C3 and say the same,
+which was seen by hand and is not in the CI: that core joins a Wi-Fi network
+through the DMA, and 4.0.0 does not. In the ESP32 it was not tried.
 
 The QEMU of Espressif has no pins, PWM, I²C, SPI, converter or radio. For those
 there is the manual and what the driver of Espressif expects, and no real board
@@ -93,8 +93,9 @@ ESP32-C3 nothing does.
   channels that start together.
 - A serial port in infrared or RS-485, one that measures the speed of who sends,
   one that sends a break, and one that tells the other end when to wait.
-- Pins that are held as they are, and pins the processor drives by itself
-  (dedicated GPIO).
+- Pins that are held as they are, pins the processor drives by itself (dedicated
+  GPIO), and in the ESP32 pins that the always-on part drives or reads
+  (`rtc_gpio_get_level()`).
 - Bluetooth.
 - In the ESP32, too: the old timers (FRC), the touch pads, the small processor of
   the always-on part (ULP), outputs by density (sigma-delta), the SD cards, the
@@ -118,8 +119,9 @@ ESP32-C3 nothing does.
 - The counter of the processor counts its cycles, whatever it is told to count.
 - The super watchdog never bites, and the alarm of the clock that is always on
   never rings: a program uses that one to wake from sleep.
-- The slow clock is 136 kHz, and erasing and writing the flash take their usual
-  times. Both change from one chip to the next.
+- The slow clock is 136 kHz in the ESP32-C3 and 150 kHz in the ESP32, and
+  erasing and writing the flash take their usual times. Both change from one chip
+  to the next.
 - In the air nothing is lost unless the network is told to lose it, and what is
   sent takes the time of 24 Mb/s.
 - The instructions of the ESP32 that guess at a division or a root, and the one
@@ -133,6 +135,6 @@ ESP32-C3 nothing does.
 ## At the start of the serial port
 
 `Serial.begin()` of the core 4.0.0 leaves the pin it talks on low for some 9 µs
-in the ESP32-C3, and for longer in the ESP32, before it gives it to the port. A computer at 115200 baud takes that for the start of a
-byte, and may read the first bytes wrong. It is the program that does it, and
-the bench shows it.
+in the ESP32-C3, and for longer in the ESP32, before it gives it to the port. A
+computer at 115200 baud takes that for the start of a byte, and may read the
+first bytes wrong. It is the program that does it, and the bench shows it.

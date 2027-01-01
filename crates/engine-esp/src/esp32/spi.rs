@@ -94,13 +94,13 @@ impl Port {
     }
 
     /// Tells the port all it is set to do. `None` for what it does not do
-    /// here: more wires than one each way, waits, half of its words, or to
-    /// listen to another master.
+    /// here: more wires than one each way, waits, half of its words, bytes the
+    /// other way round, or to listen to another master.
     fn settle(&mut self, now: u64) -> Option<()> {
         let get = |at| self.kept.get(at);
         let (ctrl, user, pin) = (get(CTRL), get(USER), get(PIN));
         let several = 1 << 24 | 1 << 23 | 1 << 20 | 1 << 14;
-        let beyond = 3 << 24 | 0x7f << 17 | 1 << 16 | 0xf << 12;
+        let beyond = 3 << 24 | 0x7f << 17 | 1 << 16 | 0xf << 12 | 3 << 10;
         if ctrl & several != 0 || user & beyond != 0 || bit(get(SLAVE), 30) {
             return None;
         }

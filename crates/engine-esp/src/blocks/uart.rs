@@ -389,7 +389,10 @@ impl Block for Uart {
                 if bit(value, 18) {
                     self.to_send.clear();
                 }
+                // The wire is what it was, and turned round may be another.
+                let wire = self.line != bit(self.kept.get(at), 19);
                 self.kept.set(at, value);
+                self.hears(wire, now);
                 self.weigh();
             }
             // To tell the other end when to wait.

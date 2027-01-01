@@ -45,8 +45,9 @@ pub(crate) struct Dport {
     kept: Kept,
     /// The line of each processor that each source goes to.
     maps: [[u8; SOURCES]; 2],
-    /// Those that ask, a bit each.
-    asks: [u64; 2],
+    /// Those that ask each processor, a bit each. They are the same but for
+    /// the pins, which ask one or the other.
+    asks: [[u64; 2]; 2],
     /// The lines that are up for each processor.
     lines: [u32; 2],
 }
@@ -92,7 +93,7 @@ impl Dport {
                 ],
             ),
             maps: [[16; SOURCES]; 2],
-            asks: [0; 2],
+            asks: [[0; 2]; 2],
             lines: [0; 2],
         }
     }
@@ -100,25 +101,31 @@ impl Dport {
     /// `count` sources from the first on ask as the bits of `which` say; the
     /// answer is whether a processor hears it.
     pub(crate) fn ask(&mut self, first: usize, count: usize, which: u32) -> bool {
-        let was = self.asks;
+        // Not one or the other, which would leave the second untold.
+        self.ask_one(0, first, count, which) | self.ask_one(1, first, count, which)
+    }
+
+    /// The same, of one processor.
+    pub(crate) fn ask_one(&mut self, who: usize, first: usize, count: usize, which: u32) -> bool {
+        let asks = &mut self.asks[who];
+        let was = *asks;
         for (n, source) in (first..first + count).enumerate() {
             let (word, at) = (source / 64, source % 64);
-            self.asks[word] = self.asks[word] & !(1 << at) | u64::from(which >> n & 1) << at;
+            asks[word] = asks[word] & !(1 << at) | u64::from(which >> n & 1) << at;
         }
-        was != self.asks && self.choose()
+        was != *asks && self.choose()
     }
 
     /// Which lines are up, and whether that is new.
     fn choose(&mut self) -> bool {
         let was = self.lines;
         self.lines = [0; 2];
-        for (word, asks) in self.asks.into_iter().enumerate() {
-            let mut left = asks;
-            while left != 0 {
-                let source = 64 * word + left.trailing_zeros() as usize;
-                left &= left - 1;
-                for (lines, map) in self.lines.iter_mut().zip(&self.maps) {
-                    *lines |= 1 << (map[source] & 31);
+        for who in 0..2 {
+            for (word, mut left) in self.asks[who].into_iter().enumerate() {
+                while left != 0 {
+                    let source = 64 * word + left.trailing_zeros() as usize;
+                    left &= left - 1;
+                    self.lines[who] |= 1 << (self.maps[who][source] & 31);
                 }
             }
         }
@@ -182,8 +189,9 @@ impl Block for Dport {
         let word = |map: &[u8; SOURCES], from: u32| map[((at - from) / 4) as usize].into();
         Some(match at {
             ASKED..=0x100 => {
-                let n = (at - ASKED) / 4 % 3;
-                (self.asks[n as usize / 2] >> (32 * (n % 2))) as u32
+                let n = (at - ASKED) / 4;
+                let (who, n) = (n as usize / 3, n % 3);
+                (self.asks[who][n as usize / 2] >> (32 * (n % 2))) as u32
             }
             _ if (FIRST_MAP..FIRST_MAP + MAP).contains(&at) => word(&self.maps[0], FIRST_MAP),
             _ if (SECOND_MAP..SECOND_MAP + MAP).contains(&at) => word(&self.maps[1], SECOND_MAP),
@@ -236,6 +244,18 @@ mod tests {
         assert_eq!(dport.read(ASKED + 20, 0), Some(1 << 4));
         assert!(dport.ask(34, 1, 0));
         assert_eq!(dport.lines(0), 1 << 16);
+    }
+
+    #[test]
+    fn a_pin_asks_one_processor_and_not_the_other() {
+        let mut dport = Dport::new();
+        for map in [FIRST_MAP, SECOND_MAP] {
+            assert_eq!(dport.write(map + 4 * 22, 3, 0), Some(()));
+        }
+        assert!(dport.ask_one(1, 22, 2, 1));
+        assert_eq!([0, 1].map(|who| dport.lines(who)), [0, 1 << 3]);
+        assert_eq!(dport.read(ASKED, 0), Some(0));
+        assert_eq!(dport.read(ASKED + 12, 0), Some(1 << 22));
     }
 
     #[test]

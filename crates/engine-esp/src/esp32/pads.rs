@@ -102,7 +102,12 @@ impl Pads {
 
 impl Block for Pads {
     fn read(&mut self, at: u32, now: u64) -> Option<u32> {
-        self.kept.read(at, now)
+        match at {
+            // The levels of the pins as this part reads them: a program that
+            // has it drive them stops too.
+            0x24 => None,
+            _ => self.kept.read(at, now),
+        }
     }
 
     fn write(&mut self, at: u32, value: u32, now: u64) -> Option<()> {

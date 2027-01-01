@@ -165,6 +165,12 @@ impl Pins {
         self.reset();
     }
 
+    /// What the always-on part did to the pins is undone, with that part.
+    pub(crate) fn forget_pads(&mut self) {
+        self.pads = Pads::new();
+        self.set_on();
+    }
+
     /// Takes the voltage on a pin: a high level from three quarters of the
     /// supply on, a low one up to a quarter, and in between what it was.
     pub(crate) fn hear(&mut self, pin: usize, voltage: Option<Volt>) {
@@ -341,9 +347,14 @@ impl Pins {
         Some(())
     }
 
-    /// Whether a pin asks with the interrupt that is not held back.
-    pub(crate) fn shouts(&self) -> bool {
-        self.rings(16) != 0 || self.rings(14) != 0
+    /// Whether a pin asks each processor.
+    pub(crate) fn asks(&self) -> [bool; 2] {
+        [15, 13].map(|bit| self.rings(bit) != 0)
+    }
+
+    /// Whether one does with the interrupt that is not held back.
+    pub(crate) fn shouts(&self) -> [bool; 2] {
+        [16, 14].map(|bit| self.rings(bit) != 0)
     }
 }
 
@@ -410,10 +421,9 @@ impl Block for Pins {
         Some(())
     }
 
-    /// Whether a pin asks. Both processors hear the same line: which of them a
-    /// pin asks is for its program to look at.
+    /// Which of the processors they ask is not for this to say.
     fn asks(&self) -> bool {
-        self.rings(15) != 0 || self.rings(13) != 0
+        Self::asks(self) != [false; 2]
     }
 }
 
