@@ -772,7 +772,7 @@ fn build(place: Place, args: &Value, act: &mut Act) -> Result<String, String> {
     let hex = hex.unwrap_or_else(|| IDLE.to_owned());
     let program = parse_hex(&hex).map_err(|e| format!("the firmware, {named}: {e}"))?;
     let bytes = program.len() * 2;
-    let most = project.board.flash();
+    let most = project.board.largest();
     if bytes > most {
         let [name, _] = project.board.called();
         return Err(format!(

@@ -28,6 +28,8 @@ mod debug;
 mod decode;
 #[cfg(not(target_arch = "wasm32"))]
 mod doctor;
+#[cfg(test)]
+mod espressif;
 mod explain;
 mod facing;
 mod faults;
