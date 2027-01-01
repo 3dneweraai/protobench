@@ -23,6 +23,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+use protobench_project::Board;
+
 use crate::{
     firmware::{self, Written},
     libraries,
@@ -91,20 +93,20 @@ impl Shut {
 /// comes by standard input, and only the hex and what is known of its lines go
 /// to standard output, one after the other: what the tools say goes with their
 /// errors.
-fn script(written: Written) -> String {
+fn script(board: Board, written: Written) -> String {
     let source = written.file();
     let folder = source.rsplit_once('/').map_or(".", |(folder, _)| folder);
     format!(
         "mkdir -p {folder} && cat > {source} && {{ {}; }} 1>&2 && cat {} {}",
-        written.steps().join(" && "),
+        written.steps(board).join(" && "),
         written.hex(),
         written.elf()
     )
 }
 
 /// What is asked of Docker for one compile, of plain C or of a sketch.
-fn asked(name: &str, image: &str, written: Written) -> Vec<String> {
-    let script = script(written);
+fn asked(name: &str, image: &str, board: Board, written: Written) -> Vec<String> {
+    let script = script(board, written);
     let asked = [
         "run",
         "--rm",
@@ -192,18 +194,18 @@ fn next() -> String {
 type Told = (Ended, Vec<u8>, Vec<u8>);
 
 /// One compile in a container of its own.
-fn container(code: &str, written: Written) -> Result<Told, String> {
+fn container(board: Board, code: &str, written: Written) -> Result<Told, String> {
     let name = next();
     let image =
         std::env::var("PROTOBENCH_AVR_IMAGE").unwrap_or_else(|_| firmware::IMAGE.to_owned());
     let mut docker = Command::new("docker");
-    docker.args(asked(&name, &image, written));
+    docker.args(asked(&name, &image, board, written));
     within(docker, code, Rest::Container(&name), PATIENCE)
 }
 
 /// Compiles a program, in C or as a sketch, and answers its Intel HEX, and
 /// what the compiler had to say that was not an error.
-pub(super) fn compile(how: Shut, code: &str) -> Result<(String, String), String> {
+pub(super) fn compile(how: Shut, board: Board, code: &str) -> Result<(String, String), String> {
     if code.len() > SOURCE {
         return Err(format!(
             "the firmware is {} bytes of source, and {SOURCE} is the most that is compiled here",
@@ -212,8 +214,8 @@ pub(super) fn compile(how: Shut, code: &str) -> Result<(String, String), String>
     }
     let written = Written::of(code);
     let (work, (ended, hex, said)) = match how {
-        Shut::Container => (PathBuf::from(WORK), container(code, written)?),
-        Shut::Here => shut::compile(code, written)?,
+        Shut::Container => (PathBuf::from(WORK), container(board, code, written)?),
+        Shut::Here => shut::compile(board, code, written)?,
     };
     let said = String::from_utf8_lossy(&said);
     let work = work.as_path();
@@ -222,7 +224,7 @@ pub(super) fn compile(how: Shut, code: &str) -> Result<(String, String), String>
             let (hex, elf) = parted(&hex);
             let hex = String::from_utf8(hex.to_vec());
             let hex = hex.map_err(|_| "the compiler answered no program")?;
-            firmware::remember(code, &hex, elf);
+            firmware::remember(board, code, &hex, elf);
             Ok((hex, firmware::brief(&firmware::plain(&said, work))))
         }
         // What `timeout` and the kernel answer for one they stopped, and what
@@ -238,6 +240,7 @@ pub(super) fn compile(how: Shut, code: &str) -> Result<(String, String), String>
             Err(NO_CONTAINER.to_owned())
         }
         Ended::With(_) => Err(firmware::refused(
+            board,
             written,
             code,
             &said,
@@ -385,7 +388,7 @@ mod tests {
 
     #[test]
     fn a_compile_is_shut_in() {
-        let asked = asked("one", "image", Written::C);
+        let asked = asked("one", "image", Board::default(), Written::C);
         let has = |flag: &str, value: &str| {
             asked
                 .windows(2)
@@ -414,8 +417,8 @@ mod tests {
 
     #[test]
     fn a_sketch_is_shut_in_the_same_way() {
-        let c = asked("one", "image", Written::C);
-        let sketch = asked("one", "image", Written::Sketch);
+        let c = asked("one", "image", Board::default(), Written::C);
+        let sketch = asked("one", "image", Board::default(), Written::Sketch);
         // Only what runs inside is another thing: every limit is the same.
         assert_eq!(c[..c.len() - 1], sketch[..sketch.len() - 1]);
         let script = sketch.last().unwrap();
@@ -430,7 +433,7 @@ mod tests {
     #[ignore = "needs Docker, and the container of tools/avr-tools"]
     fn a_stranger_has_plain_c_and_a_sketch_compiled() {
         let c = "#include <avr/io.h>\nint main(void) { DDRB = 1 << PB5; for (;;) {} }\n";
-        let compile = |code: &str| compile(Shut::Container, code);
+        let compile = |code: &str| compile(Shut::Container, Board::default(), code);
         let (hex, _) = compile(c).unwrap();
         assert!(hex.trim_end().ends_with(":00000001FF"), "{hex}");
         let sketch = "#include <Servo.h>\nServo arm;\nvoid setup() { arm.attach(9); \
@@ -471,7 +474,11 @@ mod tests {
     fn source_that_is_too_long_is_not_sent_to_the_compiler() {
         let long = "/".repeat(SOURCE + 1);
         for shut in [Shut::Container, Shut::Here] {
-            assert!(compile(shut, &long).unwrap_err().contains("the most"));
+            assert!(
+                compile(shut, Board::default(), &long)
+                    .unwrap_err()
+                    .contains("the most")
+            );
         }
     }
 

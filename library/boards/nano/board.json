@@ -6,6 +6,7 @@
   "shopping": ["Arduino Nano with its pins soldered, and its USB cable", "Arduino Nano com os pinos soldados e o cabo USB"],
   "chip": "atmega328p",
   "clock": 16000000,
+  "program": {"flash": 30720, "ram": 2048, "fqbn": "arduino:avr:nano", "define": "ARDUINO_AVR_NANO", "variant": "eightanaloginputs"},
   "supply": {"volts": 5, "ohms": 0.05},
   "light": {"pin": "D13", "color": "yellow", "ohms": 1000},
   "usb": {"hears": "D1", "tells": "D0"},
