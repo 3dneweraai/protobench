@@ -37,7 +37,7 @@ fn labels<'a>(piece: &'a Piece, footprint: &Footprint) -> Vec<Label<'a>> {
     let (library, _) = piece.footprint.split_once(':').unwrap_or_default();
     let is_header = library.starts_with("Connector_Pin");
     let is_terminal = library.starts_with("TerminalBlock");
-    let is_module = library == "Protobench" && piece.reference != "A1";
+    let is_module = library == "Protobench" && piece.is_told && piece.reference != "A1";
     if piece.library == "Jumper" || !(is_header || is_terminal || is_module) {
         return Vec::new();
     }
