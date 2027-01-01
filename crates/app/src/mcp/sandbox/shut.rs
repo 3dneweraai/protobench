@@ -19,6 +19,8 @@ use std::{
 };
 
 use super::{Ended, NO_CONTAINER, PATIENCE, Rest, SECONDS, Told, next, script, within};
+use protobench_project::Board;
+
 use crate::firmware::Written;
 
 /// Bytes of memory each process of a compile may write to: the 384 MB a
@@ -216,8 +218,13 @@ fn command(before: &[String], asked: Vec<String>) -> Command {
 }
 
 /// One compile here: the folder it was in, which is gone, and how it ended.
-pub(super) fn compile(code: &str, written: Written) -> Result<(PathBuf, Told), String> {
-    compile_in(&[], &std::env::temp_dir(), &Tools::here(), code, written)
+pub(super) fn compile(
+    board: Board,
+    code: &str,
+    written: Written,
+) -> Result<(PathBuf, Told), String> {
+    let script = script(board, written);
+    compile_in(&[], &std::env::temp_dir(), &Tools::here(), code, &script)
 }
 
 /// A compile in a folder of its own under `root`. `before` is what the whole
@@ -227,11 +234,11 @@ fn compile_in(
     root: &Path,
     tools: &Tools,
     code: &str,
-    written: Written,
+    script: &str,
 ) -> Result<(PathBuf, Told), String> {
     let scratch = Scratch::new(root)?;
     let jobs = format!("arduino-cli compile --jobs {AT_ONCE} ");
-    let script = script(written).replace("arduino-cli compile ", &jobs);
+    let script = script.replace("arduino-cli compile ", &jobs);
     let asked = asked(scratch.name()?, tools, &script, &[]);
     let ended = within(command(before, asked), code, Rest::Group, PATIENCE)?;
     Ok((scratch.0.clone(), ended))
@@ -396,7 +403,7 @@ mod tests {
 
     #[test]
     fn a_sketch_is_compiled_by_two_at_once() {
-        let script = script(Written::Sketch);
+        let script = script(Board::default(), Written::Sketch);
         let jobs = format!("arduino-cli compile --jobs {AT_ONCE} ");
         // What the image names its command is what is looked for.
         assert!(script.contains("{ arduino-cli compile --fqbn"), "{script}");
@@ -454,8 +461,14 @@ mod tests {
     #[cfg(unix)]
     fn compiled(before: &[String], root: &Path, tools: &Tools, code: &str) -> (Ended, String) {
         let written = Written::of(code);
-        let (folder, (ended, wrote, said)) =
-            compile_in(before, root, tools, code, written).unwrap();
+        let (folder, (ended, wrote, said)) = compile_in(
+            before,
+            root,
+            tools,
+            code,
+            &script(Board::default(), written),
+        )
+        .unwrap();
         assert!(!folder.exists(), "{} was left", folder.display());
         let text = if ended == Ended::Well { wrote } else { said };
         (ended, String::from_utf8_lossy(&text).into_owned())

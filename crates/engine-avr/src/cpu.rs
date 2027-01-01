@@ -85,6 +85,8 @@ const MCUCR_KEPT: u8 = 0x70;
 const GROUPS: usize = 3;
 /// BREAK, which stops the chip for a debugger.
 const BREAK: u16 = 0x9598;
+/// A word of flash nothing was written to.
+const ERASED: u16 = 0xffff;
 
 /// A reset by the watchdog lasts one.
 const RESET: u64 = 1;
@@ -340,9 +342,17 @@ impl<C: Chip> Cpu<C> {
     }
 
     /// Every reset starts in the boot section from now on, and so does the
-    /// program, which has not begun.
-    pub(crate) fn boot(&mut self) {
-        (self.first, self.pc) = (C::BOOT, C::BOOT);
+    /// program, which has not begun. The section is this many bytes of the end
+    /// of the flash, as the fuses say.
+    pub(crate) fn boot(&mut self, bytes: usize) {
+        let first = C::FLASH - bytes / 2;
+        (self.first, self.pc) = (first, first);
+    }
+
+    /// Where the boot section starts, in words: as the board comes, unless it
+    /// was told.
+    fn boot_section(&self) -> usize {
+        if self.first == 0 { C::BOOT } else { self.first }
     }
 
     /// Power comes on: nothing is left of what was before, the EEPROM is as it
@@ -1795,10 +1805,10 @@ impl<C: Chip> Cpu<C> {
     /// SPM: the program writes to its own flash.
     #[cold]
     fn burn(&mut self) -> Result<(), Unsupported> {
-        if self.pc < C::BOOT {
+        if self.pc < self.boot_section() {
             return Err(format!(
                 "SPM outside the last {} bytes of the flash, where the chip of {} ignores it",
-                (C::FLASH - C::BOOT) * 2,
+                (C::FLASH - self.boot_section()) * 2,
                 C::BOARD
             ));
         }
@@ -1851,9 +1861,16 @@ impl<C: Chip> Cpu<C> {
         format!("{what}, by the instruction at {:#06x}", at * 2)
     }
 
-    /// The instruction it stopped before, once it is told to go on.
+    /// What it does at a word that has nothing to do: the instruction it
+    /// stopped before, once it is told to go on, and nothing at an erased word
+    /// of the boot section. A new Nano starts 1.5 KB before its bootloader, and
+    /// the chip runs over what is erased up to it.
     #[cold]
     fn passing(&self, at: usize) -> Option<Op> {
+        let is_before_a_bootloader = self.first != 0 && at >= self.first;
+        if is_before_a_bootloader && self.flash[at] == ERASED && !self.is_shut(at) {
+            return Some(Op::Nop);
+        }
         let goes = self.passed == self.cycles && self.stops.contains(&at) && !self.is_shut(at);
         goes.then(|| self.decoded(at)).flatten()
     }

@@ -1,6 +1,6 @@
 # `compare`
 
-Runs the program of a project on the real Uno at a port and on the simulated
+Runs the program of a project on the real board at a port and on the simulated
 one, and tells where they part and what most likely makes them.
 
 It takes a `path` and a `port`, as [`send`](send.md) does, and may take `ms`,

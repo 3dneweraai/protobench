@@ -6,7 +6,7 @@ pub struct Chip(pub [u8; 3]);
 
 /// The chips of the boards a person is likely to have, and which boards.
 const KNOWN: [(Chip, &str, &str); 13] = [
-    (Chip::UNO, "ATmega328P", "Arduino Uno"),
+    (Chip::UNO, "ATmega328P", "Arduino Uno or Nano"),
     (Chip([0x1e, 0x95, 0x14]), "ATmega328", ""),
     (Chip([0x1e, 0x95, 0x16]), "ATmega328PB", ""),
     (Chip([0x1e, 0x94, 0x06]), "ATmega168", ""),
@@ -22,7 +22,7 @@ const KNOWN: [(Chip, &str, &str); 13] = [
 ];
 
 impl Chip {
-    /// The `ATmega328P` of an Uno.
+    /// The `ATmega328P` of an Uno, and of a Nano.
     pub const UNO: Self = Self([0x1e, 0x95, 0x0f]);
 
     /// The name on it, when it is one of those a board is likely to have.

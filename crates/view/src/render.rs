@@ -110,6 +110,8 @@ pub struct Renderer {
     spinners: Vec<Vec3>,
     /// How many parts the scene has: wires count after them.
     parts: usize,
+    /// Whether the board is on the breadboard, and not beside it.
+    is_alone: bool,
     target: Option<Target>,
 }
 
@@ -227,6 +229,7 @@ impl Renderer {
             lamps: scene.lamps.iter().copied().take(MAX_LAMPS).collect(),
             spinners: scene.spinners.clone(),
             parts: scene.bodies.len(),
+            is_alone: scene.is_alone(),
             target: None,
         }
     }
@@ -237,6 +240,7 @@ impl Renderer {
         self.lamps = scene.lamps.iter().copied().take(MAX_LAMPS).collect();
         self.spinners.clone_from(&scene.spinners);
         self.parts = scene.bodies.len();
+        self.is_alone = scene.is_alone();
     }
 
     /// What is being carried over the bench, or nothing.
@@ -564,7 +568,7 @@ impl Renderer {
             below,
             right: right.extend(0.0),
             up: up.extend(0.0),
-            count: Vec4::new(count, fading, outlined, 0.0),
+            count: Vec4::new(count, fading, outlined, f32::from(u8::from(self.is_alone))),
             lamp_at,
             lamp_light,
             pressed,

@@ -19,8 +19,6 @@ const JMP: u16 = 0x940c;
 /// the interrupts, and `sei`.
 const START: [u16; 2] = [0x2411, 0xbe1f];
 const SEI: u16 = 0x9478;
-/// The flash without the bootloader, in words.
-const FREE: usize = 16 * 1_024 - 256;
 
 /// Where the registers are that tell what a program uses.
 const UCSR0B: u16 = 0xc1;
@@ -150,7 +148,7 @@ pub fn shadow(project: &Project, program: &[u16]) -> Result<Shadow, NoShadow> {
     let chip = built.avr().ok_or(NoShadow::Odd)?;
     let used = (2..PINS).filter_map(|number| used(chip, number, ways.is_used(number)));
     Ok(Shadow {
-        program: behind(program, timer)?,
+        program: behind(program, timer, project.board.flash() / 2)?,
         used: used.collect(),
     })
 }
@@ -177,10 +175,11 @@ fn used(chip: &Atmega328p, number: u8, is_wired: bool) -> Option<Used> {
     })
 }
 
-fn behind(program: &[u16], timer: &Timer) -> Result<Vec<u16>, NoShadow> {
+/// The shadow of a timer behind a program, in a board that takes `most` words.
+fn behind(program: &[u16], timer: &Timer, most: usize) -> Result<Vec<u16>, NoShadow> {
     let mut shadow = parse_hex(timer.shadow).map_err(|_| NoShadow::Odd)?;
     let base = program.len();
-    if base + shadow.len() > FREE {
+    if base + shadow.len() > most {
         return Err(NoShadow::Full);
     }
     let mut all = program.to_vec();

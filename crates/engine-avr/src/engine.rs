@@ -178,8 +178,15 @@ impl<C: Chip> Avr<C> {
     /// The chip fused as the one of an Uno is, with a bootloader: every reset,
     /// and power coming on, starts in the last 512 bytes of the flash and not
     /// at address 0. The program it was given has to have one there.
-    pub(crate) fn with_bootloader(mut self) -> Self {
-        self.cpu.boot();
+    pub(crate) fn with_bootloader(self) -> Self {
+        self.with_bootloader_of((C::FLASH - C::BOOT) * 2)
+    }
+
+    /// The same with this many bytes at the end of the flash for it.
+    pub(crate) fn with_bootloader_of(mut self, bytes: usize) -> Self {
+        let sizes = [512, 1_024, 2_048, 4_096, 8_192];
+        assert!(sizes.contains(&bytes) && bytes < C::FLASH, "{bytes}");
+        self.cpu.boot(bytes);
         self
     }
 

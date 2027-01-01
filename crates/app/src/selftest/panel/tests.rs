@@ -108,7 +108,7 @@ impl Desk {
 
     /// Whether the program of the bench, and nothing behind it, is on it.
     fn has_its_own(&self, app: &App) -> bool {
-        let own = Image::from_words(&app.sim.opened.program).unwrap();
+        let own = Image::from_words(protobench_flash::Way::UNO, &app.sim.opened.program).unwrap();
         self.0.borrow().board.flash().starts_with(own.bytes())
     }
 }

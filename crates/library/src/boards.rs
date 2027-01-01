@@ -5,23 +5,34 @@ use std::sync::LazyLock;
 use crate::Board;
 
 macro_rules! boards {
-    ($($id:literal),* $(,)?) => {
+    ($($id:literal $($drawn:ident)?),* $(,)?) => {
         /// The boards of our library, by the name each has in a project. The
         /// first is the one a project that names none is on.
         pub const OUR_BOARDS: &[&str] = &[$($id),*];
 
-        const FILES: &[&str] = &[
-            $(include_str!(concat!("../../../library/boards/", $id, "/board.json"))),*
-        ];
+        /// The `board.json` of each, and its `drawing.json`.
+        const FILES: &[(&str, Option<&str>)] = &[$((
+            include_str!(concat!("../../../library/boards/", $id, "/board.json")),
+            boards!(@ $id $($drawn)?),
+        )),*];
+    };
+    (@ $id:literal) => { None };
+    (@ $id:literal drawn) => {
+        Some(include_str!(concat!("../../../library/boards/", $id, "/drawing.json")))
     };
 }
 
-// A board is added by its folder and by its line here.
-boards!["uno", "nano"];
+// A board is added by its folder and by its line here. One that stands on the
+// breadboard is `drawn` from its folder.
+boards!["uno", "nano" drawn];
 
 static BOARDS: LazyLock<Vec<Board>> = LazyLock::new(|| {
-    let read = |(id, text): (&&str, &&str)| {
-        Board::read(text).unwrap_or_else(|wrong| panic!("the board `{id}` of ours: {wrong}"))
+    let read = |(id, (text, drawing)): (&&str, &(&str, Option<&str>))| {
+        let board = Board::read(text).and_then(|board| match drawing {
+            Some(drawing) => board.drawn(drawing),
+            None => Ok(board),
+        });
+        board.unwrap_or_else(|wrong| panic!("the board `{id}` of ours: {wrong}"))
     };
     OUR_BOARDS.iter().zip(FILES).map(read).collect()
 });
@@ -45,6 +56,10 @@ mod tests {
         assert_eq!(our_boards().len(), OUR_BOARDS.len());
         for (board, id) in our_boards().iter().zip(OUR_BOARDS) {
             assert_eq!(board.id, *id);
+            // What each has printed on it is found by its name.
+            assert!(!crate::OURS.contains(id), "{id} is a part too");
+            let stands = matches!(board.stands, crate::OnDesk::Breadboard(_));
+            assert_eq!(board.drawing.is_some(), stands, "{id}");
         }
     }
 

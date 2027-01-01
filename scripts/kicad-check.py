@@ -99,7 +99,8 @@ for sheet in sheets:
     # What a browser gives in one file is what is in the folder.
     with zipfile.ZipFile(sheet.parent / "all.zip") as inside:
         for entry in inside.infolist():
-            file = sheet.parent / pathlib.PurePosixPath(entry.filename).name
+            # Its folder is told in the ZIP, and is the one it is in here.
+            file = sheet.parent.joinpath(*pathlib.PurePosixPath(entry.filename).parts[1:])
             if inside.read(entry) != file.read_bytes():
                 problems.append(f"{name}: {entry.filename} is not the same in the ZIP")
         if len(inside.infolist()) < 4:
