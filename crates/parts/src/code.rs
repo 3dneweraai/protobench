@@ -11,6 +11,7 @@ mod block;
 mod face;
 mod globals;
 mod legs;
+mod shift;
 #[cfg(test)]
 mod tests;
 
@@ -142,6 +143,9 @@ struct Calls {
     take: Option<TypedFunc<(i64, i32), i32>>,
     give: Option<TypedFunc<i64, i32>>,
     released: Option<TypedFunc<i64, ()>>,
+    selected: Option<TypedFunc<i64, i32>>,
+    swap: Option<TypedFunc<(i64, i32), i32>>,
+    deselected: Option<TypedFunc<i64, ()>>,
     pressed: Option<TypedFunc<(i64, i32, i32), ()>>,
     wake: Option<TypedFunc<i64, ()>>,
     pass: Option<TypedFunc<(i64, f64), ()>>,
@@ -326,6 +330,14 @@ impl Guest {
             take: call_of(&store, instance, "take", hears_i2c)?,
             give: call_of(&store, instance, "give", hears_i2c)?,
             released: call_of(&store, instance, "released", false)?,
+            selected: call_of(&store, instance, "selected", false)?,
+            swap: call_of(
+                &store,
+                instance,
+                "swap",
+                hears(|ear| matches!(ear, Ear::Spi { .. })),
+            )?,
+            deselected: call_of(&store, instance, "deselected", false)?,
             wake: call_of(
                 &store,
                 instance,

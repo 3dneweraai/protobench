@@ -8,7 +8,7 @@ use serde::Deserialize;
 
 use crate::{
     Leg,
-    package::{OnBus, Which},
+    package::{OnBus, OnSpi, Which},
 };
 
 /// The version of what a module and the bench say to each other. A module says
@@ -17,6 +17,9 @@ pub const INTERFACE: u32 = 1;
 
 /// The most voltages a part can hear leave where they are nothing to it.
 const LEAVES: usize = 8;
+
+/// The most bits of a word on SPI.
+const WORD: u8 = 16;
 
 /// The longest the wire of a burst rests before its end, in seconds.
 const RESTS: f64 = 0.1;
@@ -117,6 +120,18 @@ pub enum Ear {
     /// The talk on an I²C bus, at the address and by the legs the part has
     /// on it.
     I2c(OnBus),
+    /// The words on an SPI bus, by the legs the part has on it. It takes a bit
+    /// as the clock rises and sends the next as it falls, the highest first.
+    Spi {
+        /// The legs.
+        bus: OnSpi,
+        /// How many bits make a word, up to 16.
+        bits: u8,
+        /// When its inputs are high.
+        at: Threshold,
+        /// What it sends a 1 as, in volts. `None` for its supply.
+        gives: Option<f64>,
+    },
 }
 
 /// When a leg counts as high: from the second up, until it is down to the
@@ -219,6 +234,12 @@ enum WrittenEar {
         rests: f64,
     },
     I2c {},
+    Spi {
+        bits: Option<u8>,
+        volts: Option<Marks>,
+        share: Option<Marks>,
+        gives: Option<f64>,
+    },
 }
 
 /// One mark, or one to go down by and one to go up by.
@@ -273,6 +294,7 @@ impl Written {
         wasm: Option<&[u8]>,
         legs: &[Leg],
         bus: Option<&OnBus>,
+        spi: Option<&OnSpi>,
     ) -> Result<Code, String> {
         let Some(wasm) = wasm else {
             return Err("`code` is told, and there is no `code.wasm` beside it".into());
@@ -336,6 +358,31 @@ impl Written {
                     (Some(bus), Some(_)) => Ear::I2c(bus.clone()),
                     _ => return Err("one that hears `i2c` says `i2c` and `fed`".into()),
                 },
+                WrittenEar::Spi {
+                    bits,
+                    volts,
+                    share,
+                    gives,
+                } => {
+                    let (Some(bus), Some(_)) = (spi, fed) else {
+                        return Err("one that hears `spi` says `spi` and `fed`".into());
+                    };
+                    let bits = bits.unwrap_or(8);
+                    if !(1..=WORD).contains(&bits) {
+                        return Err(format!(
+                            "a word on `spi` has 1 to {WORD} `bits`, not {bits}"
+                        ));
+                    }
+                    if gives.is_some_and(|gives| !(gives > 0.0 && gives.is_finite())) {
+                        return Err("what `spi` `gives` is above 0 volts".into());
+                    }
+                    Ear::Spi {
+                        bus: *bus,
+                        bits,
+                        at: threshold(*volts, *share, true)?,
+                        gives: *gives,
+                    }
+                }
             })
         };
         let hears: Vec<Ear> = self.hears.iter().map(ear).collect::<Result<_, _>>()?;
@@ -343,8 +390,28 @@ impl Written {
         if same(|ear| matches!(ear, Ear::Step { .. }))
             || same(|ear| matches!(ear, Ear::Pulses { .. }))
             || same(|ear| matches!(ear, Ear::I2c(_)))
+            || same(|ear| matches!(ear, Ear::Spi { .. }))
         {
-            return Err("it hears one `step`, one `pulses` and one `i2c` at most".into());
+            let most = "it hears one `step`, one `pulses`, one `i2c` and one `spi` at most";
+            return Err(most.into());
+        }
+        // A leg is high at one voltage, and not at one for each that hears it.
+        let is_heard = |bus: &OnSpi| {
+            let level = |ear: &Ear| match ear {
+                Ear::Level { leg, .. } => bus.hears().find(|one| one == leg),
+                _ => None,
+            };
+            hears.iter().find_map(level)
+        };
+        let twice = hears.iter().find_map(|ear| match ear {
+            Ear::Spi { bus, .. } => is_heard(bus),
+            _ => None,
+        });
+        if let Some(leg) = twice {
+            return Err(format!(
+                "`{}` is a wire of `spi`, which hears it: it needs no `level`",
+                legs[leg].name
+            ));
         }
         if hears
             .iter()
@@ -382,7 +449,7 @@ mod tests {
         let legs = ["VCC", "OUT", "GND"].map(|name| format!("{{\"name\": \"{name}\"}}"));
         let legs: Vec<Leg> = serde_json::from_str(&format!("[{}]", legs.join(", "))).unwrap();
         let written = serde_json::from_str::<Written>(code).map_err(|wrong| wrong.to_string())?;
-        written.read(Some(b"code"), &legs, None)
+        written.read(Some(b"code"), &legs, None, None)
     }
 
     #[test]
@@ -406,5 +473,56 @@ mod tests {
         }
         let wrong = read(r#"{"interface": 1, "hears": [{"held": {"leg": "A"}}]}"#).unwrap_err();
         assert!(wrong.contains("`A`"), "{wrong}");
+    }
+
+    /// One that hears SPI, on a part whose legs on it are these.
+    fn on_spi(hears: &str) -> Result<Code, String> {
+        let names = ["VCC", "SCK", "GND", "MISO", "MOSI", "CS"];
+        let legs = names.map(|name| format!("{{\"name\": \"{name}\"}}"));
+        let legs: Vec<Leg> = serde_json::from_str(&format!("[{}]", legs.join(", "))).unwrap();
+        let fed = r#""fed": {"by": "VCC", "against": "GND", "volts": 3}"#;
+        let code = format!(r#"{{"interface": 1, {fed}, "hears": [{hears}]}}"#);
+        let bus = OnSpi {
+            sck: 1,
+            mosi: Some(4),
+            miso: Some(3),
+            cs: Some(5),
+        };
+        let written = serde_json::from_str::<Written>(&code).map_err(|wrong| wrong.to_string())?;
+        written.read(Some(b"code"), &legs, None, Some(&bus))
+    }
+
+    #[test]
+    fn what_hears_spi_says_how_long_a_word_is() {
+        let hears = |ear: &str| on_spi(ear).unwrap().hears;
+        let [Ear::Spi { bits, gives, .. }] = hears(r#"{"spi": {"volts": [0.8, 2]}}"#)[..] else {
+            panic!("it hears something else");
+        };
+        assert_eq!((bits, gives), (8, None));
+        let long = hears(r#"{"spi": {"bits": 16, "share": [0.3, 0.7], "gives": 3.3}}"#);
+        assert!(matches!(long[..], [Ear::Spi { bits: 16, .. }]));
+        // What tells a command from what goes with it is heard beside it.
+        assert!(
+            on_spi(r#"{"spi": {"volts": 1.5}}, {"level": {"leg": "MISO", "volts": 1.5}}"#).is_ok()
+        );
+        for (ear, told) in [
+            (r#"{"spi": {}}"#, "`volts` or by `share`"),
+            (r#"{"spi": {"volts": 1.5, "bits": 0}}"#, "1 to 16"),
+            (r#"{"spi": {"volts": 1.5, "bits": 17}}"#, "1 to 16"),
+            (r#"{"spi": {"volts": 1.5, "gives": 0}}"#, "`gives`"),
+            (
+                r#"{"spi": {"volts": 1.5}}, {"spi": {"volts": 1.5}}"#,
+                "one `spi`",
+            ),
+            (
+                r#"{"spi": {"volts": 1.5}}, {"level": {"leg": "CS", "volts": 1.5}}"#,
+                "`CS` is a wire of `spi`",
+            ),
+        ] {
+            let wrong = on_spi(ear).unwrap_err();
+            assert!(wrong.contains(told), "{ear}: {wrong}");
+        }
+        let wrong = read(r#"{"interface": 1, "hears": [{"spi": {"volts": 1.5}}]}"#).unwrap_err();
+        assert!(wrong.contains("says `spi`"), "{wrong}");
     }
 }

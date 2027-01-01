@@ -40,6 +40,7 @@ Only `interface` has to be there.
   | `step` | The voltage `between` two legs moved by so many `volts` | `stepped` |
   | `pulses` | How long each pulse on a `leg` was, all of them once the wire is low for `rests` seconds; `volts` or `share` as above | `burst` |
   | `i2c` | A talk on the bus, at the address in the `i2c` of the part | `called`, `take`, `give`, `released` |
+  | `spi` | The words on an SPI bus, by the legs in the `spi` of the part; `volts` or `share` as above | `selected`, `swap`, `deselected` |
   | `held` | Something began to hold a `leg`, or let go of it. One that nothing holds is at no voltage at all, which the block says as 0. Any number of them; all start let go of, and are told again when power comes. | `held` |
   | `leaves` | A voltage is not between the two the part said last, where it is nothing to it: that of a `leg`; that `between` two; or of a `pull`, how far that leg stays below what the part pulls it to, which by the ohms of that is how much goes out of it. The bench compares and the part is not called, however often it moves. Up to 8 of them; one call for all that moved together. | `wake` |
   | `volts` | The voltage of a `leg` changed, however little | `moved` |
@@ -60,6 +61,28 @@ Only `interface` has to be there.
   is called for its own address only. Up to 6 legs; a part is refused if two ways
   of wiring them make the same address, or if one makes an address outside of
   0x08 to 0x77.
+  The legs of a part on an SPI bus are the `spi` of `part.json`, beside `code`:
+
+  ```json
+  "spi": {"sck": "SCK", "mosi": "SDI", "miso": "SDO", "cs": "CS"}
+  ```
+
+  One that is only told things has no `miso`, one that only tells has no `mosi`,
+  and one with no `cs` is talked to for as long as it has power. The ear,
+  `{"spi": {"bits": 8, "volts": [0.8, 2], "gives": 3.3}}`, says how many `bits`
+  make a word, from 1 to 16 and 8 when it is not told, and what it sends a 1 as,
+  in volts: its supply when it is not told. With `bits` at 1 the part says each
+  bit it sends knowing all that came before it, as a converter does that is told
+  what to measure in the same word it answers in; it is called that much more.
+
+  The bench takes a bit as the clock rises and sends the next one as it falls,
+  the highest first, which are the modes 0 and 3 of SPI. It does not hear the
+  modes 1 and 2. What is sent moves `after` the clock, so one that is clocked
+  faster than it can answer is read wrong, as a real one is. The bench holds
+  `miso` while the part is selected and lets go of it after; the code leaves that
+  leg alone. The legs it hears need no `level`, and one is refused; another leg,
+  such as the one that tells a command from what goes with it, is a `level` like
+  any other, told before the word it goes with.
 - `passes`: it does something as time goes by, once a millisecond. What its
   branches resist changes only there.
 - `after`: how many seconds after something changes its legs move, as a chip
@@ -109,6 +132,9 @@ what `code` says it hears.
 | `take(at: i64, byte: i32) -> i32` | A byte came; 0 refuses it |
 | `give(at: i64) -> i32` | The next byte for who reads |
 | `released(at: i64)` | Who called it is done |
+| `selected(at: i64) -> i32` | Its `cs` went low: the first word it sends. Without this it sends ones. |
+| `swap(at: i64, word: i32) -> i32` | A word came: the next one it sends |
+| `deselected(at: i64)` | Its `cs` went high. A word that was cut short is forgotten. |
 | `pressed(at: i64, key: i32, is_down: i32)` | A hand holds down one of its `keys`, or lets go of it; told by its place among them, from 0 |
 | `wake(at: i64)` | The time it asked for came, or a voltage it hears leave did before it. What it asked for is over by then: it asks again. |
 | `pass(span: i64, volts: f64)` | So much time went by, with so many volts across the first of its branches |

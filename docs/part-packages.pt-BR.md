@@ -85,6 +85,7 @@ chama o módulo com algo inteiro:
 | `leaves` | Uma tensão saiu de onde a peça disse que ela não é nada |
 | `volts` | Toda mudança: o ouvido cru, para o que os outros não dizem |
 | `i2c` | Um byte de uma conversa no endereço dele, e o começo e o fim dela |
+| `spi` | Uma palavra no barramento enquanto ela está selecionada, e quando passa a estar e deixa de estar |
 | `pulses` | Todos os pulsos de uma rajada, quando o fio descansa |
 
 Energia que chega ou vai embora é sempre avisada. Um protocolo novo é um ouvido
@@ -180,7 +181,7 @@ uma soma.
 
 | O quê | Como entra |
 | --- | --- |
-| SPI | Um ouvido, `spi`: a peça é escolhida, chegou um byte com o nível da perna que separa comando de dado, e o byte que volta; ela é solta. Bytes que não pedem resposta chegam muitos de uma vez, como os pulsos. |
+| SPI | Pronto: um ouvido, `spi`. A peça é selecionada, chegou uma palavra de 1 a 16 bits e a seguinte volta, e ela é solta. A perna que separa comando de dado é um `level`. Palavras que não pedem resposta podem chegar muitas de uma vez, como os pulsos: isso não está feito. |
 | Uma tela colorida, de 240 por 320, desenhada depressa | Uma imagem na memória da própria peça, 150 KiB do 1 MiB, dois bytes por ponto. O bloco diz onde ela está e quantas vezes mudou, e a janela a lê uma vez por imagem que desenha, nunca a cada byte. |
 | O que dura sem energia, como a hora de um relógio | Feito: a memória de uma peça não se apaga quando a energia vai embora, e a peça apaga em `fed` o que ela esquece. Faz parte da execução e volta no tempo com ela. |
 | A data | Feito: um ajuste da peça com `"unit": "date"`, guardado no projeto, em segundos inteiros desde 2000 pra quem o lê numa fórmula ou no código. O relógio do computador nunca entra, ou a execução não seria a mesma duas vezes. |

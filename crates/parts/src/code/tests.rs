@@ -1,7 +1,7 @@
 use protobench_contracts::{
     Drive, Engine, EngineError, Input, Ohm, Output, PinId, Span, State, Time, Volt,
 };
-use protobench_library::{Across, Code, Ear, Face, Fed, OnBus, Threshold};
+use protobench_library::{Across, Code, Ear, Face, Fed, OnBus, OnSpi, Threshold};
 
 use super::{Coded, EACH, MODULE};
 use crate::works::Works;
@@ -718,4 +718,199 @@ fn its_address_is_what_its_legs_make_it_as_the_bus_starts() {
     wires.at = at;
     assert!(wires.sends(0x69));
     assert!(!wires.calls(0x69));
+}
+
+/// Sends 0x5a to whoever selects it, and then one more than each word that
+/// came. At 8 it counts how often it was let go.
+const ONE_MORE: &str = "
+    (func (export \"selected\") (param i64) (result i32) (i32.const 0x5a))
+    (func (export \"swap\") (param i64 i32) (result i32)
+      (i32.add (local.get 1) (i32.const 1)))
+    (func (export \"deselected\") (param i64)
+      (i32.store (i32.const 8) (i32.add (i32.load (i32.const 8)) (i32.const 1))))
+    (func (export \"wake\") (param i64) (i64.store (i32.const 1432) (i64.const -1)))";
+
+/// A part on an SPI bus, by the one that talks to it: VCC, SCK, GND, MISO, MOSI
+/// and CS are its legs.
+struct Talks {
+    coded: Coded,
+    engine: Box<dyn Engine>,
+    at: u64,
+    /// What MISO is at, in volts. `None` while nothing holds it.
+    miso: Option<f64>,
+}
+
+impl Talks {
+    const SCK: u16 = 1;
+    const MISO: u16 = 3;
+    const MOSI: u16 = 4;
+    const CS: u16 = 5;
+    /// From one change of a wire to the next, and from the clock to MISO.
+    const STEP: u64 = 100_000;
+    const AFTER: u64 = 30_000;
+
+    fn new(body: &str, bits: u8, has_cs: bool) -> Self {
+        let bus = OnSpi {
+            sck: Self::SCK.into(),
+            mosi: Some(Self::MOSI.into()),
+            miso: Some(Self::MISO.into()),
+            cs: has_cs.then_some(Self::CS.into()),
+        };
+        let ear = Ear::Spi {
+            bus,
+            bits,
+            at: Threshold::Volts([0.8, 2.0]),
+            gives: Some(3.3),
+        };
+        let code: &'static Code = Box::leak(Box::new(Code {
+            after: 30e-9,
+            ..code(body, vec![ear], false).clone()
+        }));
+        let coded = Coded::with("one", code, 6, &[], 0).unwrap();
+        let engine = coded.engine().unwrap();
+        let mut talks = Self {
+            coded,
+            engine,
+            at: 0,
+            miso: None,
+        };
+        talks.to(Self::CS, 3.3);
+        talks.to(0, 5.0);
+        talks
+    }
+
+    /// Takes a wire somewhere. What the part does to MISO comes as late as it
+    /// says, and not before.
+    fn to(&mut self, leg: u16, to: f64) {
+        volts(&mut *self.engine, self.at, leg, to).unwrap();
+        let early = runs(&mut *self.engine, self.at + Self::AFTER - 1).unwrap();
+        assert_eq!(early, []);
+        self.at += Self::STEP;
+        for one in runs(&mut *self.engine, self.at).unwrap() {
+            let Output::Drive { pin, drive } = one else {
+                panic!("{one:?}");
+            };
+            assert_eq!(pin, PinId(Self::MISO));
+            self.miso = match drive {
+                Drive::Source { voltage, .. } => Some(voltage.0),
+                Drive::HighZ => None,
+            };
+        }
+    }
+
+    /// Sends the lowest `bits` of `word`, and answers what came meanwhile.
+    fn swaps(&mut self, word: u16, bits: u8) -> u16 {
+        (0..bits).rev().fold(0, |all, bit| {
+            self.to(Self::MOSI, if word >> bit & 1 == 1 { 3.3 } else { 0.0 });
+            let miso = self.miso.expect("it holds MISO while it is selected");
+            self.to(Self::SCK, 3.3);
+            self.to(Self::SCK, 0.0);
+            all << 1 | u16::from(miso > 1.0)
+        })
+    }
+
+    fn let_go(&self) -> u8 {
+        let guest = super::lock(&self.coded.guest);
+        super::number::<4>(guest.memory.data(&guest.store), 8)[0]
+    }
+}
+
+#[test]
+fn a_part_on_spi_takes_a_word_and_sends_another() {
+    let mut talks = Talks::new(ONE_MORE, 8, true);
+    // While it is not selected it hears nothing, and holds nothing.
+    talks.to(Talks::SCK, 3.3);
+    talks.to(Talks::SCK, 0.0);
+    assert_eq!(talks.miso, None);
+    talks.to(Talks::CS, 0.0);
+    assert_eq!(talks.swaps(0x3c, 8), 0x5a);
+    assert_eq!(talks.swaps(0xf0, 8), 0x3d);
+    assert_eq!(talks.swaps(0, 8), 0xf1);
+    // What it sends a 1 as is its own, and not the 5 V it is fed.
+    talks.swaps(0xfe, 8);
+    assert_eq!(talks.miso, Some(3.3));
+    assert_eq!(talks.let_go(), 0);
+    talks.to(Talks::CS, 3.3);
+    assert_eq!((talks.miso, talks.let_go()), (None, 1));
+}
+
+#[test]
+fn a_word_that_was_cut_short_is_forgotten() {
+    let mut talks = Talks::new(ONE_MORE, 8, true);
+    talks.to(Talks::CS, 0.0);
+    talks.swaps(0b111, 3);
+    talks.to(Talks::CS, 3.3);
+    talks.to(Talks::CS, 0.0);
+    assert_eq!(talks.swaps(0x10, 8), 0x5a);
+    assert_eq!(talks.swaps(0, 8), 0x11);
+    // And so it is when its power goes, which lets go of MISO at once and is no
+    // end of a talk.
+    talks.swaps(0b1, 1);
+    volts(&mut *talks.engine, talks.at, 0, 0.0).unwrap();
+    let pin = PinId(Talks::MISO);
+    let drive = Drive::HighZ;
+    let gone = runs(&mut *talks.engine, talks.at).unwrap();
+    assert_eq!(gone, [Output::Drive { pin, drive }]);
+    assert_eq!(talks.let_go(), 1);
+    talks.to(0, 5.0);
+    assert_eq!(talks.swaps(0x20, 8), 0x5a);
+}
+
+#[test]
+fn a_word_has_as_many_bits_as_it_says() {
+    let mut talks = Talks::new(ONE_MORE, 12, true);
+    talks.to(Talks::CS, 0.0);
+    assert_eq!(talks.swaps(0xabc, 12), 0x05a);
+    assert_eq!(talks.swaps(0, 12), 0xabd);
+    // With one, it is asked what comes next at each bit: here the opposite of
+    // the one that came.
+    let mut talks = Talks::new(ONE_MORE, 1, true);
+    talks.to(Talks::CS, 0.0);
+    assert_eq!(talks.swaps(0b1011_0010, 8), 0b0010_0110);
+}
+
+#[test]
+fn a_part_on_spi_with_no_select_is_always_talked_to() {
+    let mut talks = Talks::new(ONE_MORE, 8, false);
+    assert_eq!(talks.swaps(0x41, 8), 0x5a);
+    assert_eq!(talks.swaps(0, 8), 0x42);
+}
+
+#[test]
+fn a_talk_on_spi_goes_back_in_time_from_the_middle_of_a_word() {
+    let mut talks = Talks::new(ONE_MORE, 8, true);
+    talks.to(Talks::CS, 0.0);
+    talks.swaps(0x3c, 8);
+    let first = talks.swaps(0xa, 4);
+    let (mut state, at, miso) = (Vec::new(), talks.at, talks.miso);
+    talks.coded.save(&mut state);
+    talks.engine.snapshot(&mut state).unwrap();
+    let rest = |talks: &mut Talks| [talks.swaps(0x5, 4), talks.swaps(0, 8)];
+    let then = rest(&mut talks);
+    assert_eq!((first << 4 | then[0], then[1]), (0x3d, 0xa6));
+    talks.to(Talks::CS, 3.3);
+    let mut from = &state[..];
+    talks.coded.restore(&mut from).unwrap();
+    talks.engine.rewind(&mut from).unwrap();
+    assert_eq!(from.len(), 0);
+    (talks.at, talks.miso) = (at, miso);
+    assert_eq!(rest(&mut talks), then);
+}
+
+#[test]
+fn one_on_spi_that_takes_no_word_is_refused() {
+    let bus = OnSpi {
+        sck: 1,
+        mosi: Some(3),
+        miso: None,
+        cs: None,
+    };
+    let ear = Ear::Spi {
+        bus,
+        bits: 8,
+        at: Threshold::Volts([0.8, 2.0]),
+        gives: None,
+    };
+    let deaf = Coded::with("one", code("", vec![ear], false), 4, &[], 0).unwrap_err();
+    assert!(deaf.contains("`swap`"), "{deaf}");
 }

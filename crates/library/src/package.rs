@@ -123,6 +123,8 @@ pub struct Package {
     pub reversed: Option<Reversed>,
     /// Who it is on an I²C bus, where it is on one.
     pub i2c: Option<OnBus>,
+    /// Its legs on an SPI bus, if it is on one.
+    pub spi: Option<OnSpi>,
     /// Which of its legs have to be joined for it to do anything.
     pub must_join: Vec<Group>,
     /// What it is there to do, the usual first, and what each takes.
@@ -271,6 +273,27 @@ impl OnBus {
         let high = self.adds.iter().filter(|(leg, _)| is_high(*leg));
         // Every sum there can be was looked at as it was read.
         high.fold(self.address, |all, (_, adds)| all.wrapping_add(*adds))
+    }
+}
+
+/// The legs a part is on an SPI bus by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OnSpi {
+    /// Its leg for the clock.
+    pub sck: usize,
+    /// Its leg for what it is sent, if it is sent anything.
+    pub mosi: Option<usize>,
+    /// Its leg for what it sends, if it sends anything.
+    pub miso: Option<usize>,
+    /// Its leg that is low while it is the one that is talked to. One with none
+    /// always is.
+    pub cs: Option<usize>,
+}
+
+impl OnSpi {
+    /// The legs it hears: all but the one it sends by.
+    pub fn hears(&self) -> impl Iterator<Item = usize> + use<> {
+        [Some(self.sck), self.mosi, self.cs].into_iter().flatten()
     }
 }
 
@@ -819,6 +842,7 @@ struct Written {
     takes_by: Option<usize>,
     reversed: Option<Reversed>,
     i2c: Option<WrittenBus>,
+    spi: Option<WrittenSpi>,
     #[serde(default)]
     must_join: Vec<WrittenGroup>,
     deeds: Vec<WrittenDeed>,
@@ -1003,6 +1027,40 @@ impl WrittenBus {
             sda,
             scl,
         })
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WrittenSpi {
+    sck: Which,
+    mosi: Option<Which>,
+    miso: Option<Which>,
+    cs: Option<Which>,
+}
+
+impl WrittenSpi {
+    fn read(&self, legs: &[Leg]) -> Result<OnSpi, String> {
+        let among = |which: &Option<Which>| {
+            let leg = which.as_ref().map(|which| which.among(legs));
+            leg.transpose()
+        };
+        let bus = OnSpi {
+            sck: self.sck.among(legs)?,
+            mosi: among(&self.mosi)?,
+            miso: among(&self.miso)?,
+            cs: among(&self.cs)?,
+        };
+        if bus.mosi.is_none() && bus.miso.is_none() {
+            return Err("one on `spi` has a `mosi` or a `miso`".into());
+        }
+        let mut all = BTreeSet::new();
+        for leg in bus.hears().chain(bus.miso) {
+            if !all.insert(leg) {
+                return Err(format!("`{}` is two wires of `spi`", legs[leg].name));
+            }
+        }
+        Ok(bus)
     }
 }
 
@@ -1218,9 +1276,10 @@ impl Package {
         let bits = written.bits.iter().map(|leg| leg.among(&legs));
         let bits = bits.collect::<Result<_, _>>()?;
         let i2c = written.i2c.map(|bus| bus.read(&legs)).transpose()?;
+        let spi = written.spi.map(|bus| bus.read(&legs)).transpose()?;
         let code = written.code;
         let code = code.map(|code| {
-            let mut code = code.read(files.code, &legs, i2c.as_ref())?;
+            let mut code = code.read(files.code, &legs, i2c.as_ref(), spi.as_ref())?;
             code.keys = keys.is_heard;
             Ok::<_, String>(code)
         });
@@ -1274,6 +1333,7 @@ impl Package {
             heavy: (0..legs.len()).filter(|n| legs[*n].heavy).collect(),
             reversed: written.reversed,
             i2c,
+            spi,
             code,
             must_join,
             deeds,
@@ -1611,6 +1671,17 @@ mod tests {
                 "\"i2c\": {\"address\": \"0x20\", \"sda\": 2, \"scl\": 3, \"adds\": {\"A0\": 1}}, \"stands\"",
                 "no leg is called `A0`",
             ),
+            (
+                "\"stands\"",
+                "\"spi\": {\"sck\": 1, \"cs\": 2}, \"stands\"",
+                "a `mosi` or a `miso`",
+            ),
+            (
+                "\"stands\"",
+                "\"spi\": {\"sck\": 1, \"mosi\": 2, \"miso\": 2}, \"stands\"",
+                "two wires of `spi`",
+            ),
+            ("\"stands\"", "\"spi\": {\"mosi\": 2}, \"stands\"", "`sck`"),
         ] {
             let wrong = with(changed, to).unwrap_err();
             assert!(wrong.contains(told), "{to}: {wrong}");
