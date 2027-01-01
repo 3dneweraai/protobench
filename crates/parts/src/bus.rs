@@ -41,6 +41,16 @@ pub trait Device: fmt::Debug + Send {
     /// Whether this address, of 7 bits, is its own.
     fn answers(&self, address: u8) -> bool;
 
+    /// Whether it answers a call at its own address: one that is busy with
+    /// something else may not, and is to the master as one that is not there.
+    ///
+    /// # Errors
+    ///
+    /// Returns why it goes no further.
+    fn is_listening(&mut self, _at: Time, _reads: bool) -> Result<bool, EngineError> {
+        Ok(true)
+    }
+
     /// A master called it; `reads` if to read from it.
     ///
     /// # Errors
@@ -301,7 +311,7 @@ impl<D: Device> I2c<D> {
             State::Hears { .. } if self.bits < 8 => {}
             State::Hears { address: true } => {
                 let (address, reads) = (self.shift >> 1, self.shift & 1 == 1);
-                if self.device.answers(address) {
+                if self.device.answers(address) && self.device.is_listening(at, reads)? {
                     self.called = true;
                     self.device.called(at, reads)?;
                     self.drive(at, true);
