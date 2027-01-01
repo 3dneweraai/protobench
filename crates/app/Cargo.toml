@@ -23,6 +23,7 @@ protobench-core.workspace = true
 protobench-engine-avr.workspace = true
 protobench-flash.workspace = true
 protobench-instruments.workspace = true
+protobench-library.workspace = true
 protobench-pcb.workspace = true
 protobench-project.workspace = true
 protobench-publish.workspace = true

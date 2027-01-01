@@ -48,7 +48,7 @@ fn what_is_copied_is_the_same_in_both_languages() {
 #[test]
 fn the_scenario_passes_and_fails_as_it_is_told() {
     let blocks = blocks(GUIDES[0]);
-    let [scenario, workflow, _, failure, _] = &blocks[..] else {
+    let [scenario, workflow, _, failure, _, key] = &blocks[..] else {
         panic!("{blocks:#?}")
     };
     assert!(tried(scenario).is_passed(), "{scenario}");
@@ -62,4 +62,6 @@ fn the_scenario_passes_and_fails_as_it_is_told() {
     let commit = commit.lines().next().unwrap();
     assert_eq!(commit.len(), 40, "{commit}");
     assert!(commit.chars().all(|c| c.is_ascii_hexdigit()), "{commit}");
+    // The name the program looks for the key of a private library by.
+    assert!(key.contains(" PROTOBENCH_LIBRARY_TOKEN: "), "{key}");
 }

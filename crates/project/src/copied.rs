@@ -6,10 +6,12 @@
 
 use std::collections::HashSet;
 
+use protobench_library::Pin;
 use serde::{Deserialize, Serialize};
 
 use crate::{
     FORMAT, NAME_LIMIT, Part, Project, Refusal, Terminal, Wire,
+    libraries::{self, HasParts},
     note::FAR,
     together::{lead, lead_from},
 };
@@ -26,6 +28,9 @@ pub struct Copied {
     /// What tells this text from any other: the format of the project it was
     /// taken from.
     protobench_parts: u32,
+    /// The libraries its parts are of, besides ours.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    libraries: Vec<Pin>,
     parts: Vec<Part>,
     #[serde(default)]
     wires: Vec<Wire>,
@@ -44,6 +49,12 @@ pub struct Pasted {
     pub refused: Option<Refusal>,
 }
 
+impl HasParts for Copied {
+    fn parts(&mut self) -> &mut Vec<Part> {
+        &mut self.parts
+    }
+}
+
 impl Copied {
     /// The parts, in the order they were in, each where it was.
     pub fn parts(&self) -> &[Part] {
@@ -60,7 +71,8 @@ impl Copied {
         if text.len() > LONGEST || !text.trim_start().starts_with('{') {
             return None;
         }
-        let mut copied: Self = serde_json::from_str(text).ok()?;
+        let file = serde_json::from_str(text).ok()?;
+        let mut copied: Self = libraries::read(file).ok()?;
         if copied.protobench_parts > FORMAT || !(1..=MOST).contains(&copied.parts.len()) {
             return None;
         }
@@ -78,6 +90,7 @@ impl Copied {
             return None;
         }
         let mut alone = Project::empty("", "");
+        alone.libraries.clone_from(&copied.libraries);
         alone.parts.clone_from(&copied.parts);
         alone.wires.clone_from(&copied.wires);
         alone.check().ok()?;
@@ -132,9 +145,15 @@ impl Project {
                 ..part
             })
         });
+        let parts: Vec<Part> = taken.collect();
+        let is_of = |pin: &&Pin| {
+            let mut ids = parts.iter().map(|part| &part.kind.package().id);
+            ids.any(|id| id.split_once(':').is_some_and(|(from, _)| from == pin.from))
+        };
         let copied = Copied {
             protobench_parts: FORMAT,
-            parts: taken.collect(),
+            libraries: self.libraries.iter().filter(is_of).cloned().collect(),
+            parts,
             wires: wires.collect(),
         };
         (!copied.parts.is_empty()).then_some(copied)
@@ -154,7 +173,7 @@ impl Project {
         let names = self.parts.iter().filter_map(|part| part.name.clone());
         let mut names: HashSet<String> = names.collect();
         let (mut before, mut after) = (Vec::new(), Vec::new());
-        let mut refused = None;
+        let mut refused = project.name_too(&copied.libraries).err();
         let first = project.parts.len();
         for (n, part) in copied.parts.iter().enumerate() {
             let there: Vec<Terminal> = if part.is_loose() {
@@ -164,10 +183,13 @@ impl Project {
             };
             let has_all = there.len() == part.legs.len();
             let there = if has_all { there } else { part.legs.clone() };
-            let room = project.takes(part.kind, &there, None);
+            let kind = project.as_here(part.kind, &copied.libraries);
+            refused = refused.or(kind.err());
+            let kind = kind.unwrap_or(part.kind);
+            let room = project.takes(kind, &there, None);
             refused = refused.or(room.err());
-            lead_from(part.kind, &part.legs, &there, &mut before, &mut after);
-            let index = project.add_part(part.kind, there);
+            lead_from(kind, &part.legs, &there, &mut before, &mut after);
+            let index = project.add_part(kind, there);
             let name = part.name.as_deref();
             let name = name.map(|name| name_of_copy(name, &names));
             names.extend(name.clone());
@@ -262,6 +284,58 @@ mod tests {
         assert_eq!(pasted.parts[1].called(), "Porch light");
         assert_eq!(project.copied(&[], nowhere), None);
         assert_eq!(project.copied(&[9], nowhere), None);
+    }
+
+    #[test]
+    fn a_part_of_a_library_goes_with_the_name_of_its_library() {
+        let pin = |version: u8| Pin {
+            from: "ada/lamps".to_owned(),
+            version: Some(format!("v{version}.0.0")),
+            commit: version.to_string().repeat(40),
+            sha256: version.to_string().repeat(64),
+        };
+        let written = serde_json::json!({
+            "format": FORMAT, "name": "Lamps", "license": "MIT", "firmware": "a.hex",
+            "libraries": [pin(1)],
+            "parts": [
+                {"id": "R1", "kind": "resistor", "ohms": 220.0, "legs": ["a1", "a5"]},
+                {"id": "U1", "kind": "ada/lamps:lantern", "legs": ["~1", "~2"]},
+            ],
+            "wires": [],
+        });
+        // The library is nowhere here: what stands for its part goes along.
+        let project = Project::read(&written.to_string()).unwrap();
+        let copied = project.copied(&[0, 1], nowhere).unwrap();
+        let read = Copied::read(&copied.write().unwrap());
+        assert_eq!(read.as_ref(), Some(&copied));
+        let there = legs(&[&["a1", "a5"], &["~1", "~2"]]);
+        let other = Project::empty("Other", "blink.hex");
+        let pasted = other.paste(&copied, &there);
+        assert_eq!(pasted.refused, None);
+        assert_eq!(pasted.project.libraries, [pin(1)]);
+        let again = Project::read(&pasted.project.write().unwrap()).unwrap();
+        assert_eq!(again, pasted.project);
+        // With no part of it, nothing is said of it.
+        let alone = project.copied(&[0], nowhere).unwrap();
+        assert!(!alone.write().unwrap().contains("libraries"));
+        assert_eq!(other.paste(&alone, &there).project.libraries, []);
+        // Where the library is at another version, that one stays, and a part
+        // it is not known to have does not go in.
+        let mut later = other.clone();
+        later.libraries.push(pin(2));
+        let pasted = later.paste(&copied, &there);
+        assert_eq!(pasted.refused, Some(Refusal::Library));
+        assert_eq!(pasted.project.libraries, [pin(2)]);
+        // And there is a most of them.
+        let mut full = other;
+        full.libraries = (0..protobench_library::MOST_LIBRARIES)
+            .map(|n| Pin {
+                from: format!("ada/other{n}"),
+                ..pin(1)
+            })
+            .collect();
+        let refused = full.paste(&copied, &there).refused;
+        assert_eq!(refused, Some(Refusal::Library));
     }
 
     #[test]

@@ -614,13 +614,24 @@ pub fn build(project: &Project, program: &[u16]) -> Result<Built, Problem> {
     build_on(Bench::new(), project, program)
 }
 
+/// The same for a project with parts nothing is known of, which are there and
+/// join nothing. It is for a window to show while their library comes: it is
+/// another circuit, and time is not to go by on it. See [`Project::is_whole`].
+pub fn build_to_see(project: &Project, program: &[u16]) -> Result<Built, Problem> {
+    assemble(Bench::new(), project, program)
+}
+
 /// The same on an empty bench of one's own, such as one with another solver.
-pub fn build_on(mut bench: Bench, project: &Project, program: &[u16]) -> Result<Built, Problem> {
-    project.check().map_err(Problem::Unsound)?;
+pub fn build_on(bench: Bench, project: &Project, program: &[u16]) -> Result<Built, Problem> {
     let unknown = project.unknown();
     if !unknown.is_empty() {
         return Err(Problem::Missing(unknown));
     }
+    assemble(bench, project, program)
+}
+
+fn assemble(mut bench: Bench, project: &Project, program: &[u16]) -> Result<Built, Problem> {
+    project.check().map_err(Problem::Unsound)?;
     let mut joined = Joined::default();
     let board = project.board;
     for terminal in [Terminal::Ground, Terminal::Five, board.light()] {
