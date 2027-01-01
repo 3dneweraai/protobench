@@ -227,10 +227,11 @@ with the part it drives:
 | AccelStepper | `AccelStepper.h` | `stepper`, or `nema17` on an `a4988` | `AccelStepper(AccelStepper::FULL4WIRE, IN1, IN3, IN2, IN4)`, or `AccelStepper(AccelStepper::DRIVER, STEP, DIR)` |
 | RTClib | `RTClib.h` | `ds3231`, `ds1307` | `RTC_DS3231`, `RTC_DS1307`. The bench sets it to its `time`, never to that of the computer |
 | Wire, EEPROM, SoftwareSerial | `Wire.h`, `EEPROM.h`, `SoftwareSerial.h` | | |
+| IRremote | `IRremote.hpp` | `infrared` | `IrReceiver.begin(2)`; the 21 buttons send NEC, and say they are still held each 108 ms |
 
 These are there too, and a sketch with them builds, but what they talk to is not
-on the bench yet: SD (`SD.h`), Adafruit ST7735 (`Adafruit_ST7735.h`), Adafruit
-ILI9341 (`Adafruit_ILI9341.h`) and IRremote (`IRremote.hpp`).
+on the bench yet: SD (`SD.h`), Adafruit ST7735 (`Adafruit_ST7735.h`) and Adafruit
+ILI9341 (`Adafruit_ILI9341.h`).
 
 `examples/sketches` has one for each part, on the circuit of an example, and
 `read` answers them with the example. Each of them is compiled and run by a

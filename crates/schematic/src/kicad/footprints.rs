@@ -88,6 +88,10 @@ const ALL: &[(&str, &str)] = &[
         include_str!("footprints/kicad/Relay_SPDT_SANYOU_SRD_Series_Form_C.kicad_mod"),
     ),
     (
+        "OptoDevice:Vishay_MINICAST-3Pin",
+        include_str!("footprints/kicad/Vishay_MINICAST-3Pin.kicad_mod"),
+    ),
+    (
         "OptoDevice:R_LDR_5.1x4.3mm_P3.4mm_Vertical",
         include_str!("footprints/kicad/R_LDR_5.1x4.3mm_P3.4mm_Vertical.kicad_mod"),
     ),

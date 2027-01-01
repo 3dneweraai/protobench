@@ -44,8 +44,9 @@ pub(crate) fn does(n: u32, project: &Project, built: &mut Built) -> Result<(), B
         if part.kind.is("button") || part.kind.is("encoder") {
             built.press(at, turn.is_multiple_of(3))?;
         }
-        if part.kind == Kind::ours("keypad") {
-            built.press_key(at, turn as usize / 2 % 16, turn.is_multiple_of(2))?;
+        let keys = part.kind.package().keys.len();
+        if keys > 0 {
+            built.press_key(at, turn as usize / 2 % keys, turn.is_multiple_of(2))?;
         }
     }
     Ok(())

@@ -856,6 +856,30 @@ fn a_motion_sensor_is_heard_once_the_program_reads_it() {
 }
 
 #[test]
+fn a_receiver_of_a_remote_says_which_wire_keeps_it_from_being_heard() {
+    let text = include_str!("../../../examples/remote/remote.json");
+    let hex = include_str!("../../../examples/remote/remote.hex");
+    let program = parse_hex(hex).unwrap();
+    let with = |changes: &[(&str, &str)]| {
+        let text = changes.iter().fold(text.to_owned(), |text, (from, to)| {
+            assert!(text.contains(from), "{from}");
+            text.replace(from, to)
+        });
+        Run::new(Project::read(&text).unwrap(), &program).after(300)
+    };
+    // With its ground and its supply swapped, as some are sold.
+    let swapped = with(&[
+        ("\"to\": \"B-9\"", "\"to\": \"B+9\""),
+        ("\"to\": \"B+10\"", "\"to\": \"B-10\""),
+    ]);
+    assert_eq!(swapped.stops("U1", Deed::IsHeard).check, Check::Faces);
+    // And with nothing on its output.
+    let loose = with(&[("\"to\": \"a8\"", "\"to\": \"a7\"")]);
+    assert_eq!(loose.stops("U1", Deed::IsHeard).check, Check::Joined);
+    ask_all(&with(&[]));
+}
+
+#[test]
 fn a_motor_on_a_supply_of_its_own_wants_its_ground_on_that_of_the_board() {
     let parts = [("PS1", Kind::ours("supply")), ("M1", Kind::ours("motor"))];
     let around = [["PS1.+", "M1.1"], ["PS1.-", "M1.2"]];
