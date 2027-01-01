@@ -313,9 +313,7 @@ fn told(project: &Project) -> Vec<String> {
 
 #[test]
 fn the_dimmer_is_told_as_it_is_built() {
-    let (_, dimmer) = examples().remove(3);
-    assert_eq!(dimmer.name, "Dimmer");
-    let told = told(&dimmer);
+    let told = told(&dimmer());
     let expected = [
         "Arduino Uno. Keep the USB cable out until the last step.",
         "Breadboard. To the right of the Arduino",

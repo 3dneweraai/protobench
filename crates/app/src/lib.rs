@@ -24,6 +24,7 @@ mod column;
 mod company;
 mod copies;
 mod cures;
+mod dated;
 mod debug;
 mod decode;
 #[cfg(not(target_arch = "wasm32"))]
@@ -170,7 +171,7 @@ impl Example {
 }
 
 /// The first is the one that opens by itself.
-pub(crate) const EXAMPLES: [Example; 18] = [
+pub(crate) const EXAMPLES: [Example; 21] = [
     Example {
         name: ["Crossing", "Semáforo com pedestre"],
         about: [
@@ -200,6 +201,36 @@ pub(crate) const EXAMPLES: [Example; 18] = [
         project: include_str!("../../../examples/fan/fan.json"),
         firmware: "fan.hex",
         hex: include_str!("../../../examples/fan/fan.hex"),
+    },
+    Example {
+        name: ["Turntable", "Mesa giratória"],
+        about: [
+            "Each press of a button takes a stepper motor a quarter of a turn on",
+            "Cada toque num botão leva um motor de passo um quarto de volta adiante",
+        ],
+        project: include_str!("../../../examples/turntable/turntable.json"),
+        firmware: "turntable.hex",
+        hex: include_str!("../../../examples/turntable/turntable.hex"),
+    },
+    Example {
+        name: ["Conveyor belt", "Esteira"],
+        about: [
+            "Each press of a button takes a belt 12 cm on, slowly at first and slowly at the end",
+            "Cada toque num botão leva a esteira 12 cm adiante, começando e parando devagar",
+        ],
+        project: include_str!("../../../examples/conveyor/conveyor.json"),
+        firmware: "conveyor.hex",
+        hex: include_str!("../../../examples/conveyor/conveyor.hex"),
+    },
+    Example {
+        name: ["Alarm clock", "Despertador"],
+        about: [
+            "The time and the date on a display, and a buzzer at seven until a button is pressed",
+            "A hora e a data num display, e um buzzer às sete até alguém apertar um botão",
+        ],
+        project: include_str!("../../../examples/alarm/alarm.json"),
+        firmware: "alarm.hex",
+        hex: include_str!("../../../examples/alarm/alarm.hex"),
     },
     Example {
         name: ["Automatic light", "Luz automática"],
@@ -355,7 +386,7 @@ pub(crate) const EXAMPLES: [Example; 18] = [
 
 /// What each program that comes with Protobench was made from, by the name
 /// of what it compiles to.
-pub(crate) const SOURCES: [(&str, &str); 16] = [
+pub(crate) const SOURCES: [(&str, &str); 19] = [
     ("blink.hex", include_str!("../../../examples/blink/blink.c")),
     (
         "crossing.hex",
@@ -370,6 +401,15 @@ pub(crate) const SOURCES: [(&str, &str); 16] = [
         include_str!("../../../examples/filter/filter.c"),
     ),
     ("fan.hex", include_str!("../../../examples/fan/fan.c")),
+    (
+        "turntable.hex",
+        include_str!("../../../examples/turntable/turntable.c"),
+    ),
+    (
+        "conveyor.hex",
+        include_str!("../../../examples/conveyor/conveyor.c"),
+    ),
+    ("alarm.hex", include_str!("../../../examples/alarm/alarm.c")),
     (
         "nightlight.hex",
         include_str!("../../../examples/nightlight/nightlight.c"),

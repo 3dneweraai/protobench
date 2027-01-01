@@ -5,10 +5,10 @@
 
 use std::fmt;
 
-use protobench_contracts::{Engine, EngineError, Span, State};
+use protobench_contracts::{Engine, EngineError, Span, State, Time};
 use protobench_library::Package;
 
-use crate::{Asked, Knob, Panel, Pixels, Screen, Tone, code::Coded};
+use crate::{Asked, Hours, Knob, Panel, Pixels, Screen, Steps, Tone, code::Coded};
 
 /// A setting of a part and what it is at. One that is on or off is 1 or 0, and
 /// a choice is the place of what was chosen, from 0: those come after the rest.
@@ -32,6 +32,12 @@ pub trait Works: State + fmt::Debug + Send {
     fn set(&mut self, settings: &[Setting]) -> Result<(), EngineError> {
         let _ = settings;
         Ok(())
+    }
+
+    /// What time it is on the bench, before a hand does something to it: what has
+    /// nothing to do is not told of time that goes by.
+    fn reach(&mut self, at: Time) {
+        let _ = at;
     }
 
     /// Whether [`Works::pass`] has anything to do.
@@ -87,6 +93,16 @@ pub trait Works: State + fmt::Debug + Send {
 
     /// The knob a hand turns.
     fn knob(&self) -> Option<Knob> {
+        None
+    }
+
+    /// How its steps go, where it goes by steps.
+    fn steps(&self) -> Option<Steps> {
+        None
+    }
+
+    /// The time it keeps, and how often it was read.
+    fn clock(&self) -> Option<&Hours> {
         None
     }
 }

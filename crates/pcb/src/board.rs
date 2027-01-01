@@ -456,6 +456,7 @@ fn width(pieces: &[Piece], net: &str) -> Length {
             piece.library,
             "Motor" | "Relay" | "Transistor_BJT" | "Jumper"
         ) || piece.footprint.starts_with("TerminalBlock")
+            || piece.pads.iter().any(|pad| pad.net == net && pad.is_heavy)
     };
     let (board, parts) = pieces
         .split_first()
