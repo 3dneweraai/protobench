@@ -39,6 +39,17 @@ pub trait Bus {
 
     /// Code is run from there: whoever writes it has to be noticed.
     fn runs(&mut self, from: u32, to: u32);
+
+    /// The line of a cache that code comes through, for code that does not
+    /// answer at once.
+    fn line(&self, _at: u32) -> Option<u32> {
+        None
+    }
+
+    /// Cycles until such a line is there, when code of it is wanted.
+    fn brings(&mut self, _line: u32) -> u64 {
+        0
+    }
 }
 
 /// Why something around the processor did not answer.
@@ -48,6 +59,10 @@ pub enum Refused {
     Absent,
     /// It is not simulated, which stops the run.
     Unsupported(String),
+    /// Not yet: somebody else has to get as far first. Nothing of the
+    /// instruction is done, the run comes back with [`Left::Turned`], and the
+    /// next one begins with the same instruction at the same cycle.
+    Later,
 }
 
 /// Why [`Pieces::run`] came back.
@@ -55,7 +70,8 @@ pub enum Refused {
 pub enum Left {
     /// The next instruction begins at the cycle it was given, or later.
     There,
-    /// Something changed around it: see [`Bus::turned`].
+    /// Something changed around it, or has to first: see [`Bus::turned`] and
+    /// [`Refused::Later`].
     Turned,
     /// It waits for an interrupt.
     Waits,
@@ -506,6 +522,7 @@ fn refused(cpu: &mut Cpu, why: Refused, fault: Fault, at: u32, pc: u32, cycle: u
             Ended::Early
         }
         Refused::Unsupported(what) => Ended::Unsupported(what),
+        Refused::Later => Ended::Turned,
     }
 }
 
