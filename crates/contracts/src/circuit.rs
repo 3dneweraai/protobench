@@ -1,6 +1,6 @@
 use alloc::vec::Vec;
 
-use crate::{Ampere, Drive, EngineError, Farad, Ohm, Time, Volt};
+use crate::{Ampere, Drive, EngineError, Farad, Henry, Ohm, Time, Volt};
 
 /// A node of a circuit, by index.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -103,6 +103,17 @@ pub enum Element {
         /// Its capacitance.
         capacitance: Farad,
     },
+    /// A wire that is wound: what goes through it does not change at once.
+    Coil {
+        /// One terminal. Current is positive from here to `b`.
+        a: NodeId,
+        /// The other.
+        b: NodeId,
+        /// Its inductance.
+        inductance: Henry,
+        /// The resistance of its wire, which is all it is at rest.
+        series: Ohm,
+    },
     /// A diode or an LED.
     Diode {
         /// Current is positive from here to the cathode.
@@ -165,7 +176,9 @@ impl Element {
     /// Its two main terminals; positive current goes from the first to the second.
     pub fn nodes(&self) -> (NodeId, NodeId) {
         match *self {
-            Self::Resistor { a, b, .. } | Self::Capacitor { a, b, .. } => (a, b),
+            Self::Resistor { a, b, .. }
+            | Self::Capacitor { a, b, .. }
+            | Self::Coil { a, b, .. } => (a, b),
             Self::Diode { anode, cathode, .. } => (anode, cathode),
             Self::Transistor {
                 collector, emitter, ..
@@ -183,7 +196,9 @@ impl Element {
     /// to go by.
     pub fn others(&self) -> impl Iterator<Item = NodeId> + use<> {
         let all = match *self {
-            Self::Transistor { base, .. } => [Some(base), None, None, None],
+            Self::Transistor { base: third, .. } | Self::Field { gate: third, .. } => {
+                [Some(third), None, None, None]
+            }
             Self::Steered { low, steering, .. } => {
                 let [plus, minus] = steering.of.map_or([None; 2], |of| of.map(Some));
                 [low.map(|low| low.node), Some(steering.from), plus, minus]

@@ -77,6 +77,20 @@ be left out: with it each edge of a pin is solved in some tens of steps, and a
 gate that nothing holds stays for a while where it was. The diode every power MOSFET has
 inside is a branch of its own. There is none of the P kind yet.
 
+### A coil
+
+A wire that is wound resists, and what goes through it does not change at once:
+
+```json
+{"between": [1, 2], "how": "resists", "ohms": 20, "henries": 0.01}
+```
+
+`ohms` is that of its wire, and at rest it is nothing else. Its current grows and
+falls as in textbooks, by its `henries` over all the ohms around it. Cut all at
+once, it pushes as many volts as it takes to go on: that is what the diode beside
+a relay is for. A real one also lets a little through from turn to turn, and a
+branch beside it of some tens of kΩ says so.
+
 Code is for what has a memory or a clock: a display, a servo, a sensor that
 answers a question. The code is one WebAssembly module, run by an interpreter
 written in Rust, [wasmi](https://github.com/wasmi-labs/wasmi), which is the same
@@ -377,7 +391,9 @@ The crate `library` reads it. In each folder there:
 - `part.json`: its settings and how a hand reaches each, its legs, what is
   between them and how much that takes, how it stands on the table, what it has
   to have to do its job, what the guide of assembly warns of, and how it is
-  called in the shopping list.
+  called in the shopping list. What shines comes first of what is between its
+  legs. A module has its `supply` there, and its lights right after it: they
+  shine on the bench, and the part is still no lamp for the checker.
 - `guide.json` and `practice.ino`: everything that is told of it to whoever
   builds with it, how it is wired for its first sketch, that sketch, what is read
   off it while it runs, and which parts it goes with.

@@ -25,6 +25,8 @@ pub enum Element {
     Ohms(Formula),
     /// So many farads.
     Farads(Formula),
+    /// A wire that is wound: so many ohms, and so many henries.
+    Winds(Formula, Formula),
     /// It conducts one way, from its first leg to the other.
     Junction(Junction),
     /// A transistor, from its collector to its emitter.
@@ -179,6 +181,7 @@ impl Junction {
 pub(crate) struct Told {
     pub(crate) ohms: Option<Formula>,
     pub(crate) farads: Option<Formula>,
+    pub(crate) henries: Option<Formula>,
     pub(crate) junction: Option<Junction>,
     pub(crate) transistor: Option<Transistor>,
     #[serde(skip)]
@@ -204,6 +207,7 @@ impl Told {
                 Self {
                     ohms,
                     farads: None,
+                    henries: None,
                     junction: None,
                     transistor: None,
                     steered: None,
@@ -219,10 +223,23 @@ impl Told {
                 Element::Ohms(ohms.ok_or("it does not say its `ohms`")?)
             }
             (
+                How::Resists,
+                Self {
+                    ohms: Some(ohms),
+                    farads: None,
+                    henries: Some(henries),
+                    junction: None,
+                    transistor: None,
+                    steered: None,
+                    reach: None,
+                },
+            ) => Element::Winds(ohms, henries),
+            (
                 How::Holds,
                 Self {
                     ohms: None,
                     farads: Some(farads),
+                    henries: None,
                     junction: None,
                     transistor: None,
                     steered: None,
@@ -234,6 +251,7 @@ impl Told {
                 Self {
                     ohms: None,
                     farads: None,
+                    henries: None,
                     junction: Some(junction),
                     transistor: None,
                     steered: None,
@@ -245,6 +263,7 @@ impl Told {
                 Self {
                     ohms: None,
                     farads: None,
+                    henries: None,
                     junction: None,
                     transistor: Some(transistor),
                     steered: None,
@@ -259,6 +278,7 @@ impl Told {
                 Self {
                     ohms: None,
                     farads: None,
+                    henries: None,
                     junction: None,
                     transistor: None,
                     steered: None,
@@ -280,6 +300,7 @@ impl Told {
                 Self {
                     ohms: None,
                     farads: None,
+                    henries: None,
                     junction: None,
                     transistor: None,
                     steered,
@@ -293,7 +314,7 @@ impl Told {
             _ => {
                 return Err(
                     "what it is in the circuit does not go with its `how`: `ohms`, \
-                            `farads`, `junction`, `transistor` or `steered`"
+                            `farads`, `henries`, `junction`, `transistor` or `steered`"
                         .into(),
                 );
             }
@@ -314,6 +335,11 @@ impl Element {
             | Self::Farads(formula)
             | Self::Steered(Steered { volts: formula, .. }, _) => {
                 let unknown = formula.names().find(|name| !is_number(name));
+                unknown.map_or(Ok(()), |name| Err(format!("`{name}` is not a setting")))
+            }
+            Self::Winds(ohms, henries) => {
+                let mut names = ohms.names().chain(henries.names());
+                let unknown = names.find(|name| !is_number(name));
                 unknown.map_or(Ok(()), |name| Err(format!("`{name}` is not a setting")))
             }
             Self::Junction(Junction::Is(diode)) => diode.check(),
@@ -362,6 +388,7 @@ impl Element {
             Self::Ohms(formula)
             | Self::Farads(formula)
             | Self::Steered(Steered { volts: formula, .. }, _) => formula.names().any(is),
+            Self::Winds(ohms, henries) => ohms.names().chain(henries.names()).any(is),
             _ => false,
         }
     }
@@ -369,7 +396,7 @@ impl Element {
     /// How many ohms it is, where it is so many.
     pub fn ohms(&self, settings: &[Setting]) -> Option<f64> {
         match self {
-            Self::Ohms(ohms) => Some(ohms.with(settings)),
+            Self::Ohms(ohms) | Self::Winds(ohms, _) => Some(ohms.with(settings)),
             _ => None,
         }
     }
@@ -410,11 +437,16 @@ mod tests {
         assert!(ohms.goes_by(|name| name == "light"));
         assert_eq!(ohms.ohms(&[("light", 1.0)]), Some(1e3));
         assert_eq!(read(How::Contact, "{}").unwrap().ohms(&[]), Some(CONTACT));
+        let coil = read(How::Resists, r#"{"ohms": 20, "henries": "light / 100"}"#).unwrap();
+        assert!(coil.goes_by(|name| name == "light"));
+        assert_eq!(coil.ohms(&[]), Some(20.0));
         for (how, told, wrong) in [
             (How::Resists, "{}", "`ohms`"),
             (How::Resists, r#"{"ohms": "dark"}"#, "`dark`"),
             (How::Resists, r#"{"ohms": 1, "farads": 1}"#, "`how`"),
             (How::Holds, r#"{"ohms": 1}"#, "`how`"),
+            (How::Resists, r#"{"henries": 1}"#, "`how`"),
+            (How::Resists, r#"{"ohms": 1, "henries": "dark"}"#, "`dark`"),
             (How::Diode, "{}", "`how`"),
             (
                 How::Light,

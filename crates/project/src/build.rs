@@ -7,7 +7,7 @@ pub use tape::{Act, Found, Look, Past, Search, Sought};
 use std::{collections::HashMap, fmt};
 
 use protobench_contracts::{
-    Ampere, DiodeModel, Element, Engine, EngineError, Farad, FieldModel, NodeId, Ohm, PinId,
+    Ampere, DiodeModel, Element, Engine, EngineError, Farad, FieldModel, Henry, NodeId, Ohm, PinId,
     PinUse, Side, Span, Steering, Time, TransistorModel, Volt,
 };
 use protobench_core::{Bench, BenchError, EngineId, NetId, PartId, ProbeId};
@@ -354,7 +354,8 @@ impl Built {
         let Some(made) = self.parts.get(part) else {
             return Vec::new();
         };
-        let lights = made.branches.iter().take(made.kind.lights());
+        let lights = made.kind.package().shining.clone();
+        let lights = made.branches.get(lights).unwrap_or_default().iter();
         let charge = |id: &PartId| self.bench.usage(*id).map_or(0.0, |u| u.charge.0);
         lights.map(charge).collect()
     }
@@ -868,6 +869,12 @@ fn lay(bench: &mut Bench, kind: Kind, legs: &[NetId]) -> Result<Vec<Option<PartI
                 a: NodeId(0),
                 b: NodeId(0),
                 capacitance: Farad(farads.with(&settings)),
+            },
+            Is::Winds(ohms, henries) => Element::Coil {
+                a: NodeId(0),
+                b: NodeId(0),
+                inductance: Henry(henries.with(&settings)),
+                series: Ohm(ohms.with(&settings)),
             },
             Is::Junction(junction) => match junction.of(chosen) {
                 Some(junction) => diode(modelled(junction)),

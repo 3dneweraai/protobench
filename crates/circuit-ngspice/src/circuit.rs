@@ -139,6 +139,19 @@ impl Ngspice {
                     lines.push(format!("Ce{index} n{a} n{b} {farads:e} ic={charged:.12e}"));
                     let _ = write!(saved, " @ce{index}[i]");
                 }
+                Element::Coil {
+                    inductance, series, ..
+                } => {
+                    // The currents come after the voltages, in their order.
+                    let held = self.ahead.here.get(self.netlist.nodes as usize + index);
+                    let held = held.copied().unwrap_or(0.0);
+                    let (henries, ohms) = (inductance.0, series.0);
+                    lines.push(format!(
+                        "Le{index} n{a} wire{index} {henries:e} ic={held:.12e}"
+                    ));
+                    lines.push(format!("Rwire{index} wire{index} n{b} {ohms:e}"));
+                    let _ = write!(saved, " @le{index}[i]");
+                }
                 Element::Diode { model, .. } => {
                     let (is, n, rs) = (model.saturation.0, model.emission, model.series.0);
                     lines.push(format!("De{index} n{a} n{b} model{index}"));
@@ -202,6 +215,7 @@ impl Ngspice {
         for (index, element) in self.netlist.elements.iter().enumerate() {
             columns.push(self.spice.vector(&match element {
                 Element::Capacitor { .. } => format!("@ce{index}[i]"),
+                Element::Coil { .. } => format!("@le{index}[i]"),
                 Element::Diode { .. } => format!("@de{index}[id]"),
                 Element::Transistor { .. } => format!("@qe{index}[ic]"),
                 Element::Field { .. } => format!("@me{index}[id]"),
@@ -261,7 +275,8 @@ impl Ngspice {
     /// Looks ahead from now and finds the next instant worth telling.
     fn look_ahead(&mut self) -> Result<(), String> {
         self.next = None;
-        let has_memory = |e: &Element| matches!(e, Element::Capacitor { .. });
+        let has_memory =
+            |e: &Element| matches!(e, Element::Capacitor { .. } | Element::Coil { .. });
         if !self.netlist.elements.iter().any(has_memory) {
             self.ahead = self.run(INSTANT)?;
             return Ok(());
@@ -321,6 +336,7 @@ impl Circuit for Ngspice {
             match element {
                 Element::Resistor { .. }
                 | Element::Capacitor { .. }
+                | Element::Coil { .. }
                 | Element::Diode { .. }
                 | Element::Transistor { .. }
                 | Element::Field { .. } => {}
