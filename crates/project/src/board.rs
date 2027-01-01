@@ -3,7 +3,7 @@
 use std::sync::LazyLock;
 
 use protobench_contracts::{Hertz, Ohm, PinId, Volt};
-use protobench_engine_avr::{pb, pc, pd};
+use protobench_engine_avr::{ADC6, ADC7, pb, pc, pd};
 use protobench_library::{Gives, OUR_BOARDS, OnDesk, our_boards};
 use serde::{Deserialize, Serialize, de};
 
@@ -156,8 +156,13 @@ fn seat(board: &protobench_library::Board, front: char) -> Result<Seat, String> 
     Ok(seat)
 }
 
-/// A pin of the chip by its name, such as `PB5`.
+/// A pin of the chip by its name, such as `PB5`, or `ADC6`, which is of no port.
 fn chip_pin(name: &str) -> Option<PinId> {
+    match name {
+        "ADC6" => return Some(ADC6),
+        "ADC7" => return Some(ADC7),
+        _ => {}
+    }
     let &[b'P', port, bit @ b'0'..=b'7'] = name.as_bytes() else {
         return None;
     };
@@ -379,7 +384,9 @@ mod tests {
             assert!(nano.is_over(at(not)), "{not}");
         }
         assert!(nano.has(at("3V3")) && nano.has(at("GND2")) && !nano.has(at("GND3")));
-        assert!(!nano.has(at("A7")) && !nano.has(at("a1")));
+        assert!(nano.has(at("A7")) && !nano.has(at("A8")) && !nano.has(at("a1")));
+        assert_eq!(nano.chip_pin(at("A6")), Some(ADC6));
+        assert_eq!(nano.chip_pin(at("A7")), Some(ADC7));
         assert_eq!(nano.others(), [(at("3V3"), Volt(3.3))]);
 
         let uno = Board::default();
@@ -387,6 +394,7 @@ mod tests {
         assert!(!uno.is_over(at("c1")) && !uno.is_over(at("D5")));
         assert_eq!((uno.seat(at("D5")), uno.pin_by(at("g8"))), (None, None));
         assert!(uno.has(at("GND3")) && !uno.has(at("D14")) && !uno.has(at("3V3")));
+        assert!(!uno.has(at("A6")) && !uno.has(at("A7")));
     }
 
     #[test]

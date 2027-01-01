@@ -101,8 +101,8 @@ fn a_pin_of_a_nano_is_its_column() {
     assert_eq!(ends, ["h4", "b14"]);
     // What is not there is said by the board that was told.
     for (end, told) in [
-        ("D14", "the pins are D0 to D13, A0 to A5, 3V3, 5V and GND"),
-        ("A7", "the pins are D0 to D13"),
+        ("D14", "the pins are D0 to D13, A0 to A7, 3V3, 5V and GND"),
+        ("A8", "the pins are D0 to D13"),
         ("VIN", "there is no VIN on this bench"),
         ("3.3V", "3.3V is 3V3 here"),
     ] {

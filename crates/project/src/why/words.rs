@@ -65,7 +65,7 @@ impl Proof {
                 let (port, bit) = match pin {
                     Terminal::Digital(n @ 0..8) => ('D', *n),
                     Terminal::Digital(n) => ('B', n.saturating_sub(8)),
-                    Terminal::Analog(n) => ('C', *n),
+                    Terminal::Analog(n @ 0..6) => ('C', *n),
                     _ => return pin.to_string(),
                 };
                 format!("DD{port}{bit} = {}", u8::from(*is_output))
