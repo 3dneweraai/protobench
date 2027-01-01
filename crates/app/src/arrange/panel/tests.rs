@@ -569,6 +569,62 @@ fn another_board_is_shown_before_anything_changes_and_one_undo_brings_it_back() 
     }
 }
 
+/// A compiler that makes a program of two words, or of none of it.
+fn pretend(board: Board, code: &str) -> Result<(String, String), String> {
+    assert_eq!(
+        board.id(),
+        "mega",
+        "it is for the board the circuit goes to"
+    );
+    if code.contains("nothing") {
+        return Err("main.c:1:1: error: 'nothing' undeclared".to_owned());
+    }
+    Ok((protobench_publish::write_hex(&[0xcfff, 7]), String::new()))
+}
+
+#[test]
+#[ignore = "needs a GPU, or lavapipe"]
+fn a_circuit_goes_to_another_chip_with_its_program_compiled_for_it() {
+    let mega = Board::named("mega").unwrap();
+    let goes = |harness: &mut Harness<'static, App>| {
+        harness.state_mut().open_boards();
+        harness.run_steps(45);
+        pick_called(harness, board_name(mega));
+        harness.get_by_label(use_it()).click();
+        for _ in 0..200 {
+            harness.run_steps(1);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    };
+    let blink = include_str!("../../../../../examples/blink/blink.json");
+    let mut harness = with(WIDE, Theme::Light, Project::read(blink).unwrap());
+    harness.state_mut().code.compiler = pretend;
+    let was = harness.state().sim.opened.clone();
+
+    // What does not compile for it stays on the board it is on.
+    let text = std::mem::replace(&mut harness.state_mut().code.text, "nothing".to_owned());
+    goes(&mut harness);
+    assert_eq!(harness.state().sim.opened, was);
+    assert!(harness.state().code.turn.is_none());
+
+    // The circuit and the program go together, and come back together.
+    harness.state_mut().code.text = text;
+    goes(&mut harness);
+    let now = harness.state().sim.opened.clone();
+    assert_eq!((now.project.board, &now.program), (mega, &vec![0xcfff, 7]));
+    assert!(protobench_arrange::is_same_circuit(
+        &was.project,
+        &now.project
+    ));
+    // `blink.c` names the ports of the chip.
+    let said = harness.state().said.clone().unwrap().0;
+    assert!(said.contains("PB5"), "{said}");
+    picture(&mut harness, "board-mega.png");
+    harness.state_mut().undo();
+    harness.run_steps(3);
+    assert_eq!(harness.state().sim.opened, was);
+}
+
 #[test]
 #[ignore = "needs a GPU, or lavapipe"]
 fn an_empty_bench_goes_on_another_board() {

@@ -85,13 +85,24 @@ static WINDOWS: Mutex<Vec<(PathBuf, Child)>> = Mutex::new(Vec::new());
 
 const BOARD: &str = "\
 Boards, told to `build` as `board`: `uno`, an Arduino Uno beside the breadboard, which is what \
-there is when none is told; and `nano`, an Arduino Nano, which stands on the breadboard: when the \
-person has one, or wants it small. Each is an ATmega328P at 16 MHz and 5 V. Pins: D0 to D13, A0 \
+there is when none is told; `nano`, an Arduino Nano, which stands on the breadboard: when the \
+person has one, or wants it small; and `mega`, an Arduino Mega 2560, beside it as the Uno: when \
+there are more pins, more serial ports or more memory to use than an Uno has. The first two are an \
+ATmega328P at 16 MHz and 5 V, and what is told here is of them, but where it names the Mega. Pins: \
+D0 to D13, A0 \
 to A5, 5V, GND (GND2 and GND3 are the same ground, at the other holes the board has for it). The \
 Nano has 3V3 as well, and A6 and A7, which only analogRead: no pinMode, no digital use. There is no VIN or AREF here, nor 3.3V of the Uno.
   D0-D7 are PD0-PD7, D8-D13 are PB0-PB5, A0-A5 are PC0-PC5 (ADC0-5), and A6 and A7 of a Nano are ADC6 and ADC7. PWM comes out of D6 D5 \
 (timer 0), D9 D10 (timer 1), D11 D3 (timer 2). INT0 is D2, INT1 is D3. D13 has the board's own \
 LED. A pin gives 40 mA at most.
+The Mega is an ATmega2560 at the same 16 MHz and 5 V, with D0 to D53, A0 to A15, 5V (5V2 and 5V3 \
+are the same) and GND (and GND2 to GND5). PWM comes out of D2 to D13 and D44 to D46. By register: \
+D22-D29 are PA0-PA7, D37 down to D30 are PC0-PC7, D49 down to D42 are PL0-PL7, D53 D52 D51 D50 are \
+PB0-PB3, D10-D13 are PB4-PB7, A0-A7 are PF0-PF7, A8-A15 are PK0-PK7, D21 D20 D19 D18 are PD0-PD3, \
+D0 D1 D5 D2 D3 are PE0 PE1 PE3 PE4 PE5, D17 D16 D6 D7 D8 D9 are PH0 PH1 PH3-PH6. \
+attachInterrupt takes D2, D3 and D18 to D21. I2C is D20 SDA and D21 SCL, and SPI is D51 MOSI, D50 \
+MISO, D52 SCK, D53 SS: not where an Uno has them. Serial1 is D18 TX and D19 RX, Serial2 D16 and \
+D17, Serial3 D14 and D15.
 Breadboard: columns 1 to 30, rows a to j, in lower case: d13 is a hole and D13 is a pin. In a \
 column, a-e are one point and f-j are another; nothing crosses the gap between e and f. The \
 rails T+ T- (beside j) and B+ B- (beside a) each run from end to end. A hole takes one thing. \
@@ -110,7 +121,7 @@ pinMode, digitalWrite, analogRead, analogWrite, delay, millis, micros, tone, pul
 attachInterrupt, Serial and String, with the libraries below, as far as the chip under them is \
 simulated. Each part says how a sketch drives it. tone() plays on a `passive_buzzer`, and a run \
 tells its note in Hz; a `buzzer` beeps by itself at 5 V. A sketch has 32256 bytes of flash, \
-30720 on the Nano, and 2048 of memory. Plain C is for avr-gcc with avr-libc (<avr/io.h>, \
+30720 on the Nano, and 2048 of memory; on the Mega, 253952 and 8192. Plain C is for avr-gcc with avr-libc (<avr/io.h>, \
 <avr/interrupt.h>, <util/delay.h>), with int main(void), the registers of the chip and F_CPU \
 already 16000000UL: it is the smaller of the two. Simulated: the ports, the analog converter, the \
 three timers with PWM, the serial port (D0 RX, D1 TX), I2C as a master (A4 SDA, A5 SCL) and SPI \
@@ -705,6 +716,19 @@ fn build(place: Place, args: &Value, act: &mut Act) -> Result<String, String> {
     // What is wrong with the circuit is said before anything is compiled.
     let mut made = make(place, args, &files, &named, was.as_ref())?;
     let board = made.project.board;
+    if let Some(was) = &was
+        && code.is_none()
+        && was.board.chip() != board.chip()
+        // What does nothing does it on any chip.
+        && std::fs::read_to_string(&firmware).is_ok_and(|hex| hex != IDLE)
+    {
+        let [name, _] = board.called();
+        return Err(format!(
+            "the {name} has another chip, and the firmware the project has is for the one it is on: \
+             give `code` too, to be compiled for the {name}. A sketch can go as it is. In plain C \
+             the ports are other pins there"
+        ));
+    }
     let compiled = code.map(|code| place.compile(board, code)).transpose()?;
     // That took a while, and the person may have changed the project since:
     // from here to the last file written, nobody else writes them.
