@@ -103,6 +103,19 @@ breadboard. What is chosen is the row and the place of each part, which way it
 faces, and which leg each wire goes to next, so that the wires are the shortest
 that join the net and cross the least.
 
+## Around a board that stands on the breadboard
+
+A Nano stands across the middle of the breadboard, and each of its pins is in a
+column. Parts go around it, and nothing goes in a hole it covers. A leg in the
+column of a pin is joined to that pin with no wire at all, so that is what is
+looked for first. It has only this way: without the breadboard there would be
+nothing for it to stand on.
+
+The same search takes a circuit from one board to another. Each net goes to the
+pin of the new board with the same name, and everything is laid again around it.
+The result is held to the same rule: the same nets, or nobody gets it. What was
+clipped, such as the probes of the scope, is let go.
+
 ## In the window
 
 The button that arranges is beside undo and redo, and its key is A. Where the
@@ -164,5 +177,7 @@ Then nothing changes, and it says which of these it is:
 | `NoRoom` | It did not find room for everything, and names a part that was left out. |
 | `Held` | A locked part is in the way. For the direct way, it is locked in the breadboard. For the breadboard, it lies where the breadboard goes, or takes room that something else needs. Unlocked, there is a way. |
 | `Pins` | Three or more pins of the board are joined to each other and to no part. A pin takes one wire, so it takes a row of holes to do that, with nothing in it to move. |
+| `Stands` | The board of the project stands on the breadboard, as a Nano does, so there is no direct way. |
+| `NoPin` | On the way to another board: something is joined to a pin that board has not, and it says which. |
 | `Broken` | The project says something that no bench can have, and it says what. |
 | `Worse`, `NotTheSame` | The result had more problems, or was not the same circuit. Neither should happen. |

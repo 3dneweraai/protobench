@@ -15,16 +15,21 @@ projects of our own account.
 ## Who is in it
 
 Only who said yes. A project that is public on GitHub is not in the gallery for
-that: its repository has one more topic, `protobench-gallery`, which nothing
-puts there but its author. For now that is done on GitHub, beside "About" in
-the page of the repository, under "Topics".
+that. The window asks, in the panel of GitHub, and until you turn it on the
+answer is no.
 
-- **To be in it**: the topic, on a public repository with a project in it. It
-  shows in about two hours.
-- **To leave**: take the topic off, make the repository private, or delete it.
-  It is gone in about two hours too. We keep no copy of a project: what the
+- **To be in it**: turn on **Show it in the public gallery**, once the project is
+  on your GitHub. It shows in about two hours. A copy somebody makes of it is not
+  in it for that, and neither is your next project.
+- **To leave**: turn it off, unlink the project, make the repository private, or
+  delete it. It is gone in about two hours too. We keep no copy of a project: what the
   gallery has of it is one line of a list, which is made again each time.
 - **At most 24 projects of one account**, the newest.
+
+The answer is kept on GitHub and nowhere else, as one more topic of the
+repository, `protobench-gallery`. It can be put and taken off there too, beside
+"About" in the page of the repository, and the window shows it as it is each time
+the panel is opened.
 
 ## What it shows of you
 
