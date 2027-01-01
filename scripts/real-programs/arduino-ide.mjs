@@ -2,6 +2,8 @@
 // only those that go well. They are in the public domain (CC0-1.0).
 // https://docs.arduino.cc/built-in-examples/ has the circuit of each.
 
+import { all, button, eye, inTurn, in_place, knob, light, lights, nothing, says, see, servo, shines, speaker, turn, type, wait } from "./with.mjs";
+
 const programs = [];
 /// One of them: the circuit it expects, and what is seen when it works.
 const ide = (path, circuit, sees, more = {}) => {
@@ -11,52 +13,12 @@ const ide = (path, circuit, sees, more = {}) => {
 /// One that is counted and not tried, for the bench has not what it is about.
 const lacks = (path, en, pt) => ide(path, null, null, { gap: { all: { en, pt } } });
 
-// What a circuit is made of.
-const all = (...some) => ({ parts: some.flatMap((one) => one.parts), nets: some.flatMap((one) => one.nets) });
-const nothing = { parts: [], nets: [] };
-const knob = (pin, id = "P1", ends = ["GND", "5V"]) => ({
-  parts: [{ id, kind: "potentiometer", turn: 0.5 }],
-  nets: [[ends[0], `${id}.1`], [pin, `${id}.OUT`], [ends[1], `${id}.2`]],
-});
-const light = (pin, id = "D1", color = "red") => ({
-  parts: [{ id, kind: "led", color }, { id: `R${id}`, kind: "resistor", ohms: 220 }],
-  nets: [[pin, `R${id}.1`], [`R${id}.2`, `${id}.+`], [`${id}.-`, "GND"]],
-});
-const lights = (...pins) => all(...pins.map((pin) => light(`D${pin}`, `D${pin}`)));
-/// A button to 5 V, and 10 kΩ that hold the pin low.
-const button = (pin, id = "S1", kind = "button") => ({
-  parts: [{ id, kind }, { id: `R${id}`, kind: "resistor", ohms: 10e3 }],
-  nets: [["5V", `${id}.1`], [pin, `${id}.2`, `R${id}.1`], [`R${id}.2`, "GND"]],
-});
-/// A light sensor to 5 V, and 10 kΩ to ground.
-const eye = (pin, id = "E1", ohms = 10e3) => ({
-  parts: [{ id, kind: "light_sensor" }, { id: `R${id}`, kind: "resistor", ohms }],
-  nets: [["5V", `${id}.1`], [pin, `${id}.2`, `R${id}.1`], [`R${id}.2`, "GND"]],
-});
-const speaker = (pin, id = "B1") => ({
-  parts: [{ id, kind: "passive_buzzer" }, { id: `R${id}`, kind: "resistor", ohms: 100 }],
-  nets: [[pin, `R${id}.1`], [`R${id}.2`, `${id}.+`], [`${id}.-`, "GND"]],
-});
-const servo = (pin, id = "M1") => ({ parts: [{ id, kind: "servo" }], nets: [["GND", `${id}.GND`], ["5V", `${id}.VCC`], [pin, `${id}.SIG`]] });
-
-// What is done and seen.
-const wait = (time) => ({ wait: time });
-const see = (expect, within = "1 s") => ({ expect, within });
-const says = (prints, within = "2 s") => see({ serial: { prints } }, within);
-const turn = (turn, set = "P1") => ({ set, turn });
-const shines = (light, set = "E1") => ({ set, light });
-const type = (text) => ({ type: text });
-/// One light after the other, each once the last one is dark.
-const inTurn = (...pins) => pins.map((pin, n) => see({ [`D${pin}`]: "lit", ...(n && { [`D${pins[n - 1]}`]: "dark" }) }, "250 ms"));
-
 const noUsb = { all: { en: "needs a chip with USB of its own, such as that of a Leonardo", pt: "precisa de um chip com USB próprio, como o do Leonardo" } };
 const second = { en: "has one serial port, and this one needs two", pt: "só tem uma porta serial, e este precisa de duas" };
 const oneFile = { all: { en: "has a second file beside it, `pitches.h`, and a program here is one file", pt: "tem um segundo arquivo ao lado, `pitches.h`, e aqui um programa é um arquivo só" } };
-const noRoom = { en: "the one breadboard there is has no room for it beside the Nano", pt: "a única protoboard que há não tem lugar para ele ao lado do Nano" };
-const in_place = (en, pt) => ({ stands: { en: `with ${en}`, pt: `com ${pt}` } });
 
 ide("01.Basics/AnalogReadSerial", knob("A0"), [says("<505 to 518>"), turn("100%"), says("1023"), turn("0%"), says("0")]);
-ide("01.Basics/BareMinimum", nothing, [see({ L: "dark", problems: "none" })], { isBlank: true });
+ide("01.Basics/BareMinimum", nothing, [see({ L: "dark", problems: "none" })], { isQuiet: true });
 ide("01.Basics/Blink", nothing, [see({ L: { blinks: "0.5 Hz" } }, "8 s")]);
 ide("01.Basics/DigitalReadSerial", button("D2"), [says("0"), { press: "S1" }, says("1"), { release: "S1" }, says("0")]);
 ide("01.Basics/Fade", light("D9"), [see({ "pin 9": { duty: "above 95%" } }, "2 s"), see({ "pin 9": { duty: "below 5%" } }, "2 s"), see({ "pin 9": { duty: "above 95%" } }, "2 s")]);
@@ -125,7 +87,7 @@ ide("06.Sensors/Memsic2125", { ...nothing, generators: [{ wave: "square", hertz:
 // An HC-SR04 is no stand-in: it asks for 10 µs, and this gives the 5 µs of a Ping.
 lacks("06.Sensors/Ping", "the bench has no Ping))), the distance sensor of three pins", "a bancada não tem o Ping))), o sensor de distância de três pinos");
 
-ide("07.Display/barGraph", all(knob("A0"), lights(2, 3, 4, 5, 6, 7, 8, 9, 10, 11)), [turn("45%"), see({ D2: "lit", D5: "lit", D6: "dark", D11: "dark" }), turn("100%"), see({ D2: "lit", D11: "lit" }), turn("0%"), see({ D2: "dark", D11: "dark" })], { gap: { nano: noRoom } });
+ide("07.Display/barGraph", all(knob("A0"), lights(2, 3, 4, 5, 6, 7, 8, 9, 10, 11)), [turn("45%"), see({ D2: "lit", D5: "lit", D6: "dark", D11: "dark" }), turn("100%"), see({ D2: "lit", D11: "lit" }), turn("0%"), see({ D2: "dark", D11: "dark" })]);
 lacks("07.Display/RowColumnScanning", "the bench has no matrix of 8 × 8 LEDs", "a bancada não tem matriz de 8 × 8 LEDs");
 
 ide("08.Strings/CharacterAnalysis", nothing, [says("send any byte and I'll tell you everything I can about it"), type("A"), says(["You sent me: 'A'  ASCII Value: 65", "it's alphanumeric", "it's alphabetic", "it's upper case", "it's a valid hexadecimaldigit (i.e. 0 - 9, a - F, or A - F)", "Give me another byte:"])]);
@@ -162,7 +124,7 @@ kit("p06_LightTheremin", all(eye("A0"), speaker("D8")), [see({ L: "lit" }), shin
 const keys = [0, 220, 10e3, 1e6];
 kit("p07_Keyboard", all(speaker("D8"), { parts: [...keys.map((_, n) => ({ id: `S${n + 1}`, kind: "button" })), ...keys.slice(1).map((ohms, n) => ({ id: `R${n + 2}`, kind: "resistor", ohms })), { id: "R1", kind: "resistor", ohms: 10e3 }],
   nets: [["5V", ...keys.map((_, n) => `S${n + 1}.1`)], ["A0", "S1.2", "R2.2", "R3.2", "R4.2", "R1.1"], ["GND", "R1.2"], ...[2, 3, 4].map((n) => [`S${n}.2`, `R${n}.1`])] }),
-  [see({ B1: "silent" }), ...[262, 294, 330, 349].flatMap((hertz, n) => [{ press: `S${n + 1}` }, see({ B1: { sounds: `${hertz} Hz` } }), { release: `S${n + 1}` }, see({ B1: "silent" })])], { gap: { nano: noRoom } });
+  [see({ B1: "silent" }), ...[262, 294, 330, 349].flatMap((hertz, n) => [{ press: `S${n + 1}` }, see({ B1: { sounds: `${hertz} Hz` } }), { release: `S${n + 1}` }, see({ B1: "silent" })])]);
 kit("p08_DigitalHourglass", all(button("D8", "S1", "switch"), lights(2, 3, 4, 5, 6, 7)), [see({ D2: "dark" }), { expect: { D2: "lit", D3: "dark" }, within: "601 s" }, { set: "S1", closed: "yes" }, see({ D2: "dark" })]);
 kit("p09_MotorizedPinwheel", all(button("D2"), { parts: [{ id: "M1", kind: "motor" }, { id: "Q1", kind: "transistor" }, { id: "D1", kind: "diode" }, { id: "R1", kind: "resistor", ohms: 1e3 }],
   nets: [["5V", "M1.1", "D1.-"], ["M1.2", "D1.+", "Q1.C"], ["Q1.B", "R1.1"], ["R1.2", "D9"], ["Q1.E", "GND"]] }), [see({ M1: "stopped" }), { press: "S1" }, see({ M1: "turning" }, "2 s"), { release: "S1" }, see({ M1: "stopped" }, "5 s")],
