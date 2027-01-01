@@ -440,6 +440,7 @@ mod tests {
         let none = gcc(&["arduino-cli"]).unwrap_err();
         assert!(none.contains("no avr-gcc"), "{none}");
     }
+
     /// An arduino-cli with no core of Espressif compiles nothing for an ESP32.
     #[test]
     fn what_compiles_for_an_esp32_is_looked_for_apart() {

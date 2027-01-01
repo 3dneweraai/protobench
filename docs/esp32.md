@@ -53,9 +53,9 @@ order:
 comes inside the program; from a checkout it is `docker build -t
 protobench-esp-tools tools/esp-tools`. It has the core 4.0.0, what an ESP32-C3
 needs of it and nothing of the other chips, and the libraries its Dockerfile
-lists, each at one version and seen to compile. It fetches about 1 GB and takes
-@DISK@ on the disk. The core and the largest libraries are already compiled in
-it, those of the network among them.
+lists, each at one version and seen to compile. It fetches about 1 GB. The
+core and the largest libraries are already compiled in it, those of the network
+among them.
 
 What the compiler leaves is the flash as the Arduino IDE exports it. Plain C,
 with its own `main()`, is compiled for an AVR only. The page and the hosted
