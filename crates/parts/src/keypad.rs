@@ -11,9 +11,9 @@
 
 use protobench_contracts::{Ohm, Unfit, Value};
 
-/// Which keys of a keypad are held down.
+/// Which keys of a part that has many are held down, by their places.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct Keys(u16);
+pub struct Keys(u64);
 
 impl Value for Keys {
     fn to_state(&self, to: &mut Vec<u8>) {
@@ -21,28 +21,19 @@ impl Value for Keys {
     }
 
     fn from_state(from: &mut &[u8]) -> Result<Self, Unfit> {
-        u16::from_state(from).map(Self)
+        u64::from_state(from).map(Self)
     }
 }
 
 impl Keys {
-    /// How many keys there are.
-    pub const COUNT: usize = 16;
-    /// How many of them in a row.
-    pub const ACROSS: usize = 4;
-    /// What is printed on each, row after row from the top.
-    pub const NAMES: [char; Self::COUNT] = [
-        '1', '2', '3', 'A', '4', '5', '6', 'B', '7', '8', '9', 'C', '*', '0', '#', 'D',
-    ];
+    /// How many there can be.
+    const MOST: usize = 64;
+    /// How many a membrane has, and how many of them in a row.
+    const COUNT: usize = 16;
+    const ACROSS: usize = 4;
     /// What a key held down is between its row and its column: the carbon
     /// of a membrane, far more than a button's metal.
     pub const CONTACT: Ohm = Ohm(100.0);
-
-    /// The key with this printed on it. A letter goes in either case.
-    pub fn named(name: char) -> Option<usize> {
-        let name = name.to_ascii_uppercase();
-        Self::NAMES.iter().position(|key| *key == name)
-    }
 
     /// The wires a key joins: its row and its column, as the keypad's legs,
     /// which are the four rows from the top and then the four columns from
@@ -55,31 +46,31 @@ impl Keys {
     /// anything.
     pub fn press(&mut self, key: usize, is_down: bool) -> bool {
         let before = self.0;
-        if key < Self::COUNT {
-            self.0 = self.0 & !(1 << key) | u16::from(is_down) << key;
+        if key < Self::MOST {
+            self.0 = self.0 & !(1 << key) | u64::from(is_down) << key;
         }
         self.0 != before
     }
 
     /// Whether a key is held.
     pub fn is_held(self, key: usize) -> bool {
-        key < Self::COUNT && self.0 >> key & 1 == 1
+        key < Self::MOST && self.0 >> key & 1 == 1
     }
 
     /// The keys that are held, in the order they are printed.
     pub fn held(self) -> impl Iterator<Item = usize> {
-        (0..Self::COUNT).filter(move |key| self.is_held(*key))
+        (0..Self::MOST).filter(move |key| self.is_held(*key))
     }
 
-    /// The keys a program reads as held: every one whose row reaches its
-    /// column, by itself or through others that are held.
+    /// The keys of a membrane a program reads as held: every one whose row
+    /// reaches its column, by itself or through others that are held.
     #[must_use]
     pub fn read(self) -> Self {
         // Which wires each wire reaches, itself included.
         let mut reach: [u8; 8] = std::array::from_fn(|wire| 1 << wire);
         // Eight wires are joined in seven steps at most.
         for _ in 0..7 {
-            for key in self.held() {
+            for key in self.held().filter(|key| *key < Self::COUNT) {
                 let (row, column) = Self::wires(key);
                 let both = reach[row] | reach[column];
                 (reach[row], reach[column]) = (both, both);
@@ -98,38 +89,32 @@ impl Keys {
 mod tests {
     use super::*;
 
+    const NAMES: &str = "123A456B789C*0#D";
+
+    fn named(name: char) -> usize {
+        NAMES.find(name).unwrap()
+    }
+
     fn holding(names: &str) -> Keys {
         let mut keys = Keys::default();
         for name in names.chars() {
-            assert!(keys.press(Keys::named(name).unwrap(), true), "{name}");
+            assert!(keys.press(named(name), true), "{name}");
         }
         keys
     }
 
     fn names(keys: Keys) -> String {
-        keys.held().map(|key| Keys::NAMES[key]).collect()
-    }
-
-    #[test]
-    fn its_keys_are_printed_as_a_phone_has_them_with_letters_down_the_right() {
-        let rows: Vec<String> = Keys::NAMES
-            .chunks(Keys::ACROSS)
-            .map(|row| row.iter().collect())
-            .collect();
-        assert_eq!(rows, ["123A", "456B", "789C", "*0#D"]);
-        assert_eq!(Keys::named('5'), Some(5));
-        assert_eq!(Keys::named('d'), Keys::named('D'));
-        assert_eq!(Keys::named('x'), None);
+        keys.held().map(|key| &NAMES[key..=key]).collect()
     }
 
     #[test]
     fn a_key_joins_its_row_to_its_column_and_the_rows_come_first() {
         // Legs 0 to 3 are the rows, and 4 to 7 the columns.
-        assert_eq!(Keys::wires(Keys::named('1').unwrap()), (0, 4));
-        assert_eq!(Keys::wires(Keys::named('A').unwrap()), (0, 7));
-        assert_eq!(Keys::wires(Keys::named('8').unwrap()), (2, 5));
-        assert_eq!(Keys::wires(Keys::named('*').unwrap()), (3, 4));
-        assert_eq!(Keys::wires(Keys::named('D').unwrap()), (3, 7));
+        assert_eq!(Keys::wires(named('1')), (0, 4));
+        assert_eq!(Keys::wires(named('A')), (0, 7));
+        assert_eq!(Keys::wires(named('8')), (2, 5));
+        assert_eq!(Keys::wires(named('*')), (3, 4));
+        assert_eq!(Keys::wires(named('D')), (3, 7));
     }
 
     #[test]
@@ -137,12 +122,12 @@ mod tests {
         let mut keys = holding("5#");
         assert_eq!(names(keys), "5#");
         // Held twice is held once.
-        assert!(!keys.press(Keys::named('5').unwrap(), true));
-        assert!(keys.press(Keys::named('5').unwrap(), false));
+        assert!(!keys.press(named('5'), true));
+        assert!(keys.press(named('5'), false));
         assert_eq!(names(keys), "#");
-        // And there is no seventeenth.
-        assert!(!keys.press(16, true));
-        assert!(!keys.is_held(16));
+        // And there are no more than it has room for.
+        assert!(keys.press(63, true) && keys.is_held(63));
+        assert!(!keys.press(64, true) && !keys.is_held(64));
     }
 
     #[test]

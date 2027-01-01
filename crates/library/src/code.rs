@@ -44,6 +44,8 @@ pub struct Code {
     pub told_as: Option<String>,
     /// What it has to be looked at or listened to, if it has any.
     pub shows: Option<Face>,
+    /// Whether it hears the keys of the part.
+    pub keys: bool,
 }
 
 /// Between which legs a part is fed, and how much it needs.
@@ -367,6 +369,7 @@ impl Written {
             hair: self.hair,
             told_as: self.told_as,
             shows: self.shows,
+            keys: false,
         })
     }
 }

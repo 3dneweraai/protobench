@@ -53,7 +53,7 @@ pub(crate) fn of(example: &str) -> impl Iterator<Item = &'static Sketch> {
 mod tests {
     use protobench_contracts::Span;
     use protobench_engine_avr::parse_hex;
-    use protobench_project::{Built, Keys, Kind, Project, Terminal, build};
+    use protobench_project::{Built, Kind, Project, Terminal, build};
 
     use super::*;
     use crate::{EXAMPLES, firmware};
@@ -424,8 +424,8 @@ mod tests {
         let mut table = Table::of("safe", "Keypad");
         let keypad = table.part("KP1");
         let type_in = |table: &mut Table, keys: &str| {
-            for name in keys.chars() {
-                let key = Keys::named(name).unwrap();
+            let printed = &table.project.parts[keypad].kind.package().keys;
+            for key in printed.typed(keys).unwrap() {
                 table.built.press_key(keypad, key, true).unwrap();
                 table.wait(80);
                 table.built.press_key(keypad, key, false).unwrap();

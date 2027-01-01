@@ -334,16 +334,15 @@ fn step(
             let part = find(project, id)?;
             let named = told.get("key");
             if sim.is_keypad(part) {
-                let key = named.and_then(Value::as_str).and_then(|name| {
-                    let mut letters = name.chars();
-                    let key = Keys::named(letters.next()?)?;
-                    letters.next().is_none().then_some(key)
-                });
+                let keys = &project.parts[part].kind.package().keys;
+                let key = named.and_then(Value::as_str);
+                let key = key.and_then(|name| keys.named(name));
                 let key = key.ok_or_else(|| {
-                    let all: String = Keys::NAMES.iter().flat_map(|name| [' ', *name]).collect();
+                    let all = keys.names.join(" ");
+                    let any = keys.any();
                     format!(
-                        "{id} is a keypad: say which key, as {{\"{does}\": \"{id}\", \"key\": \
-                         \"5\"}}. Its keys are{all}"
+                        "{id} has keys: say which one, as {{\"{does}\": \"{id}\", \"key\": \
+                         \"{any}\"}}. Its keys are {all}"
                     )
                 })?;
                 return Ok(Step::Key(part, key, does == "press"));
@@ -844,15 +843,16 @@ fn colored(sim: &Sim, part: usize) -> String {
 /// reads when that is more.
 fn keyed(sim: &Sim, part: usize) -> String {
     let keys = sim.built.keys(part).unwrap_or_default();
+    let printed = &sim.opened.project.parts[part].kind.package().keys;
     let names = |keys: Keys| {
-        let all: Vec<String> = keys.held().map(|k| Keys::NAMES[k].to_string()).collect();
-        all.join(" ")
+        let all = keys.held().filter_map(|key| printed.names.get(key));
+        all.map(String::as_str).collect::<Vec<_>>().join(" ")
     };
     if keys == Keys::default() {
         return ", no key held".to_owned();
     }
     let mut told = format!(", holding {}", names(keys));
-    if keys.read() != keys {
+    if !printed.is_heard && keys.read() != keys {
         let _ = write!(
             told,
             ": a scan reads {}, for keys at three corners of a rectangle join the fourth's \

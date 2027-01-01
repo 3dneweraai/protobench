@@ -6,7 +6,7 @@
 //! the bench alone makes its own of the same ones: see `stage.rs`.
 
 use eframe::egui::{self, Align2, Checkbox, Key, RichText, Sense, Slider, Ui, Vec2, vec2};
-use protobench_project::{Good, Hand, Keys, Kind, Project, Range, Shows, Unit};
+use protobench_project::{Good, Hand, Kind, Project, Range, Shows, Unit};
 
 use crate::{
     app::App,
@@ -187,6 +187,38 @@ fn hold(ui: &mut Ui, size: Vec2, text: &str, name: &str) -> bool {
 }
 
 impl App {
+    /// The keys of a part as they are on it, each held down for as long as a
+    /// finger is on it.
+    pub(crate) fn keys(&mut self, ui: &mut Ui, part: usize, kind: Kind, title: &str) {
+        let (apart, wide) = (5.0, ui.available_width());
+        let all = &kind.package().keys;
+        #[allow(clippy::cast_precision_loss)] // There are a few.
+        let across = all.across as f32;
+        let key = vec2((wide - (across - 1.0) * apart) / across, FINGER);
+        ui.spacing_mut().item_spacing = Vec2::splat(apart);
+        let keys: Vec<_> = all.names.iter().enumerate().collect();
+        for row in keys.chunks(all.across) {
+            ui.horizontal(|ui| {
+                for (at, text) in row {
+                    if hold(ui, key, text, &format!("{title}, {text}")) {
+                        self.visit.pressed = Some((part, *at));
+                    }
+                }
+            });
+        }
+    }
+
+    /// Holds down what a finger is on: on the bench itself before what is in a
+    /// list, which says it again each time it is drawn.
+    pub(crate) fn hold_what_is_pressed(&mut self) {
+        let pressed = self.visit.pressed.take();
+        let pressed = pressed.filter(|_| self.held.is_none());
+        if let Some((_, key)) = pressed {
+            self.sim.key = key;
+        }
+        self.sim.hold(self.held.or(pressed.map(|(part, _)| part)));
+    }
+
     /// Changes one of the things of a part that [`ways`] tells.
     pub(crate) fn turn_by_hand(&mut self, part: usize, way: usize, to: f64) {
         let kind = self.sim.opened.project.parts.get(part);
@@ -204,13 +236,10 @@ impl App {
             // no use to ask for one more.
             self.muted = false;
         }
-        // What is held on the bench itself goes before what is held in a list.
-        let pressed = self.visit.pressed;
-        let pressed = pressed.filter(|_| self.visit.here && self.held.is_none());
-        if let Some((_, key)) = pressed {
-            self.sim.key = key;
+        if !self.visit.here {
+            self.visit.pressed = None;
         }
-        self.sim.hold(self.held.or(pressed.map(|(part, _)| part)));
+        self.hold_what_is_pressed();
         self.sim.frame(seconds);
         if self.visit.here {
             self.play();
@@ -291,24 +320,7 @@ impl App {
                         self.visit.pressed = Some((part, 0));
                     }
                 }
-                Look::Keys => {
-                    let apart = 5.0;
-                    #[allow(clippy::cast_precision_loss)] // There are four.
-                    let across = Keys::ACROSS as f32;
-                    let key = vec2((wide - (across - 1.0) * apart) / across, FINGER);
-                    ui.spacing_mut().item_spacing = Vec2::splat(apart);
-                    let keys: Vec<_> = Keys::NAMES.into_iter().enumerate().collect();
-                    for row in keys.chunks(Keys::ACROSS) {
-                        ui.horizontal(|ui| {
-                            for (at, text) in row {
-                                let text = text.to_string();
-                                if hold(ui, key, &text, &format!("{title}, {text}")) {
-                                    self.visit.pressed = Some((part, *at));
-                                }
-                            }
-                        });
-                    }
-                }
+                Look::Keys => self.keys(ui, part, kind, title),
                 Look::Tick(at) => {
                     let mut is_on = at;
                     if ui.add(Checkbox::new(&mut is_on, name)).changed() {
@@ -359,8 +371,82 @@ impl App {
 
 #[cfg(test)]
 mod tests {
+    use eframe::egui::Theme;
+    use egui_kittest::kittest::Queryable;
+    use protobench_library::{pack_folder, shelve};
+    use protobench_project::Project;
+    use protobench_view::Thing;
+
     use super::*;
-    use crate::Opened;
+    use crate::{
+        Opened,
+        app::tests::{picture, window},
+        sim::Sim,
+    };
+
+    /// A part whose code hears its keys, none of them drawn, and a button after
+    /// it.
+    fn with_a_remote() -> Opened {
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../library/tests/remote");
+        let file = pack_folder(folder.as_ref()).unwrap();
+        let (sha256, _) = shelve("ugo/remotes", &file).unwrap();
+        let text = serde_json::json!({
+            "format": 2, "name": "Remote", "license": "MIT", "firmware": "blink.hex",
+            "libraries": [{"from": "ugo/remotes", "commit": "1".repeat(40), "sha256": sha256}],
+            "parts": [
+                {"id": "U1", "kind": "ugo/remotes:remote", "legs": ["a10", "a11", "a12"]},
+                {"id": "S1", "kind": "button", "legs": ["e20", "f22"]},
+            ],
+            "wires": [
+                {"from": "5V", "to": "b10", "color": "#ff0000"},
+                {"from": "GND", "to": "b12", "color": "#000000"},
+            ],
+        });
+        // A program that jumps to itself.
+        Opened {
+            project: Project::read(&text.to_string()).unwrap(),
+            program: vec![0xcfff],
+        }
+    }
+
+    #[test]
+    fn keys_that_are_not_drawn_are_counted_with_the_buttons_of_the_bench() {
+        let mut sim = Sim::new(with_a_remote()).unwrap();
+        assert_eq!((sim.scene.buttons, sim.pressed.len()), (7, 7));
+        sim.press(1, true);
+        assert!(sim.pressed[6] && sim.is_held(1) && !sim.is_held(0));
+        sim.press_key(0, 4, true);
+        assert!(sim.is_held(0) && sim.built.keys(0).unwrap().is_held(4));
+        assert_eq!(sim.error, None);
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn a_key_that_is_not_drawn_is_held_down_in_the_inspector() {
+        let mut harness = window(vec2(1360.0, 860.0), Theme::Dark);
+        harness.run_steps(4);
+        harness.state_mut().exchange(with_a_remote());
+        harness.state_mut().asked = Some(Thing::Part(0));
+        harness.run_steps(6);
+        harness.get_by_label("U1, VOL+").scroll_to_me();
+        harness.run_steps(4);
+        picture(&mut harness, "keys-of-a-remote.png");
+        let held = |harness: &egui_kittest::Harness<'static, App>| {
+            let keys = harness.state().sim.built.keys(0).unwrap();
+            keys.held().collect::<Vec<_>>()
+        };
+        for (name, key) in [("U1, VOL+", 4), ("U1, 1", 0)] {
+            let at = harness.get_by_label(name).rect().center();
+            harness.hover_at(at);
+            harness.drag_at(at);
+            harness.run_steps(6);
+            assert_eq!(held(&harness), [key], "{name}");
+            harness.drop_at(at);
+            harness.run_steps(4);
+            assert_eq!(held(&harness), [0_usize; 0], "{name}");
+        }
+        assert_eq!(harness.state().sim.error, None);
+    }
 
     /// Every value of a slider, from one end past the other, stays within.
     #[test]

@@ -829,7 +829,7 @@ impl eframe::App for App {
             self.one_beside();
         }
         self.typing = ui.ctx().egui_wants_keyboard_input();
-        self.sim.hold(self.held);
+        self.hold_what_is_pressed();
         self.sim.frame(f64::from(seconds));
         self.inside_frame();
         self.play();
@@ -1113,8 +1113,6 @@ impl eframe::App for App {
 pub(crate) mod tests {
     use egui_kittest::{Harness, kittest::Queryable};
     use protobench_project::{Kind, Project};
-
-    use protobench_project::Keys;
 
     use super::*;
     use crate::text::tr;
@@ -1945,10 +1943,11 @@ pub(crate) mod tests {
         (camera.yaw, camera.pitch, camera.distance) = (0.0, 0.95, 170.0);
         harness.state_mut().camera = Some(camera);
         harness.run_steps(3);
+        let printed = &Kind::ours("keypad").package().keys;
         // Where a key is in the window: they are 15.5 mm apart across, and
         // 16 mm along, around a point 1 mm before the middle of the sheet.
         let on = |name: char, aside: f32| {
-            let key = Keys::named(name).unwrap();
+            let key = printed.named(&name.to_string()).unwrap();
             #[allow(clippy::cast_precision_loss)]
             let (row, column) = ((key / 4) as f32, (key % 4) as f32);
             let mut at = (body.min + body.max) / 2.0;
@@ -1959,7 +1958,8 @@ pub(crate) mod tests {
         };
         let held = |harness: &Harness<'static, App>| {
             let keys = harness.state().sim.built.keys(keypad).unwrap();
-            keys.held().map(|key| Keys::NAMES[key]).collect::<String>()
+            let names = keys.held().map(|key| printed.names[key].as_str());
+            names.collect::<String>()
         };
         let lit = |harness: &Harness<'static, App>| {
             let lamps = &harness.state().sim.lamps;

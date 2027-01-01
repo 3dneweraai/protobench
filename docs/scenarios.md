@@ -79,6 +79,7 @@ other has it.
 | `press: S1`, `for: 100 ms` | Presses it and lets go. |
 | `press: KP1`, `key: 5` | A key of a keypad, with `for` or until it is released with the same `key`. |
 | `press: KP1`, `keys: 1234` | One after the other, 100 ms each and 100 ms apart. |
+| `press: U1`, `key: VOL+` | The same for any part with keys, by what is printed on each. Where one has more than one letter, `keys` has a space between two: `keys: 1 2 OK`. |
 | `type: on` | Types a line to the board and presses Enter, once the program listens. |
 | `set: R1`, `turn: 80%` | Sets a part at once. |
 | `set: R1`, `turn: 80%`, `over: 2 s` | Takes it there little by little. |

@@ -9,7 +9,7 @@ use std::collections::VecDeque;
 use protobench_contracts::{Span, Time};
 use protobench_core::BenchError;
 use protobench_engine_avr::{Mark, Trail};
-use protobench_project::{Did, Finding, Found, Keys, Look, Past, Record, Search, Sought, findings};
+use protobench_project::{Did, Finding, Found, Look, Past, Record, Search, Sought, findings};
 use protobench_view::Scene;
 use web_time::Instant;
 
@@ -332,7 +332,8 @@ impl Sim {
         for (part, first) in self.button_of.iter().enumerate() {
             let Some(first) = *first else { continue };
             if let Some(keys) = self.built.keys(part) {
-                self.pressed[first..first + Keys::COUNT].fill(false);
+                let count = self.keys_of(part);
+                self.pressed[first..first + count].fill(false);
                 for key in keys.held() {
                     self.pressed[first + key] = true;
                 }

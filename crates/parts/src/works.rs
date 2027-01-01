@@ -40,6 +40,17 @@ pub trait Works: State + fmt::Debug + Send {
         let _ = at;
     }
 
+    /// A hand holds down a key its code hears, by its place among them, or lets
+    /// go of it.
+    ///
+    /// # Errors
+    ///
+    /// Returns why it goes no further.
+    fn press(&mut self, at: Time, key: usize, is_down: bool) -> Result<(), EngineError> {
+        let _ = (at, key, is_down);
+        Ok(())
+    }
+
     /// Whether [`Works::pass`] has anything to do.
     fn is_restless(&self) -> bool {
         false

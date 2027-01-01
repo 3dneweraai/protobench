@@ -73,6 +73,23 @@ Só `interface` é obrigatório.
 - `shows`: o que ela tem para se ver ou ouvir: `characters`, `dots`, `lights`,
   `tone`, `asked`, `knob`, `steps` ou `hours`.
 
+Uma peça com muitas teclas, como um controle remoto, diz quais são no `keys` do
+`part.json`, ao lado de `code`:
+
+```json
+"keys": {"names": ["1", "2", "3", "OK", "VOL+", "CH-"], "across": 3}
+```
+
+São o que está impresso em cada uma, fileira por fileira, e quantas há numa
+fileira. Uma mão, um cenário e o assistente apertam uma tecla pelo nome, e o
+código a ouve em `pressed`, que então precisa exportar: sempre apertada e depois
+solta, por mais curto que seja o toque. Por quanto tempo um toque vale é a peça
+que diz. Até 64 teclas, cada nome com até 6 letras e sem espaço, e todos
+diferentes, sendo `a` e `A` o mesmo. O desenho tem um `pressed` com `key` para
+cada uma, na mesma ordem, ou nenhum: aí elas são apertadas no inspetor. Nenhum ramo de uma peça assim é um `contact`: para uma
+membrana cujas teclas fecham contatos, `keys` é uma linha com uma letra para cada
+ramo, e nenhum código as ouve.
+
 ## O que ele exporta
 
 `memory`, e `protobench_1`. O número é a versão desta página: um módulo feito
@@ -93,6 +110,7 @@ para outra diz isso antes de rodar. O resto pode ficar de fora, menos o que
 | `take(at: i64, byte: i32) -> i32` | Chegou um byte; 0 recusa |
 | `give(at: i64) -> i32` | O próximo byte para quem lê |
 | `released(at: i64)` | Quem o chamou terminou |
+| `pressed(at: i64, key: i32, is_down: i32)` | Uma mão aperta uma das teclas dela, `keys`, ou solta; dita pelo lugar que tem entre elas, a partir do 0 |
 | `wake(at: i64)` | Chegou a hora que ele pediu, ou uma tensão de que ele ouve o `leaves` saiu de onde estava antes dela. O que ele pediu já não vale: ele pede de novo. |
 | `pass(span: i64, volts: f64)` | Passou tanto tempo, com tantos volts sobre o primeiro dos ramos dele |
 

@@ -142,6 +142,7 @@ struct Calls {
     take: Option<TypedFunc<(i64, i32), i32>>,
     give: Option<TypedFunc<i64, i32>>,
     released: Option<TypedFunc<i64, ()>>,
+    pressed: Option<TypedFunc<(i64, i32, i32), ()>>,
     wake: Option<TypedFunc<i64, ()>>,
     pass: Option<TypedFunc<(i64, f64), ()>>,
 }
@@ -331,6 +332,7 @@ impl Guest {
                 "wake",
                 hears(|ear| matches!(ear, Ear::Leaves(_))),
             )?,
+            pressed: call_of(&store, instance, "pressed", code.keys)?,
             pass: call_of(&store, instance, "pass", code.passes)?,
         };
         let base = memory.data(&store).to_vec();
@@ -750,6 +752,15 @@ impl Works for Coded {
 
     fn reach(&mut self, at: Time) {
         lock(&self.guest).reached = at;
+    }
+
+    fn press(&mut self, at: Time, key: usize, is_down: bool) -> Result<(), EngineError> {
+        self.reach(at);
+        let mut guest = lock(&self.guest);
+        guest.at(at)?;
+        let key = i32::try_from(key).unwrap_or(-1);
+        let with = (ps(at), key, i32::from(is_down));
+        guest.call(|calls| calls.pressed.as_ref(), with).map(drop)
     }
 
     fn is_restless(&self) -> bool {

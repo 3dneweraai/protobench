@@ -71,6 +71,23 @@ Only `interface` has to be there.
 - `shows`: what it has to be looked at or listened to: `characters`, `dots`,
   `lights`, `tone`, `asked`, `knob`, `steps` or `hours`.
 
+A part with many keys, such as a remote control, says them in the `keys` of
+`part.json`, beside `code`:
+
+```json
+"keys": {"names": ["1", "2", "3", "OK", "VOL+", "CH-"], "across": 3}
+```
+
+They are what is printed on each, row after row, and how many are in a row. A
+hand, a scenario and the assistant press a key by its name, and the code hears it
+in `pressed`, which it then has to export: always down and then up, however
+short. How long a tap counts is for the part to say. Up to 64 keys, each name of
+up to 6 letters with no space, and all different, `a` and `A` being the same. The
+drawing has one `pressed` with a `key` for each, in the same order, or none at
+all: then they are pressed in the inspector. No branch of such a part is a
+`contact`: for a membrane whose keys close contacts, `keys` is a
+line with a letter for each branch, and no code hears them.
+
 ## What it exports
 
 `memory`, and `protobench_1`. The number is the version of this page: a module
@@ -91,6 +108,7 @@ what `code` says it hears.
 | `take(at: i64, byte: i32) -> i32` | A byte came; 0 refuses it |
 | `give(at: i64) -> i32` | The next byte for who reads |
 | `released(at: i64)` | Who called it is done |
+| `pressed(at: i64, key: i32, is_down: i32)` | A hand holds down one of its `keys`, or lets go of it; told by its place among them, from 0 |
 | `wake(at: i64)` | The time it asked for came, or a voltage it hears leave did before it. What it asked for is over by then: it asks again. |
 | `pass(span: i64, volts: f64)` | So much time went by, with so many volts across the first of its branches |
 

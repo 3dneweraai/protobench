@@ -416,9 +416,10 @@ fn lines_now(n: usize, sim: &Sim) -> Vec<Line> {
 
 fn keys_now(n: usize, sim: &Sim) -> Vec<Line> {
     let keys = sim.built.keys(n).unwrap_or_default();
+    let printed = &sim.opened.project.parts[n].kind.package().keys;
     let names = |keys: Keys| {
-        let all: Vec<String> = keys.held().map(|k| Keys::NAMES[k].to_string()).collect();
-        all.join(" ")
+        let all = keys.held().filter_map(|key| printed.names.get(key));
+        all.map(String::as_str).collect::<Vec<_>>().join(" ")
     };
     let held = names(keys);
     let mut now = vec![(

@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "name": [
+    "Remotes",
+    "Controles"
+  ],
+  "what": [
+    "A part whose code hears its keys, for the tests.",
+    "Uma peça cujo código ouve as teclas dela, para os testes."
+  ],
+  "license": "MIT OR Apache-2.0",
+  "parts": [
+    "remote"
+  ]
+}

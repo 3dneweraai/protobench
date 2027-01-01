@@ -26,6 +26,7 @@ fn code(body: &str, hears: Vec<Ear>, passes: bool) -> &'static Code {
         hair: 0.0,
         told_as: None,
         shows: None,
+        keys: false,
     }))
 }
 
@@ -276,9 +277,18 @@ fn what_it_must_not_do_is_refused_before_it_runs() {
             hair: 0.0,
             told_as: None,
             shows: None,
+            keys: false,
         }));
         Coded::with("one", code, 2, &[], 0).unwrap_err()
     };
+    // One that has keys to hear has to hear them.
+    let deaf = code("", Vec::new(), false);
+    let deaf: &'static Code = Box::leak(Box::new(Code {
+        keys: true,
+        ..deaf.clone()
+    }));
+    let deaf = Coded::with("one", deaf, 4, &[], 0).unwrap_err();
+    assert!(deaf.contains("`pressed`"), "{deaf}");
     let asks = text("(module (import \"env\" \"open\" (func)) (memory (export \"memory\") 1))");
     assert!(asks.contains("`open`"), "{asks}");
     assert!(text("(module)").contains("`memory`"));
@@ -308,6 +318,7 @@ fn a_module_that_is_none_or_is_too_large_is_refused() {
             hair: 0.0,
             told_as: None,
             shows: None,
+            keys: false,
         }))
     };
     let none = super::check("one", code(b"not a module".to_vec())).unwrap_err();

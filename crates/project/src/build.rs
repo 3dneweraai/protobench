@@ -412,13 +412,20 @@ impl Built {
     }
 
     fn push_key(&mut self, part: usize, key: usize, pressed: bool) -> Result<(), BenchError> {
+        let now = self.bench.now();
         let made = self.parts.get_mut(part).ok_or(BenchError::UnknownPin)?;
-        let (Some(keys), Some(branch)) = (&mut made.keys, made.branches.get(key).copied()) else {
-            return Err(BenchError::UnknownPin);
-        };
-        if !keys.press(key, pressed) {
+        let printed = &made.kind.package().keys;
+        let keys = made.keys.as_mut().filter(|_| key < printed.len());
+        if !keys.ok_or(BenchError::UnknownPin)?.press(key, pressed) {
             return Ok(());
         }
+        if printed.is_heard {
+            let works = made.works.as_mut().ok_or(BenchError::UnknownPin)?;
+            let heard = works.press(now, key, pressed);
+            return heard.map_err(|error| broken(made.kind, error));
+        }
+        let branch = made.branches.get(key).copied();
+        let branch = branch.ok_or(BenchError::UnknownPin)?;
         let to = contact(made.kind, key, pressed);
         self.bench.set_resistance(branch, to)
     }

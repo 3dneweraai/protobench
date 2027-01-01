@@ -210,9 +210,10 @@ fn usual(project: &Project, wish: Wish) -> Vec<Value> {
     if let Some((on, off)) = turned {
         twice(on, off)
     } else if !package.keys.is_empty() {
+        let key = package.keys.any();
         twice(
-            json!({"press": id, "key": "5"}),
-            json!({"release": id, "key": "5"}),
+            json!({"press": id, "key": key}),
+            json!({"release": id, "key": key}),
         )
     } else if package.presses.is_some() {
         twice(json!({"press": id}), json!({"release": id}))
