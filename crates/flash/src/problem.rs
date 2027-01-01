@@ -25,7 +25,12 @@ pub enum Problem {
     /// Something came back, and it was not a bootloader talking.
     Stranger,
     /// It answered, and its chip is not the one of the board.
-    OtherChip(Chip),
+    OtherChip {
+        /// The chip it has.
+        chip: Chip,
+        /// The board the program was for.
+        way: Way,
+    },
     /// It was answering, and stopped.
     Stopped,
     /// It was answering, and then said what makes no sense there: bytes were
@@ -34,7 +39,7 @@ pub enum Problem {
     /// What was read back is not what was sent.
     Differs {
         /// The first byte that is another, by its address in the flash.
-        at: u16,
+        at: u32,
     },
     /// The port closed on the way: the board was unplugged.
     Unplugged,
@@ -64,11 +69,11 @@ impl fmt::Display for Problem {
                  carries data and not only power, and that nothing is wired to pins 0 and 1",
             ),
             Self::Stranger => f.write_str(
-                "something answered on this port, and not as an Arduino Uno or Nano does: see \
-                 that it is the right port, that the board is one of those, and that nothing is \
+                "something answered on this port, and not as the board of the project does: see \
+                 that it is the right port, that the board is that one, and that nothing is \
                  wired to pins 0 and 1",
             ),
-            Self::OtherChip(chip) => {
+            Self::OtherChip { chip, way } => {
                 match (chip.name(), chip.board()) {
                     (Some(name), Some(board)) => {
                         write!(f, "this board has an {name}, the chip of an {board}")?;
@@ -76,9 +81,11 @@ impl fmt::Display for Problem {
                     (Some(name), None) => write!(f, "this board has an {name}")?,
                     (None, _) => write!(f, "this board has a chip not known here ({chip})")?,
                 }
-                f.write_str(
-                    ", and the program was made for the ATmega328P of an Arduino Uno or Nano: \
-                     plug one of those in",
+                write!(
+                    f,
+                    ", and the program was made for the {} of an {}: plug one of those in",
+                    way.chip,
+                    way.chip.board().unwrap_or(way.board)
                 )
             }
             Self::Stopped => f.write_str(
@@ -135,12 +142,25 @@ mod tests {
 
     #[test]
     fn another_chip_is_refused_by_its_name_and_its_board() {
-        let told = |bytes| Problem::OtherChip(Chip(bytes)).to_string();
+        let told = |bytes| {
+            let chip = Chip(bytes);
+            let way = Way::NANO;
+            Problem::OtherChip { chip, way }.to_string()
+        };
         let mega = told([0x1e, 0x98, 0x01]);
         assert!(mega.starts_with(
             "this board has an ATmega2560, the chip of an Arduino Mega 2560, and the program was \
              made for the ATmega328P of an Arduino Uno or Nano"
         ));
+        let uno = Problem::OtherChip {
+            chip: Chip::UNO,
+            way: Way::MEGA,
+        };
+        let uno = uno.to_string();
+        assert!(
+            uno.contains("for the ATmega2560 of an Arduino Mega 2560"),
+            "{uno}"
+        );
         assert!(told([0x1e, 0x95, 0x16]).starts_with("this board has an ATmega328PB, and"));
         assert!(told([0, 1, 2]).starts_with("this board has a chip not known here (00 01 02), "));
     }

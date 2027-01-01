@@ -865,16 +865,16 @@ fn say_problem(problem: Problem) -> (&'static str, String) {
                 "Quem respondeu não é um Arduino",
             ),
             tr(
-                "See that this is the port of the board, that it is an Uno or a Nano, and that \
-                 nothing is wired to pins 0 and 1.",
-                "Veja se esta é a porta da placa, se ela é um Uno ou um Nano, e se não há nada \
-                 ligado nos pinos 0 e 1.",
+                "See that this is the port of the board, that it is the one of the project, and \
+                 that nothing is wired to pins 0 and 1.",
+                "Veja se esta é a porta da placa, se ela é a do projeto, e se não há nada ligado \
+                 nos pinos 0 e 1.",
             ),
         ),
-        Problem::OtherChip(chip) => {
+        Problem::OtherChip { chip, way } => {
             let title = tr(
-                "This is not an Uno or a Nano",
-                "Esta placa não é um Uno nem um Nano",
+                "This is not the board of the project",
+                "Esta não é a placa do projeto",
             );
             let has = match chip.name() {
                 Some(name) => format!("{} {name}", tr("Its chip is an", "O chip dela é um")),
@@ -888,11 +888,19 @@ fn say_problem(problem: Problem) -> (&'static str, String) {
                 let of = tr("the one of an", "o do");
                 format!(", {of} {board}")
             });
-            let cure = tr(
-                "The program was made for the ATmega328P, and the board was left as it was.",
-                "O programa foi feito para o ATmega328P, e a placa ficou como estava.",
+            let cure = format!(
+                "{has}{}. {} {}{}",
+                board.unwrap_or_default(),
+                tr(
+                    "The program was made for the",
+                    "O programa foi feito para o"
+                ),
+                way.chip,
+                tr(
+                    ", and the board was left as it was.",
+                    ", e a placa ficou como estava."
+                ),
             );
-            let cure = format!("{has}{}. {cure}", board.unwrap_or_default());
             return (title, cure);
         }
         Problem::Stopped => (
@@ -1838,7 +1846,13 @@ mod tests {
             failed(Problem::Unreadable { line: 3 }, false),
             failed(Problem::NoAnswer, false),
             failed(Problem::Stranger, false),
-            failed(Problem::OtherChip(Chip([0x1e, 0x98, 0x01])), false),
+            failed(
+                Problem::OtherChip {
+                    chip: Chip::MEGA,
+                    way: Way::UNO,
+                },
+                false,
+            ),
             failed(Problem::Stopped, true),
             failed(Problem::Garbled, true),
             failed(Problem::Differs { at: 0x120 }, true),
