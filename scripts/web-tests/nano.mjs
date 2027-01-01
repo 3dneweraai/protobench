@@ -30,6 +30,9 @@ const NANO = {
 export const test = async (web) => {
   const uno = await readFile(new URL("fake-uno.js", import.meta.url), "utf8");
   await web.inEveryPage(`${uno}\nuno.speaks = 57600;`);
+  // A project of the person's own goes to GitHub by itself, in the middle of
+  // this. Here it is away, and the person goes on being who they are.
+  web.answer = () => ({ code: 503, body: {} });
   await web.open({ project: NANO });
   const until = (what, why, given) =>
     web.until(what, why, { tell: "JSON.stringify({ ...uno, flash: 0, out: 0 })", ...given });

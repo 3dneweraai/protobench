@@ -1,0 +1,64 @@
+{
+  "name": {
+    "name": [
+      "Lamp {ohms}",
+      "Lâmpada {ohms}"
+    ]
+  },
+  "title": "Lamp",
+  "short": "{ohms}",
+  "search": "lamp lampada filament",
+  "shelf": "basics",
+  "hint": [
+    "A filament",
+    "Um filamento"
+  ],
+  "what": [
+    "A filament, which lets current through.",
+    "Um filamento, que deixa a corrente passar."
+  ],
+  "how": [
+    "It is a resistor and nothing else.",
+    "É um resistor e nada mais."
+  ],
+  "note": "a filament",
+  "facts": [
+    "220 Ω"
+  ],
+  "needs": [
+    [
+      "Any way around",
+      "Não tem lado certo"
+    ]
+  ],
+  "practice": [
+    "Lets current through.",
+    "Deixa a corrente passar."
+  ],
+  "wiring": {
+    "rows": [
+      {
+        "pin": "8",
+        "legs": [
+          1
+        ]
+      },
+      {
+        "pin": "GND",
+        "legs": [
+          2
+        ]
+      }
+    ]
+  },
+  "goes_with": [
+    {
+      "part": "resistor",
+      "tie": "with",
+      "why": [
+        "In line with it",
+        "Em série com ela"
+      ]
+    }
+  ]
+}

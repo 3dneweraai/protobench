@@ -281,6 +281,21 @@ pub(crate) fn say(problem: &Problem) -> String {
                 "Isso não é um projeto que o Protobench abre",
             ),
         ),
+        Problem::NoLibrary(at) => format!(
+            "{} {at}. {}",
+            tr("There is no library at", "Não há biblioteca em"),
+            tr(
+                "If it is private, it takes a key that reads it.",
+                "Se for privada, precisa de uma chave que a leia."
+            ),
+        ),
+        Problem::NotALibrary(why) => format!(
+            "{}: {why}",
+            tr(
+                "That library cannot be used",
+                "Não dá para usar essa biblioteca"
+            ),
+        ),
         Problem::Gone(at) => format!(
             "{at} {}",
             tr(

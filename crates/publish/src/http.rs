@@ -84,13 +84,29 @@ impl Request {
         self.url.starts_with(FILES)
     }
 
-    /// Whether it asks for a picture. An answer is text, and a picture is
-    /// not: whatever sends this writes the bytes that come back as base64,
-    /// and [`crate::read_preview`] reads them.
+    /// The most bytes there may be in what comes back, when it is not text but
+    /// a picture or a library. Whatever sends this reads no more than that and
+    /// writes them as base64, for an answer is text.
+    pub fn most_bytes(&self) -> Option<u64> {
+        most(self)
+    }
+
+    /// Whether it asks for a picture, which [`crate::read_preview`] reads.
     pub fn is_for_a_picture(&self) -> bool {
         let path = self.url.strip_prefix(FILES);
         path.is_some_and(|path| path.ends_with(&format!("/{}", crate::PREVIEW)))
     }
+}
+
+/// How much of the answer to a request is read, where what comes back is not
+/// text.
+fn most(request: &Request) -> Option<u64> {
+    let path = request.url.split('?').next()?;
+    let is_library = path.ends_with(&format!("/{}", protobench_library::FILE));
+    if is_library {
+        return Some(crate::libraries::MOST);
+    }
+    request.is_for_a_picture().then_some(crate::LARGEST_PICTURE)
 }
 
 /// The version of the API every request asks for.

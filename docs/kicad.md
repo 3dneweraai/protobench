@@ -1,5 +1,8 @@
 # From the bench to a board, with KiCad
 
+**Protobench can make the whole board by itself**: see
+[a board of your own](circuit-board.md). This page is for whoever draws it.
+
 A project that works on the bench can go on to [KiCad](https://www.kicad.org),
 where a circuit becomes a board that a factory makes. *Export to KiCad* is in
 the menu that saves the schematic, and in the palette (Ctrl+K). On a computer

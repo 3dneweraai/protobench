@@ -15,6 +15,8 @@ macro_rules! parts {
             drawing: include_str!(concat!("../../../library/parts/", $id, "/drawing.json")),
             guide: include_str!(concat!("../../../library/parts/", $id, "/guide.json")),
             practice: include_str!(concat!("../../../library/parts/", $id, "/practice.ino")),
+            // What these do is still in `protobench-parts`.
+            code: None,
         }),*];
     };
 }

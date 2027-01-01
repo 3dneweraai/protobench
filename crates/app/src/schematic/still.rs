@@ -264,7 +264,7 @@ fn named_downloads(text: &str, home: &std::path::Path) -> Option<std::path::Path
 
 /// Writes a file in a folder, over none that is there: the second is `-2`.
 #[cfg(not(target_arch = "wasm32"))]
-fn put_in(
+pub(crate) fn put_in(
     folder: &std::path::Path,
     name: &str,
     ending: &str,
