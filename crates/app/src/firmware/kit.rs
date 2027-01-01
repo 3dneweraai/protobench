@@ -54,14 +54,6 @@ impl Kit {
         }
     }
 
-    /// Its core, as arduino-cli calls it.
-    pub(crate) fn core(self) -> &'static str {
-        match self {
-            Self::Avr => "arduino:avr",
-            Self::Espressif => "esp32:esp32",
-        }
-    }
-
     /// How an arduino-cli gets its core.
     pub(crate) fn get_core(self) -> &'static str {
         match self {
@@ -76,6 +68,14 @@ impl Kit {
 
 #[cfg(not(target_arch = "wasm32"))]
 impl Kit {
+    /// Its core, as arduino-cli calls it.
+    pub(crate) fn core(self) -> &'static str {
+        match self {
+            Self::Avr => "arduino:avr",
+            Self::Espressif => "esp32:esp32",
+        }
+    }
+
     /// The image its container is made from: the one its Dockerfile says, or
     /// the one that was named.
     pub(crate) fn image(self) -> String {

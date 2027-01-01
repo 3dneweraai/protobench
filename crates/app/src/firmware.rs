@@ -76,13 +76,6 @@ const NO_CORE: [&str; 2] = [
     "O arduino-cli deste computador não tem o núcleo desta placa: `{core}`.\n",
 ];
 
-const ONLY_SKETCHES: [&str; 2] = [
-    "For an {chip} only a sketch is compiled, and this was taken for plain C. A sketch has \
-    setup() and loop() and no main(), or includes <Arduino.h>.",
-    "Para um {chip} só se compila um sketch, e isto pareceu C puro. Um sketch tem setup() e \
-    loop() e não tem main(), ou inclui <Arduino.h>.",
-];
-
 const NOT_COMPILED: [&str; 2] = [
     "Nothing is compiled here for an {chip}: Protobench on a computer does it. Or compile it in \
     the Arduino IDE, with Sketch > Export Compiled Binary, and put the .merged.bin it leaves on \

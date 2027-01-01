@@ -9,7 +9,7 @@ use std::{
 use protobench_project::{Board, program_of_image};
 use protobench_publish::write_hex;
 
-use super::{Kit, ONLY_SKETCHES, Written, brief, plain, refused, remember};
+use super::{Kit, Written, brief, plain, refused, remember};
 use crate::{
     libraries::{There, listed},
     text::{self, Language},
@@ -31,6 +31,13 @@ const NO_ARDUINO: &str = "there is no arduino-cli on this computer to compile a 
     install arduino-cli with what a sketch needs: `arduino-cli core install \
     arduino:avr`, and the libraries it includes. PROTOBENCH_ARDUINO_CLI names another one. \
     Firmware in plain C, with main(), needs none of it.";
+
+const ONLY_SKETCHES: [&str; 2] = [
+    "For an {chip} only a sketch is compiled, and this was taken for plain C. A sketch has \
+    setup() and loop() and no main(), or includes <Arduino.h>.",
+    "Para um {chip} só se compila um sketch, e isto pareceu C puro. Um sketch tem setup() e \
+    loop() e não tem main(), ou inclui <Arduino.h>.",
+];
 
 const NO_ESPRESSIF: &str = "there is nothing on this computer to compile a sketch for an ESP32. \
     Make the container that does it, which fetches about 1 GB: `protobench doctor --fix --esp32`, \
