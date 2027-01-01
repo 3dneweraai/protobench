@@ -374,7 +374,7 @@ fn fs_desk(in: Desk) -> @location(0) vec4<f32> {
     let color = mix(g.desk.rgb, g.above.rgb, lines);
 
     // Darker where things stand close to it.
-    let near_board = max(abs(in.world.x - 34.3) - 34.3, abs(in.world.z - 26.6) - 26.6) + g.count.w * 1000.0;
+    let near_board = max(max(g.count.w - in.world.x, in.world.x - 68.6), abs(in.world.z - 26.6) - 26.6);
     // Only a thing drawn by itself has no desk, and this does not run for it.
     let near_bread = max(abs(in.world.x - 125.75) - 41.75, abs(in.world.z - 26.65) - 27.25);
     let contact = min(smoothstep(-3.0, 9.0, near_board) * 0.35 + 0.65, smoothstep(-1.0, 8.0, near_bread) * 0.5 + 0.5);

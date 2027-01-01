@@ -23,6 +23,14 @@ pub(crate) fn board(x: f32, y: f32) -> Vec3 {
     Vec3::new(x * 0.0254, BOARD_TOP, BOARD.1 - y * 0.0254)
 }
 
+/// A point on a board beside the breadboard, in mils from its own bottom left
+/// corner. They all end where the Uno does, and the breadboard stays where it
+/// is: one that is wider goes on to the left.
+pub(crate) fn beside(on: Board, [x, y]: [u16; 2]) -> Vec3 {
+    let [uno, wide] = [Board::default(), on].map(|board| f32::from(board.package().size[0]));
+    board(uno - wide + f32::from(x), f32::from(y))
+}
+
 /// Depth of a breadboard row from its top edge: rows count from `a`.
 pub(crate) fn row(row: u8) -> f32 {
     let from_gap = if row < 5 {
@@ -47,38 +55,38 @@ pub(crate) fn column(column: u8) -> f32 {
     4.92 + f32::from(column.saturating_sub(1)) * PITCH
 }
 
-/// The top of the hole or the pin a terminal is. The scene knows where loose
-/// legs are.
+/// The top of a hole of the breadboard. A pin is where the board has it:
+/// [`place_on`] knows, and here it is taken for one of an Uno. The scene knows
+/// where loose legs are.
 pub fn terminal(terminal: Terminal) -> Vec3 {
-    let header = |x: f32, y: f32| board(x, y).with_y(HEADER_TOP);
     let hole = |x: f32, z: f32| BREADBOARD + Vec3::new(x, BREADBOARD_TOP, z);
     match terminal {
-        Terminal::Digital(n @ 0..8) => header(2500.0 - f32::from(n) * 100.0, 2000.0),
-        Terminal::Digital(n) => header(1640.0 - f32::from(n - 8) * 100.0, 2000.0),
-        Terminal::Analog(n) => header(2000.0 + f32::from(n) * 100.0, 100.0),
-        Terminal::Ground => header(1600.0, 100.0),
-        Terminal::GroundAlso(3) => header(1040.0, 2000.0),
-        Terminal::GroundAlso(_) => header(1700.0, 100.0),
         // Wherever its part is: the scene knows.
         Terminal::Loose(_) => Vec3::ZERO,
-        Terminal::Five => header(1500.0, 100.0),
-        Terminal::Three => header(1400.0, 100.0),
         Terminal::Hole { row: r, column: c } => hole(column(c), row(r)),
         Terminal::Rail {
             top,
             plus,
             column: c,
         } => hole(column(c), rail(top, plus)),
+        pin => on_header(Board::default(), pin).unwrap_or_default(),
     }
 }
 
-/// The same with this board: a pin of one that stands on the breadboard is where
-/// it goes through the board.
+/// The top of a pin of a board that is beside the breadboard.
+fn on_header(board: Board, pin: Terminal) -> Option<Vec3> {
+    let pin = board.package().pin(&pin.to_string())?;
+    Some(beside(board, pin.at).with_y(HEADER_TOP))
+}
+
+/// The top of a hole, or of a pin of this board: of one that stands on the
+/// breadboard it is where the pin goes through the board.
 pub fn place_on(board: Board, at: Terminal) -> Vec3 {
-    match board.seat(at) {
-        Some(hole) => terminal(hole) + Vec3::Y * top_of(board),
-        None => terminal(at),
+    if let Some(hole) = board.seat(at) {
+        return terminal(hole) + Vec3::Y * top_of(board);
     }
+    let pin = at.is_on_board().then(|| on_header(board, at)).flatten();
+    pin.unwrap_or_else(|| terminal(at))
 }
 
 /// How high the top of a board is over the holes it stands in.
@@ -226,22 +234,22 @@ pub fn fit_across(kind: Kind, column: u8) -> Option<Vec<Terminal>> {
     (reaches && inside).then(|| vec![hole(5, column), hole(4, column)])
 }
 
-/// The pins of the Uno for the legs of a part held over a point of the
-/// headers: an LED fits in two of them, side by side.
-pub fn pins(kind: Kind, over: Vec3, turn: u8) -> Option<Vec<Terminal>> {
+/// The pins of a board for the legs of a part held over a point of its
+/// headers: an LED fits in two of them, side by side. None of a board that
+/// stands on the breadboard.
+pub fn pins(board: Board, kind: Kind, over: Vec3, turn: u8) -> Option<Vec<Terminal>> {
     let (count, step) = match holes(kind) {
         Holes::Pair(span) => (2, f32::from(*span) * PITCH),
         Holes::Row if !kind.stands_apart() => (count(kind), PITCH),
         _ => return None,
     };
-    let all = board_pins();
-    let from = |first: &Terminal| -> Option<(Vec<Terminal>, f32)> {
-        let start = terminal(*first);
+    let all = board_pins(board);
+    let from = |(_, start): &(Terminal, Vec3)| -> Option<(Vec<Terminal>, f32)> {
+        let start = *start;
         let leg = |n: u8| {
             let at = start + Vec3::X * step * f32::from(n);
-            all.iter()
-                .copied()
-                .find(|p| terminal(*p).distance(at) < 0.3)
+            let pin = all.iter().find(|(_, pin)| pin.distance(at) < 0.3);
+            pin.map(|(pin, _)| *pin)
         };
         let legs: Vec<Terminal> = (0..count).map(leg).collect::<Option<_>>()?;
         let middle = start + Vec3::X * step * f32::from(count - 1) / 2.0;
@@ -256,17 +264,18 @@ pub fn pins(kind: Kind, over: Vec3, turn: u8) -> Option<Vec<Terminal>> {
     Some(legs)
 }
 
-/// Every pin of the Uno a project can use.
-pub(crate) fn board_pins() -> Vec<Terminal> {
-    let digital = (0..14).map(Terminal::Digital);
-    let analog = (0..6).map(Terminal::Analog);
-    let power = [
-        Terminal::Five,
-        Terminal::Ground,
-        Terminal::GroundAlso(2),
-        Terminal::GroundAlso(3),
-    ];
-    digital.chain(analog).chain(power).collect()
+/// Every pin of the headers of a board that a project can use, and its top.
+/// None of one that stands on the breadboard: its pins are in the holes.
+pub(crate) fn board_pins(board: Board) -> Vec<(Terminal, Vec3)> {
+    if board.is_on_breadboard() {
+        return Vec::new();
+    }
+    let used = board.package().pins.iter().filter(|pin| pin.is_used());
+    used.filter_map(|pin| {
+        let top = beside(board, pin.at).with_y(HEADER_TOP);
+        Some((Terminal::parse(&pin.name)?, top))
+    })
+    .collect()
 }
 
 /// Which way the end of each leg goes when they are loose.
@@ -355,6 +364,32 @@ mod tests {
         }
         // Row a is the one closest to the person.
         assert!(at("a1").z > at("j1").z && at("B-1").z > at("a1").z);
+    }
+
+    #[test]
+    fn the_pins_of_a_board_are_where_its_folder_has_them() {
+        let uno = Board::default();
+        for (name, x, y) in [
+            ("D0", 2_500.0, 2_000.0),
+            ("D7", 1_800.0, 2_000.0),
+            ("D8", 1_640.0, 2_000.0),
+            ("D13", 1_140.0, 2_000.0),
+            ("GND3", 1_040.0, 2_000.0),
+            ("3V3", 1_400.0, 100.0),
+            ("5V", 1_500.0, 100.0),
+            ("GND", 1_600.0, 100.0),
+            ("GND2", 1_700.0, 100.0),
+            ("A0", 2_000.0, 100.0),
+            ("A5", 2_500.0, 100.0),
+        ] {
+            let pin = Terminal::parse(name).unwrap();
+            let there = board(x, y).with_y(HEADER_TOP);
+            assert!(place_on(uno, pin).distance(there) < 1e-3, "{name}");
+            assert_eq!(terminal(pin), place_on(uno, pin), "{name}");
+        }
+        assert_eq!(board_pins(uno).len(), 24);
+        // Those of a Nano are in the holes.
+        assert_eq!(board_pins(Board::named("nano").unwrap()), []);
     }
 
     #[test]
@@ -462,13 +497,16 @@ mod tests {
         let at = |name| terminal(Terminal::parse(name).unwrap());
         let over = (at("D13") + at("GND3")) / 2.0 + Vec3::new(0.5, -3.0, 1.0);
         let names = |turn| {
-            let all = pins(led, over, turn).unwrap();
+            let all = pins(Board::default(), led, over, turn).unwrap();
             all.iter().map(ToString::to_string).collect::<Vec<_>>()
         };
         assert_eq!(names(0), ["GND3", "D13"]);
         assert_eq!(names(2), ["D13", "GND3"]);
-        assert_eq!(pins(led, Vec3::new(30.0, 0.0, 25.0), 0), None);
-        assert_eq!(pins(Kind::ours("relay"), over, 0), None);
+        assert_eq!(
+            pins(Board::default(), led, Vec3::new(30.0, 0.0, 25.0), 0),
+            None
+        );
+        assert_eq!(pins(Board::default(), Kind::ours("relay"), over, 0), None);
     }
 
     #[test]

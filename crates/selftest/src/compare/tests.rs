@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use protobench_engine_avr::parse_hex;
-use protobench_project::{Kind, Project, Terminal};
+use protobench_project::{Board, Kind, Project, Terminal};
 
 use super::*;
 
@@ -165,6 +165,13 @@ fn a_program_that_cannot_be_told_of_says_why() {
     project.add_wire(at("D1"), at("a28"));
     project.add_part(Kind::ours("button"), vec![at("b28"), at("b30")]);
     assert_eq!(shadow(&project, &program), Err(NoShadow::Cable));
+
+    // On a Mega what a program says is compared, and its pins are not.
+    let mega = Project::empty("one", "one.hex").on(Board::named("mega").unwrap());
+    assert_eq!(shadow(&mega, &[0xcfff]), Err(NoShadow::Chip));
+    // `ldi r16, 8`, `sts UCSR0B, r16` and a loop.
+    let speaks = [0xe008, 0x9300, 0x00c1, 0xcfff];
+    assert_eq!(shadow(&mega, &speaks), Err(NoShadow::Serial));
 }
 
 #[test]

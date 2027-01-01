@@ -16,7 +16,7 @@ process are adapters, and swapping one does not touch the rest.
 | `engine-esp` | ESP32-C3 in Rust, from the ROM of the chip and the flash image of a build: the processor, the pins, the usual peripherals and Wi-Fi. By instruction, not by cycle, and not in the window yet: [ESP32](esp32.md). |
 | `engine-simavr` | The same chips run by simavr, in a separate process. Checks the Rust one. |
 | `circuit-ngspice` | Circuits with capacitors, solved by ngspice when it is installed. The window does not use it yet. |
-| `flash` | Sending a program to a real Uno or Nano, by what its bootloader understands. It opens no port: whoever has one lends it. |
+| `flash` | Sending a program to a real Uno, Nano or Mega, by what its bootloader understands. It opens no port: whoever has one lends it. |
 | `arrange` | Where each part of a circuit goes on the breadboard, and how the wires are laid, for it to be easy to follow. |
 | `assembly` | The steps that build a project on a real table, one part or one wire at a time, and what each says. |
 | `air` | What is around an antenna: an access point, and behind it a network with addresses, names, the time, a web server and an MQTT broker, all inside the simulation. |
@@ -492,7 +492,8 @@ and lets the program run. What was not read back equal is not called sent.
 A Nano has optiboot too, or the bootloader from before it, ATmegaBOOT, which takes
 2048 bytes and listens at 57600 baud. Nothing tells which before one answers, so
 the speed of the port is changed and the other is tried when the first is silent.
-How each board is spoken to is a `Way`.
+A Mega has a bootloader of 8 KB that speaks the second version of the protocol, at
+115200 baud. How each board is spoken to is a `Way`.
 
 It opens no port. Whoever has one lends it as a `Transport`: write, read for so
 long at most, move the lines, tell the time. It is `async`, as a browser needs;

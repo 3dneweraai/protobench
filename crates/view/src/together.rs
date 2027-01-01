@@ -10,7 +10,7 @@
 use glam::Vec3;
 use protobench_project::{COLUMNS, Project, Terminal};
 
-use crate::place::{board_pins, hole_at, terminal};
+use crate::place::{board_pins, hole_at, place_on, terminal};
 
 /// How far from the middle of a hole a leg still goes in it, in millimeters.
 const NEAR: f32 = 0.5;
@@ -50,11 +50,15 @@ pub fn shift_along(legs: &[Vec<Terminal>], way: Vec3, far: f32, on: &Project) ->
 }
 
 /// The hole or the pin at a point.
-fn socket(at: Vec3, on: &Project, pins: &[Terminal]) -> Option<Terminal> {
-    let near = |end: &Terminal| (terminal(*end) - at).with_y(0.0).length() < NEAR;
-    let hole = on.breadboard.then(|| hole_at(at)).flatten().filter(near);
+fn socket(at: Vec3, on: &Project, pins: &[(Terminal, Vec3)]) -> Option<Terminal> {
+    let near = |end: Vec3| (end - at).with_y(0.0).length() < NEAR;
+    let hole = on.breadboard.then(|| hole_at(at)).flatten();
+    let hole = hole.filter(|hole| near(terminal(*hole)));
     let hole = hole.filter(|hole| !on.board.is_over(*hole));
-    hole.or_else(|| pins.iter().copied().find(near))
+    hole.or_else(|| {
+        let pin = pins.iter().find(|(_, pin)| near(*pin));
+        pin.map(|(pin, _)| *pin)
+    })
 }
 
 /// The move that costs the least, of those every leg can make.
@@ -73,12 +77,9 @@ fn ways(
     cost: impl Fn(Vec3) -> Option<f32>,
 ) -> impl Iterator<Item = Shift> {
     let all: Vec<Terminal> = legs.iter().flatten().copied().collect();
-    let start = all.first().map(|leg| terminal(*leg));
-    let pins = if on.board.is_on_breadboard() {
-        Vec::new()
-    } else {
-        board_pins()
-    };
+    let places: Vec<Vec3> = all.iter().map(|leg| place_on(on.board, *leg)).collect();
+    let start = places.first().copied();
+    let pins = board_pins(on.board);
     let holes = (0..10).flat_map(|row| (1..=COLUMNS).map(move |column| (row, column)));
     let holes = holes.map(|(row, column)| Terminal::Hole { row, column });
     let sides = [(true, true), (true, false), (false, true), (false, false)];
@@ -87,15 +88,16 @@ fn ways(
     });
     let ends = holes.chain(rails).filter(|_| on.breadboard);
     let mut ways: Vec<(f32, Vec3)> = ends
-        .chain(pins.iter().copied())
+        .map(terminal)
+        .chain(pins.iter().map(|(_, pin)| *pin))
         .filter_map(|end| {
-            let by = (terminal(end) - start?).with_y(0.0);
+            let by = (end - start?).with_y(0.0);
             Some((cost(by)?, by))
         })
         .collect();
     ways.sort_by(|a, b| a.0.total_cmp(&b.0));
     ways.into_iter().filter_map(move |(_, by)| {
-        let there = all.iter().map(|leg| socket(terminal(*leg) + by, on, &pins));
+        let there = places.iter().map(|leg| socket(*leg + by, on, &pins));
         let there: Vec<Terminal> = there.collect::<Option<_>>()?;
         if !are_joined_alike(&all, &there) {
             return None;

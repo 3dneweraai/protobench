@@ -565,6 +565,7 @@ pub(crate) fn strip(terminal: Terminal) -> Terminal {
         },
         // Joined inside the board.
         Terminal::GroundAlso(_) => Terminal::Ground,
+        Terminal::FiveAlso(_) => Terminal::Five,
         other => other,
     }
 }

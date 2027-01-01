@@ -24,7 +24,7 @@ macro_rules! boards {
 
 // A board is added by its folder and by its line here. One that stands on the
 // breadboard is `drawn` from its folder.
-boards!["uno", "nano" drawn];
+boards!["uno", "nano" drawn, "mega" drawn];
 
 static BOARDS: LazyLock<Vec<Board>> = LazyLock::new(|| {
     let read = |(id, (text, drawing)): (&&str, &(&str, Option<&str>))| {
@@ -59,8 +59,8 @@ mod tests {
             // What each has printed on it is found by its name.
             let is_part = crate::ours().iter().any(|part| part.id == *id);
             assert!(!is_part, "{id} is a part too");
-            let stands = matches!(board.stands, crate::OnDesk::Breadboard(_));
-            assert_eq!(board.drawing.is_some(), stands, "{id}");
+            // The Uno is drawn by the bench itself.
+            assert_eq!(board.drawing.is_some(), *id != "uno", "{id}");
         }
     }
 

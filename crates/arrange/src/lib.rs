@@ -122,7 +122,7 @@ pub fn arrange(project: &Project, way: Way) -> Result<Arranged, Why> {
 }
 
 /// The same circuit on another board, each net at the pin of that one with the
-/// same name.
+/// same name, but for the I²C, which goes where that one has it.
 pub fn change_board(project: &Project, board: protobench_project::Board) -> Result<Arranged, Why> {
     Arranging::onto(project.clone(), board).finished()
 }
@@ -194,7 +194,8 @@ impl Arranging {
     }
 
     /// Starts to put a circuit on another board, the way [`way_onto`] says.
-    pub fn onto(project: Project, board: protobench_project::Board) -> Self {
+    pub fn onto(mut project: Project, board: protobench_project::Board) -> Self {
+        project.move_bus(project.board, board);
         let way = way_onto(&project, board);
         Self {
             board,
@@ -328,7 +329,7 @@ impl Arranging {
     }
 
     /// Nobody gets one that is another circuit.
-    fn finish(&self, after: Project) -> Result<Arranged, Why> {
+    fn finish(&self, mut after: Project) -> Result<Arranged, Why> {
         let project = &self.project;
         let is_same = if self.board == project.board {
             is_same_circuit(project, &after)
@@ -343,6 +344,7 @@ impl Arranging {
         if let Some(part) = moved(project, &after, &scene, &seen) {
             return Err(Why::Held { part });
         }
+        after.move_bus(project.board, self.board);
         if is_worse(project, &after) {
             return Err(Why::Worse);
         }
@@ -615,7 +617,7 @@ impl Job<'_> {
             let all = if stays[n] {
                 let body = self.scene.bodies.get(n).map(|body| Area::of(body, 0.0));
                 let body = body.unwrap_or_default();
-                vec![shapes::stays(part.kind, &part.legs, body)]
+                vec![shapes::stays(self.board, part.kind, &part.legs, body)]
             } else {
                 // The size of a few goes by their value.
                 let is_known = |(kind, _): &&(Kind, Vec<Choice>)| {

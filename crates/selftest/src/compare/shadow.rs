@@ -5,6 +5,7 @@ use protobench_engine_avr::{AnyAvr, parse_hex, pb, pc, pd};
 use protobench_project::{Pick, Project, Reads, build};
 
 use crate::{
+    OURS,
     protocol::{ANALOG, PINS},
     ways::Ways,
 };
@@ -85,6 +86,8 @@ pub enum NoShadow {
     Timers,
     /// There is no room left in the flash.
     Full,
+    /// It is for a chip that there is no shadow for.
+    Chip,
     /// It is not made as those of avr-gcc are, or makes no circuit.
     Odd,
 }
@@ -109,6 +112,12 @@ impl NoShadow {
                 "Your program fills the flash: there is no room to look at the pins.",
                 "Seu programa enche a memória: não há espaço para olhar os pinos.",
             ),
+            Self::Chip => pick(
+                "The pins of a board can only be looked at on an Uno or on a Nano. On this one, a \
+                 program that prints to the serial port can be compared.",
+                "Os pinos só podem ser olhados em um Uno ou em um Nano. Nesta placa, dá para \
+                 comparar um programa que escreve na porta serial.",
+            ),
             Self::Odd => pick(
                 "This program is not one the pins can be looked at behind.",
                 "Neste programa não dá para olhar os pinos por trás.",
@@ -125,6 +134,8 @@ pub fn shadow(project: &Project, program: &[u16]) -> Result<Shadow, NoShadow> {
         return Err(NoShadow::Cable);
     }
     let mut built = build(project, program).map_err(|_| NoShadow::Odd)?;
+    // What a program says is heard of any chip.
+    let is_ours = project.board.chip() == OURS;
     let mut is_free = [true; TIMERS.len()];
     for ms in 1..=1_000 {
         let until = Time::ZERO + Span::from_ms(ms);
@@ -134,6 +145,9 @@ pub fn shadow(project: &Project, program: &[u16]) -> Result<Shadow, NoShadow> {
         if byte(UCSR0B) != 0 {
             return Err(NoShadow::Serial);
         }
+        if !is_ours {
+            continue;
+        }
         if GENERAL.iter().any(|at| byte(*at) != 0) {
             return Err(NoShadow::Odd);
         }
@@ -142,6 +156,9 @@ pub fn shadow(project: &Project, program: &[u16]) -> Result<Shadow, NoShadow> {
             let is_idle = control == [0, 0] || control == timer.idle;
             *is_free &= is_idle && byte(timer.interrupts) == 0;
         }
+    }
+    if !is_ours {
+        return Err(NoShadow::Chip);
     }
     let free = is_free.iter().zip(&TIMERS).find(|(is_free, _)| **is_free);
     let (_, timer) = free.ok_or(NoShadow::Timers)?;

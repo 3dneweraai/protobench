@@ -8,7 +8,7 @@ use eframe::egui::{
     Pos2, Rect, RichText, Stroke, StrokeKind, Ui, text_selection::LabelSelectionState, vec2,
 };
 use glam::Vec3;
-use protobench_project::{Copied, Kind, Part, Pasted, Paths, Project, Terminal};
+use protobench_project::{Board, Copied, Kind, Part, Pasted, Paths, Project, Terminal};
 use protobench_view::{
     Foot, Ghost, Ray, Scene, Shift, is_over_breadboard, shift_to, shifts, shown_color, slide,
     stand_near,
@@ -164,10 +164,13 @@ fn nothing_beside() -> &'static str {
 }
 
 impl Copies {
-    pub(crate) fn new(copied: Copied) -> Self {
-        // On a bench of their own, to know where each of them stands.
+    /// What was copied, to be put on the bench of this board.
+    pub(crate) fn new(copied: Copied, on: Board) -> Self {
+        // On a bench of their own, to know where each of them stands. One that
+        // stands on the breadboard would only be in the way there.
+        let alone = Some(on).filter(|on| !on.is_on_breadboard());
         let legs: Vec<_> = copied.parts().iter().map(|p| p.legs.clone()).collect();
-        let empty = Project::empty("", "");
+        let empty = Project::empty("", "").on(alone.unwrap_or_default());
         let mut alone = empty.paste(&copied, &legs).project;
         alone.breadboard = alone.uses_breadboard();
         let scene = Scene::new(&alone);
@@ -189,7 +192,7 @@ impl Copies {
             both.unwrap_or(Vec3::ZERO).with_y(0.0)
         } else {
             let on_board = plugged.iter().all(|leg| leg.is_on_board());
-            middle(&plugged).with_y(if on_board { PINS } else { TOP })
+            middle(on, &plugged).with_y(if on_board { PINS } else { TOP })
         };
         Self {
             copied,
@@ -288,7 +291,8 @@ impl Copies {
             return self.lie(project, scene, want);
         }
         let has_breadboard = project.breadboard;
-        let is_over = has_breadboard && is_over_breadboard(middle(&legs.concat()) + want);
+        let is_over =
+            has_breadboard && is_over_breadboard(middle(project.board, &legs.concat()) + want);
         let shift = shift_to(&legs, want, project);
         let shift = shift.filter(|shift| is_over || shift.by.distance(want) < PULL);
         if let Some(shift) = shift {
@@ -368,7 +372,7 @@ impl Laid {
         });
         let wires: Vec<_> = wires.collect();
         let fits = self.refused.is_none();
-        Ghost::together(&held, &wires, self.off, fits, self.project.breadboard)
+        Ghost::together(&held, &wires, self.off, fits, &self.project)
     }
 }
 
@@ -440,13 +444,13 @@ impl App {
             return;
         };
         self.copied = Some(copied.clone());
-        self.hold_copies(Copies::new(copied));
+        self.hold_copies(Copies::new(copied, self.sim.opened.project.board));
     }
 
     /// Takes in hand what was copied last, with no clipboard to ask.
     pub(crate) fn paste_parts(&mut self) {
         if let Some(copied) = self.copied.clone() {
-            self.hold_copies(Copies::new(copied));
+            self.hold_copies(Copies::new(copied, self.sim.opened.project.board));
         }
     }
 
@@ -463,7 +467,7 @@ impl App {
         let Some(copied) = self.copied_from(&self.selection()) else {
             return;
         };
-        let copies = Copies::new(copied);
+        let copies = Copies::new(copied, self.sim.opened.project.board);
         let laid = copies.beside(&self.sim.opened.project, &self.sim.scene);
         if let Some(laid) = laid {
             self.put_copies(laid);
