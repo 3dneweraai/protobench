@@ -1,5 +1,5 @@
-//! The program goes through the bootloaders Arduino puts in an Uno and in a
-//! Nano, the real ones, running in the simulated chip.
+//! The program goes through the bootloaders Arduino puts in an Uno, in a Nano
+//! and in a Mega 2560, the real ones, running in the simulated chip.
 //!
 //! What is said to it is put on the pin `RXD` bit by bit, as the chip on the
 //! USB side of the board puts it, and what it answers is read off `TXD` in the
@@ -11,16 +11,19 @@
 //! by a jump. optiboot is what they have had since, in a chip that starts 1.5 KB
 //! before it.
 //!
-//! Both are GPL-2.0-or-later, so they are not in this repository. These tests
-//! read them from the files `PROTOBENCH_OPTIBOOT` and `PROTOBENCH_ATMEGABOOT`
-//! name, `optiboot_atmega328.hex` and `ATmegaBOOT_168_atmega328.hex` of the
-//! Arduino core for AVR:
+//! The one of a Mega, `stk500boot`, speaks the second version of the protocol.
+//!
+//! All are GPL-2.0-or-later, so they are not in this repository. These tests
+//! read them from the files `PROTOBENCH_OPTIBOOT`, `PROTOBENCH_ATMEGABOOT` and
+//! `PROTOBENCH_STK500BOOT` name, which are of the Arduino core for AVR:
 //!
 //! ```sh
 //! from=https://raw.githubusercontent.com/arduino/ArduinoCore-avr/1.8.8/bootloaders
 //! curl -fsSLo optiboot.hex $from/optiboot/optiboot_atmega328.hex
 //! curl -fsSLo atmegaboot.hex $from/atmega/ATmegaBOOT_168_atmega328.hex
+//! curl -fsSLo stk500boot.hex $from/stk500v2/stk500boot_v2_mega2560.hex
 //! PROTOBENCH_OPTIBOOT=$PWD/optiboot.hex PROTOBENCH_ATMEGABOOT=$PWD/atmegaboot.hex \
+//!     PROTOBENCH_STK500BOOT=$PWD/stk500boot.hex \
 //!     cargo test -p protobench-flash -- --ignored
 //! ```
 
@@ -28,11 +31,9 @@ use std::{collections::VecDeque, time::Duration};
 
 use pollster::block_on;
 use protobench_contracts::{Drive, Engine, Hertz, Input, Output, PinId, Time, Volt};
-use protobench_engine_avr::{Atmega328p, parse_hex, pb, pd};
+use protobench_engine_avr::{Atmega328p, Atmega2560, parse_hex, pb, pd};
 use protobench_flash::{BAUD, Board, Chip, Image, Lost, Transport, Way, identify, send};
 
-const RXD: PinId = pd(0);
-const TXD: PinId = pd(1);
 /// A second and a millisecond, in picoseconds.
 const SECOND: u64 = 1_000_000_000_000;
 const MS: u64 = 1_000_000_000;
@@ -41,9 +42,53 @@ const STARTS: u64 = 65 * MS;
 
 const BLINK: &str = include_str!("../../../examples/blink/blink.hex");
 
+/// What is asked of either chip.
+trait Simulated: Engine {
+    /// How many bytes of flash it has.
+    const FLASH: u32;
+    /// The pins of its serial port on the cable: what it hears by, and what it
+    /// answers by.
+    fn serial() -> [PinId; 2];
+    /// Pulls its reset pin low and lets it go.
+    fn start(&mut self);
+    fn byte(&self, at: u32) -> u8;
+}
+
+impl Simulated for Atmega328p {
+    const FLASH: u32 = 0x8000;
+
+    fn serial() -> [PinId; 2] {
+        [pd(0), pd(1)]
+    }
+
+    fn start(&mut self) {
+        self.pull_reset();
+    }
+
+    fn byte(&self, at: u32) -> u8 {
+        self.flash(u16::try_from(at).unwrap())
+    }
+}
+
+impl Simulated for Atmega2560 {
+    const FLASH: u32 = 0x4_0000;
+
+    fn serial() -> [PinId; 2] {
+        [0, 1].map(|bit| Self::pin('E', bit).unwrap())
+    }
+
+    fn start(&mut self) {
+        self.pull_reset();
+    }
+
+    fn byte(&self, at: u32) -> u8 {
+        self.flash(at)
+    }
+}
+
 /// The simulated chip, and the cable to it.
-struct Uno {
-    chip: Atmega328p,
+struct Cable<C> {
+    chip: C,
     /// How long a bit lasts at the speed the port is at.
     bit: u64,
     /// The levels on `TXD` that were not read yet, and the one before them.
@@ -70,6 +115,16 @@ fn high(drive: Drive) -> Option<bool> {
     }
 }
 
+type Uno = Cable<Atmega328p>;
+type Mega = Cable<Atmega2560>;
+
+/// What is in the file a variable names.
+fn bootloader(named: &str) -> Vec<u16> {
+    let path = std::env::var(named)
+        .unwrap_or_else(|_| panic!("{named} names no file: see the top of this one"));
+    parse_hex(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
 impl Uno {
     /// With `program` in it, and optiboot, some time after it was plugged in.
     fn new(program: &[u16]) -> Self {
@@ -78,15 +133,38 @@ impl Uno {
 
     /// With the bootloader in the file this names, in a chip that starts so many
     /// bytes from its end.
-    fn with(bootloader: &str, bytes: usize, program: &[u16]) -> Self {
-        let path = std::env::var(bootloader)
-            .unwrap_or_else(|_| panic!("{bootloader} names no file: see the top of this one"));
-        let mut flash = parse_hex(&std::fs::read_to_string(path).unwrap()).unwrap();
+    fn with(named: &str, bytes: usize, program: &[u16]) -> Self {
+        let mut flash = bootloader(named);
         flash[..program.len()].copy_from_slice(program);
         let chip = Atmega328p::new(&flash, Hertz::new(16_000_000).unwrap(), Volt(5.0))
             .unwrap()
             .with_bootloader_of(bytes);
-        let mut uno = Self {
+        let mut uno = Self::to(chip);
+        // Pin 2 rests high, with its button up.
+        uno.put(pd(2), true);
+        uno.run(10 * MS);
+        uno
+    }
+}
+
+impl Mega {
+    /// With this in its flash, its bootloader with it or not.
+    fn new(flash: &[u16], has_bootloader: bool) -> Self {
+        let chip = Atmega2560::new(flash, Hertz::new(16_000_000).unwrap(), Volt(5.0)).unwrap();
+        let chip = if has_bootloader {
+            chip.with_bootloader()
+        } else {
+            chip
+        };
+        let mut mega = Self::to(chip);
+        mega.run(10 * MS);
+        mega
+    }
+}
+
+impl<C: Simulated> Cable<C> {
+    fn to(chip: C) -> Self {
+        let mut cable = Self {
             chip,
             bit: SECOND / u64::from(BAUD),
             levels: VecDeque::new(),
@@ -97,11 +175,9 @@ impl Uno {
             led: false,
             is_on: false,
         };
-        // The line rests high, and so does pin 2, with its button up.
-        uno.put(RXD, true);
-        uno.put(pd(2), true);
-        uno.run(10 * MS);
-        uno
+        // The line rests high.
+        cable.put(C::serial()[0], true);
+        cable
     }
 
     fn now(&self) -> u64 {
@@ -111,6 +187,7 @@ impl Uno {
     /// Runs the chip for `time`, in picoseconds.
     fn run(&mut self, time: u64) {
         let end = Time::from_ps(self.now() + time);
+        let [_, txd] = C::serial();
         let mut out = Vec::new();
         while self.chip.now() < end {
             self.chip.advance(end, &mut out).unwrap();
@@ -120,7 +197,7 @@ impl Uno {
                     continue;
                 };
                 let level = high(drive);
-                if pin == TXD {
+                if pin == txd {
                     // With nothing holding it, the board's resistor does.
                     self.levels.push_back((now, level.unwrap_or(true)));
                 } else if pin == pb(0) {
@@ -169,12 +246,12 @@ impl Uno {
 
 // It never waits: its time is counted.
 #[allow(clippy::unused_async_trait_impl)]
-impl Transport for Uno {
+impl<C: Simulated> Transport for Cable<C> {
     async fn write(&mut self, bytes: &[u8]) -> Result<(), Lost> {
         for byte in bytes {
             let bits = (0..8).map(|n| (byte >> n) & 1 == 1);
             for level in [false].into_iter().chain(bits).chain([true]) {
-                self.put(RXD, level);
+                self.put(C::serial()[0], level);
                 self.run(self.bit);
             }
         }
@@ -198,9 +275,9 @@ impl Transport for Uno {
             // The pins are let go at once. The chip then waits for its
             // crystal and hears nothing: whatever it did meanwhile is undone
             // by starting it again.
-            self.chip.pull_reset();
+            self.chip.start();
             self.run(STARTS);
-            self.chip.pull_reset();
+            self.chip.start();
             self.answers.clear();
         }
         self.is_on = on;
@@ -221,8 +298,8 @@ impl Transport for Uno {
     }
 }
 
-fn flash(uno: &Uno) -> Vec<u8> {
-    (0..0x8000).map(|at| uno.chip.flash(at)).collect()
+fn flash<C: Simulated>(board: &Cable<C>) -> Vec<u8> {
+    (0..C::FLASH).map(|at| board.chip.byte(at)).collect()
 }
 
 /// Where a program ends at most.
@@ -371,4 +448,67 @@ fn the_blink_goes_to_a_nano_with_either_of_its_bootloaders() {
         assert_eq!(block_on(identify(&mut nano, Way::NANO)), Ok(is));
         assert!(flash(&nano) == there);
     }
+}
+
+/// 139 KB, with a table at the end and functions on both sides of 128 KB, all
+/// of which goes into the number it says again and again.
+const FAR: &str = include_str!("../../engine-simavr/tests/mega/far.hex");
+
+/// `stk500boot` 2.10, on the chip of a Mega.
+const MEGA: Board = Board {
+    chip: Chip::MEGA,
+    bootloader: (2, 10),
+    baud: BAUD,
+};
+
+#[test]
+#[ignore = "needs the bootloader of a Mega, named by PROTOBENCH_STK500BOOT"]
+fn a_program_past_128_kb_goes_through_the_real_bootloader_of_a_mega_and_runs() {
+    let last = Way::MEGA.largest;
+    let mut words = bootloader("PROTOBENCH_STK500BOOT");
+    words[0] = STAYS[0];
+    let mut mega = Mega::new(&words, true);
+    let kept = flash(&mega)[last..].to_vec();
+    assert_eq!(block_on(identify(&mut mega, Way::MEGA)), Ok(MEGA));
+
+    let image = Image::from_hex(Way::MEGA, FAR).unwrap();
+    assert!(image.size() > 0x2_0000);
+    let sent = block_on(send(&mut mega, &image, |_| {}));
+    let sent = sent.unwrap_or_else(|failure| panic!("{failure}"));
+    assert_eq!((sent.board, sent.bytes), (MEGA, image.size()));
+    let there = flash(&mega);
+    assert!(there[..image.size()] == *image.bytes());
+    assert!(there[last..] == kept, "the bootloader was written over");
+
+    // It says what it says in a chip it was put in whole.
+    let mut whole = Mega::new(&parse_hex(FAR).unwrap(), false);
+    whole.run(300 * MS);
+    let lines = |said: &VecDeque<u8>| {
+        let text: String = said.iter().map(|byte| char::from(*byte)).collect();
+        text.lines().take(4).map(str::to_owned).collect::<Vec<_>>()
+    };
+    let is = lines(&whole.answers);
+    assert_eq!(is.len(), 4);
+    mega.run(1_500 * MS);
+    assert_eq!(lines(&mega.answers), is);
+}
+
+/// The last pages are past 192 KB, and right before the bootloader.
+#[test]
+#[ignore = "needs the bootloader of a Mega, named by PROTOBENCH_STK500BOOT"]
+fn the_largest_program_a_mega_takes_gets_there_whole() {
+    let last = Way::MEGA.largest;
+    let mut words = bootloader("PROTOBENCH_STK500BOOT");
+    words[0] = STAYS[0];
+    let mut mega = Mega::new(&words, true);
+    let kept = flash(&mega)[last..].to_vec();
+    let mut words: Vec<u16> = (0..last / 2)
+        .map(|n| u16::try_from(n * 7919 % 0xfff1).unwrap())
+        .collect();
+    words[0] = STAYS[0];
+    let image = Image::from_words(Way::MEGA, &words).unwrap();
+    let sent = block_on(send(&mut mega, &image, |_| {})).unwrap();
+    assert_eq!(sent.bytes, last);
+    let there = flash(&mega);
+    assert!(there[..last] == *image.bytes() && there[last..] == kept);
 }

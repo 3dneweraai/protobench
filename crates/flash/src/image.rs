@@ -2,9 +2,6 @@ use protobench_engine_avr::parse_hex;
 
 use crate::{Problem, Way};
 
-/// Bytes in a page of the flash, which is written a page at a time.
-pub(crate) const PAGE: usize = 128;
-
 /// A program as it goes in the flash of a board, from address 0. It fits, and
 /// is not empty.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,15 +50,14 @@ impl Image {
 
     /// Its pages, each with its address in bytes, and ones where the last has
     /// nothing.
-    pub(crate) fn pages(&self) -> impl Iterator<Item = (u16, [u8; PAGE])> {
+    pub(crate) fn pages(&self) -> impl Iterator<Item = (u32, Vec<u8>)> {
+        let size = self.way.page;
         self.bytes
-            .chunks(PAGE)
-            .zip((0..).step_by(PAGE))
-            .map(|(bytes, at)| {
-                let mut page = [0xff; PAGE];
-                for (cell, byte) in page.iter_mut().zip(bytes) {
-                    *cell = *byte;
-                }
+            .chunks(size)
+            .zip((0..).step_by(size))
+            .map(move |(bytes, at)| {
+                let mut page = bytes.to_vec();
+                page.resize(size, 0xff);
                 (at, page)
             })
     }
@@ -80,11 +76,19 @@ mod tests {
         assert_eq!((pages[0].0, pages[1].0), (0, 128));
         assert_eq!(pages[0].1[..4], [0x34, 0x12, 0x34, 0x12]);
         assert_eq!(pages[1].1[..3], [0x34, 0x12, 0xff]);
+        // A Mega takes twice as much at once, and has pages past 64 KB.
+        let image = Image::from_words(Way::MEGA, &vec![0x1234; 0x8001]).unwrap();
+        let (at, last) = image.pages().last().unwrap();
+        assert_eq!((at, last.len()), (0x1_0000, 256));
     }
 
     #[test]
     fn what_does_not_fit_says_nothing_or_cannot_be_read_is_refused() {
-        for (way, bytes) in [(Way::UNO, 32_256), (Way::NANO, 30_720)] {
+        for (way, bytes) in [
+            (Way::UNO, 32_256),
+            (Way::NANO, 30_720),
+            (Way::MEGA, 253_952),
+        ] {
             let words = vec![0; bytes / 2 + 1];
             let whole = Image::from_words(way, &words[1..]).unwrap();
             assert_eq!((whole.size(), whole.way()), (bytes, way));

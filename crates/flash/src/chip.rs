@@ -14,7 +14,7 @@ const KNOWN: [(Chip, &str, &str); 13] = [
     (Chip([0x1e, 0x93, 0x07]), "ATmega8", ""),
     (Chip([0x1e, 0x93, 0x0a]), "ATmega88", ""),
     (Chip([0x1e, 0x93, 0x0f]), "ATmega88P", ""),
-    (Chip([0x1e, 0x98, 0x01]), "ATmega2560", "Arduino Mega 2560"),
+    (Chip::MEGA, "ATmega2560", "Arduino Mega 2560"),
     (Chip([0x1e, 0x97, 0x03]), "ATmega1280", "Arduino Mega"),
     (Chip([0x1e, 0x97, 0x05]), "ATmega1284P", ""),
     (Chip([0x1e, 0x95, 0x87]), "ATmega32U4", "Arduino Leonardo"),
@@ -24,6 +24,8 @@ const KNOWN: [(Chip, &str, &str); 13] = [
 impl Chip {
     /// The `ATmega328P` of an Uno, and of a Nano.
     pub const UNO: Self = Self([0x1e, 0x95, 0x0f]);
+    /// The `ATmega2560` of a Mega 2560.
+    pub const MEGA: Self = Self([0x1e, 0x98, 0x01]);
 
     /// The name on it, when it is one of those a board is likely to have.
     pub fn name(self) -> Option<&'static str> {
@@ -59,7 +61,7 @@ mod tests {
     fn a_chip_is_told_by_its_name_and_a_stranger_by_its_bytes() {
         assert_eq!(Chip::UNO.to_string(), "ATmega328P");
         assert_eq!(Chip([0x1e, 0x95, 0x16]).to_string(), "ATmega328PB");
-        assert_eq!(Chip([0x1e, 0x98, 0x01]).board(), Some("Arduino Mega 2560"));
+        assert_eq!(Chip::MEGA.board(), Some("Arduino Mega 2560"));
         assert_eq!(Chip([0x1e, 0x95, 0x87]).board(), Some("Arduino Leonardo"));
         assert_eq!(Chip([0x1e, 0x95, 0x16]).board(), None);
         let stranger = Chip([0x1e, 0x0a, 0xff]);
