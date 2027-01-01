@@ -22,6 +22,9 @@ pub enum Refusal {
     NoHole(Terminal),
     /// The board is over that hole, or stands on that pin of its own.
     UnderBoard(Terminal),
+    /// It is of a library that this project has at another version, without
+    /// such a part, or that is one more than a project uses.
+    Library,
 }
 
 impl Terminal {

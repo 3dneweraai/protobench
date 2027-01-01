@@ -152,6 +152,12 @@ pub(crate) fn reason(refusal: Refusal) -> &'static str {
             "A placa está no caminho ali. Os furos livres da mesma coluna são ligados ao pino \
              dela.",
         ),
+        Refusal::Library => tr(
+            "One of them is of a library that does not fit in this project: it is here at \
+             another version, without that part, or there are too many.",
+            "Um deles é de uma biblioteca que não cabe neste projeto: ela está aqui em outra \
+             versão, sem essa peça, ou já são bibliotecas demais.",
+        ),
     }
 }
 

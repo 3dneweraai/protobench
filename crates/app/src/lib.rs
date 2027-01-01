@@ -51,6 +51,8 @@ mod kept;
 mod keys;
 mod landing;
 mod language;
+#[cfg(not(target_arch = "wasm32"))]
+mod lent;
 mod libraries;
 mod library;
 mod listed;
@@ -427,6 +429,14 @@ impl Opened {
         Ok(Self { project, program })
     }
 
+    /// The same with the parts of every library it names, brought from GitHub
+    /// when they are not on this computer yet.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn whole(self) -> Result<Self, String> {
+        let project = lent::whole(self.project)?;
+        Ok(Self { project, ..self })
+    }
+
     /// Gets a project from the public repository it is kept in: `owner/name`,
     /// or the address of its page. It signs nothing: what is public is read
     /// by anyone.
@@ -554,7 +564,7 @@ fn window(opened: Opened, then: impl FnOnce(&mut App) + 'static) -> eframe::Resu
 /// RGBA, from the top left.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn shot(opened: Opened, ms: u64, size: (u32, u32), day: bool) -> Result<Vec<u8>, String> {
-    let mut sim = sim::Sim::new(opened)?;
+    let mut sim = sim::Sim::new(opened.whole()?)?;
     // What an eye would see at the end of it.
     sim.run_for(protobench_contracts::Span::from_ms(ms.saturating_sub(20)));
     sim.run_for(protobench_contracts::Span::from_ms(ms.min(20)));

@@ -3079,6 +3079,7 @@ dependencies = [
  "protobench-engine-avr",
  "protobench-flash",
  "protobench-instruments",
+ "protobench-library",
  "protobench-parts",
  "protobench-pcb",
  "protobench-project",
