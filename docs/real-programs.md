@@ -20,20 +20,19 @@ and those who use them say. What the chip itself does is
   there. The program does not know.
 
 <!-- told -->
-**Uno: 103 of 126, Nano: 103 of 126, Mega 2560: 106 of 129**
+**Uno: 105 of 126, Nano: 105 of 126, Mega 2560: 108 of 129**
 
-19 of those that run do it with another part in the place of one the bench has not, which is told of each.
+20 of those that run do it with another part in the place of one the bench has not, which is told of each.
 
 4 do nothing that is seen: of those it is only known that they compile, run and raise no problem.
 
 ## The examples of the Arduino IDE
 
-[arduino/arduino-examples](https://github.com/arduino/arduino-examples/tree/50b66a3ce1e4e5e69cd96d3af5ca41a3383b311a), CC0-1.0. Uno: 63 of 71, Nano: 63 of 71, Mega 2560: 66 of 74.
+[arduino/arduino-examples](https://github.com/arduino/arduino-examples/tree/50b66a3ce1e4e5e69cd96d3af5ca41a3383b311a), CC0-1.0. Uno: 65 of 71, Nano: 65 of 71, Mega 2560: 68 of 74.
 
 | Program | Uno | Nano | Mega 2560 |  |
 | --- | --- | --- | --- | --- |
-| [toneKeyboard.ino](https://github.com/arduino/arduino-examples/blob/50b66a3ce1e4e5e69cd96d3af5ca41a3383b311a/examples/02.Digital/toneKeyboard/toneKeyboard.ino) | **no** | **no** | **no** | with knobs in the place of its force sensors; has a second file beside it, `pitches.h`, and a program here is one file |
-| [toneMelody.ino](https://github.com/arduino/arduino-examples/blob/50b66a3ce1e4e5e69cd96d3af5ca41a3383b311a/examples/02.Digital/toneMelody/toneMelody.ino) | **no** | **no** | **no** | has a second file beside it, `pitches.h`, and a program here is one file |
+| [toneKeyboard.ino](https://github.com/arduino/arduino-examples/blob/50b66a3ce1e4e5e69cd96d3af5ca41a3383b311a/examples/02.Digital/toneKeyboard/toneKeyboard.ino) | yes | yes | yes | with knobs in the place of its force sensors |
 | [AnalogWriteMega.ino](https://github.com/arduino/arduino-examples/blob/50b66a3ce1e4e5e69cd96d3af5ca41a3383b311a/examples/03.Analog/AnalogWriteMega/AnalogWriteMega.ino) | not for it | not for it | yes | is for the Mega, which has PWM on those twelve pins |
 | [MultiSerial.ino](https://github.com/arduino/arduino-examples/blob/50b66a3ce1e4e5e69cd96d3af5ca41a3383b311a/examples/04.Communication/MultiSerial/MultiSerial.ino) | not for it | not for it | yes | has one serial port, and this one needs two |
 | [ReadASCIIString.ino](https://github.com/arduino/arduino-examples/blob/50b66a3ce1e4e5e69cd96d3af5ca41a3383b311a/examples/04.Communication/ReadASCIIString/ReadASCIIString.ino) | yes | yes | yes | with three LEDs in the place of one of three colors with its positive in common |
