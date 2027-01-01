@@ -14,7 +14,7 @@ use protobench_library::{Code, Ear, Fed, OnBus, Threshold};
 use super::{Guest, lock, ps};
 use crate::{
     Device, I2c,
-    modules::{describe, hear},
+    pins::{describe, hear},
 };
 
 /// A part on an I²C bus, which hears whole bytes.

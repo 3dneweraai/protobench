@@ -31,7 +31,7 @@ pub use circuit::{Diode, Element, Junction, Lit, Model, Npn};
 pub use code::{Code, Ear, Face, Fed, INTERFACE, Threshold};
 pub use formula::{Formula, Setting};
 pub use needs::{Deed, Need, Talk};
-pub use ours::{OURS, ours};
+pub use ours::{names, our_pin, ours};
 pub use package::{
     Both, Branch, Choice, Chosen, FORMAT, Files, Group, Hand, Holes, How, Leg, Limits,
     MOST_CHOICES, MOST_SETTINGS, Named, Note, OPEN, OnBus, Package, Range, RealLegs, Reversed,

@@ -3178,6 +3178,7 @@ dependencies = [
  "protobench-conformance",
  "protobench-contracts",
  "protobench-core",
+ "protobench-library",
  "protobench-parts",
 ]
 
@@ -3189,6 +3190,7 @@ dependencies = [
  "protobench-conformance",
  "protobench-contracts",
  "protobench-core",
+ "protobench-library",
  "protobench-parts",
  "web-sys",
 ]

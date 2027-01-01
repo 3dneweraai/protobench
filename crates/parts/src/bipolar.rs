@@ -14,7 +14,7 @@ use protobench_contracts::{
 
 use crate::{
     Dial,
-    modules::{describe, hear},
+    pins::{describe, hear},
     stepper::{Make, Rotor},
 };
 

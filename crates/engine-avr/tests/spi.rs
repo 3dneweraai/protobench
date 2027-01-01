@@ -9,7 +9,8 @@ use protobench_conformance::{Scenario, check};
 use protobench_contracts::{Hertz, Input, Ohm, PinId, Span, Time, Volt};
 use protobench_core::{Bench, NetId};
 use protobench_engine_avr::{Atmega328p, PINS, pb, pd};
-use protobench_parts::{Button, Load, ShiftRegister};
+use protobench_library::ours;
+use protobench_parts::{Button, Load, works};
 
 mod asm;
 mod slave;
@@ -773,22 +774,29 @@ fn a_shift_register_on_the_bus_takes_the_bytes() {
     // goes up; Q7S comes back on MISO.
     let (mut bench, nets) = bench(&exchange(ON, false, &[0xa6, 0x3d]));
     let on = |pin: PinId| nets[usize::from(pin.0)];
-    let chip = bench.add(ShiftRegister::new());
+    let register = ours().iter().find(|part| part.id == "shift_register");
+    let register = register.unwrap();
+    let leg = |name: &str| {
+        let leg = register.legs.iter().position(|leg| leg.name == name);
+        PinId(u16::try_from(leg.unwrap()).unwrap())
+    };
+    let code = works(register, &[]).unwrap().unwrap();
+    let chip = bench.add_boxed(code.engine().unwrap());
     for (pin, to) in [
-        (ShiftRegister::DS, MOSI),
-        (ShiftRegister::SHCP, SCK),
-        (ShiftRegister::STCP, SS),
-        (ShiftRegister::Q7S, MISO),
+        (leg("DS"), MOSI),
+        (leg("SHCP"), SCK),
+        (leg("STCP"), SS),
+        (leg("Q7S"), MISO),
     ] {
         bench.connect(on(to), chip, pin).unwrap();
     }
     let outputs: Vec<NetId> = (0..8).map(|n| bench.net(format!("Q{n}"))).collect();
-    for (pin, net) in ShiftRegister::Q.into_iter().zip(&outputs) {
+    for (pin, net) in (0..8).map(|n| leg(&format!("Q{n}"))).zip(&outputs) {
         bench.connect(*net, chip, pin).unwrap();
     }
     for (name, volts, pins) in [
-        ("5 V", 5.0, &[ShiftRegister::VCC, ShiftRegister::MR][..]),
-        ("ground", 0.0, &[ShiftRegister::GND, ShiftRegister::OE][..]),
+        ("5 V", 5.0, &[leg("VCC"), leg("MR")][..]),
+        ("ground", 0.0, &[leg("GND"), leg("OE")][..]),
     ] {
         let net = bench.net(name);
         let rail = bench.add(Load::new(Volt(volts), Ohm(0.1)));

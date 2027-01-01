@@ -7,7 +7,7 @@ use protobench_contracts::{
     Time, Value, Volt,
 };
 
-use crate::modules::{describe, hear};
+use crate::pins::{describe, hear};
 
 /// What a device does with the bytes that come to it while it is selected.
 /// The wires and the bits are [`Spi`]'s to mind.
