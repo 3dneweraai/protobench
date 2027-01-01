@@ -356,7 +356,7 @@ impl App {
         let has_breadboard = project.breadboard;
         let shift = match push {
             Push::Hand(want) => {
-                let held = middle(&legs.concat()) + want;
+                let held = middle(project.board, &legs.concat()) + want;
                 let is_over = has_breadboard && is_over_breadboard(held);
                 shift_to(&legs, want, project)
                     .filter(|shift| is_over || shift.by.distance(want) < PULL)
@@ -461,7 +461,7 @@ impl App {
         });
         let wires: Vec<_> = wires.collect();
         let fits = placed.refused.is_none();
-        Ghost::together(&held, &wires, placed.off, fits, was.breadboard)
+        Ghost::together(&held, &wires, placed.off, fits, was)
     }
 
     /// Where one of the arrows points on the bench, as it is seen now.

@@ -291,6 +291,7 @@ impl Laying {
     /// as it fits with some air around it. It is turned by as many quarters as
     /// was asked, or else to the side it reads best from.
     fn place(&mut self, part: usize, asked: Option<u8>) -> Result<(), String> {
+        let on = self.project.board;
         let kind = self.project.parts[part].kind;
         let id = self.project.parts[part].id.clone();
         let across = (1..=COLUMNS).filter_map(|column| fit_across(kind, column));
@@ -315,7 +316,7 @@ impl Laying {
                     // Those in a row only have two ways.
                     let half = turn % 4 / 2 * 2;
                     along
-                        .filter_map(|straight| legs(kind, middle(&straight), half))
+                        .filter_map(|straight| legs(kind, middle(on, &straight), half))
                         .collect()
                 } else {
                     across
@@ -349,7 +350,8 @@ impl Laying {
                 if air > 0.0 && (*first == 1 || last == Some(COLUMNS)) {
                     continue;
                 }
-                let body = (!kind.stands_apart()).then(|| Ghost::new(kind, legs, true, &[]).body);
+                let body =
+                    (!kind.stands_apart()).then(|| Ghost::on(on, kind, legs, true, &[]).body);
                 // Beside what it is joined to it may touch.
                 let air = if *cost < legs.len() * 1_000 {
                     -2.0
@@ -367,7 +369,7 @@ impl Laying {
                     if is_apart {
                         facing = way.turn;
                     } else if self.shares(part, &way.legs) >= self.shares(part, legs) {
-                        let body = Ghost::new(kind, &way.legs, true, &[]).body;
+                        let body = Ghost::on(on, kind, &way.legs, true, &[]).body;
                         if !others.iter().any(|other| crowds(&body, other, air)) {
                             chosen = (Some(body), way.legs);
                         }
@@ -450,12 +452,11 @@ impl Laying {
                 let at = |column| Terminal::Rail { top, plus, column };
                 columns.into_iter().map(at).find(free)
             }
-            Terminal::Ground | Terminal::GroundAlso(_) => {
-                let all = [
-                    Terminal::Ground,
-                    Terminal::GroundAlso(2),
-                    Terminal::GroundAlso(3),
-                ];
+            Terminal::Ground | Terminal::GroundAlso(_) | Terminal::Five | Terminal::FiveAlso(_) => {
+                // A board can have more than one of each, joined inside.
+                let pins = self.project.board.takes().iter().copied();
+                let mut all: Vec<_> = pins.filter(|pin| pin.strip() == of.strip()).collect();
+                all.sort_unstable();
                 all.into_iter().find(free)
             }
             Terminal::Loose(_) => Some(of),
@@ -980,7 +981,8 @@ pub(crate) fn lay(told: &Value, name: &str, firmware: &str) -> Result<Project, S
             .iter()
             .all(|leg| matches!(leg, Terminal::Hole { .. }));
         if on_board && !made.kind.stands_apart() {
-            laying.bodies[part] = Some(Ghost::new(made.kind, &made.legs, true, &[]).body);
+            laying.bodies[part] =
+                Some(Ghost::on(laying.project.board, made.kind, &made.legs, true, &[]).body);
         }
         laying.settle(part);
     }
