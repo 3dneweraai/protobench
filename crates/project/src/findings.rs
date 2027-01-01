@@ -128,6 +128,13 @@ pub enum Trouble {
         /// The most it stands.
         limit: f64,
     },
+    /// More heat than a part stands with no heat sink, in watts.
+    TooHot {
+        /// The most there was.
+        most: f64,
+        /// The most it stands.
+        limit: f64,
+    },
     /// A supply of its own whose − does not get to the ground of the board.
     NoCommonGround,
     /// The coils of a motor are mixed up on what drives it: the two ends of one
@@ -172,6 +179,7 @@ impl Trouble {
             Self::WireToNothing => "wire-to-nothing",
             Self::OffBus { .. } => "off-bus",
             Self::TooManyVolts { .. } => "too-many-volts",
+            Self::TooHot { .. } => "too-hot",
             Self::NoCommonGround => "no-common-ground",
             Self::CrossedCoils => "crossed-coils",
             Self::UnfedRail { .. } => "unfed-rail",
@@ -872,6 +880,15 @@ impl Search<'_> {
             let kind = self.wiring.project.parts[part].kind;
             let limit = kind.package().most_volts().unwrap_or(PIN_VOLTS);
             let trouble = Trouble::TooManyVolts { most, limit };
+            let at = self.legs_of(part);
+            self.add(Severity::Breaks, trouble, vec![part], at);
+        }
+        for (part, most) in facts.hot() {
+            let kind = self.wiring.project.parts[part].kind;
+            let Some(limit) = kind.package().limits.watts else {
+                continue;
+            };
+            let trouble = Trouble::TooHot { most, limit };
             let at = self.legs_of(part);
             self.add(Severity::Breaks, trouble, vec![part], at);
         }

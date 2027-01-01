@@ -64,6 +64,33 @@ impl Worst {
     }
 }
 
+/// How fast something gets warm, in seconds: what fills a capacitor does not
+/// warm a regulator, and what goes on for a second does.
+const WARMS: f64 = 0.5;
+
+/// What something turns into heat.
+#[derive(Debug, Clone, Copy, Default)]
+struct Warmth {
+    /// How many joules it had taken, and when.
+    was: Option<(f64, f64)>,
+    /// How many watts that is lately.
+    watts: f64,
+}
+
+impl Warmth {
+    /// Takes note of how many joules it took up to `now`.
+    fn note(&mut self, joules: f64, now: f64) {
+        let was = self.was.replace((joules, now));
+        // There is none to begin with, and the time goes back too.
+        let Some((before, since)) = was.filter(|(_, since)| *since < now) else {
+            return;
+        };
+        let seconds = now - since;
+        let watts = (joules - before) / seconds;
+        self.watts += (watts - self.watts) * seconds / (seconds + WARMS);
+    }
+}
+
 /// What is kept of a run, step by step. A look at it at any time is
 /// [`Record::facts`].
 #[derive(Debug, Clone, Default)]
@@ -76,6 +103,9 @@ pub struct Record {
     /// The volts each module was fed with, and each pin was at, over what they
     /// stand.
     fed: Vec<Worst>,
+    /// The heat of each part that has a limit for it, and what went over that.
+    warm: Vec<Warmth>,
+    hot: Vec<Worst>,
     volts: Vec<(Terminal, Worst)>,
     pins: Vec<(Terminal, Worst)>,
     chip: Worst,
@@ -105,6 +135,15 @@ impl Record {
             if let Some(limit) = part.kind.package().most_volts() {
                 let volts = built.voltage(n);
                 fed.hold((volts > limit).then_some(volts), now);
+            }
+        }
+        self.warm.resize(project.parts.len(), Warmth::default());
+        self.hot.resize(project.parts.len(), Worst::default());
+        let hot = self.warm.iter_mut().zip(&mut self.hot);
+        for (n, (part, (warm, hot))) in project.parts.iter().zip(hot).enumerate() {
+            if let Some(limit) = part.kind.package().limits.watts {
+                warm.note(built.heat(n), now);
+                hot.hold((warm.watts > limit).then_some(warm.watts), now);
             }
         }
         let worst = self.parts.iter_mut().zip(&mut self.reversed);
@@ -198,6 +237,8 @@ impl Record {
             parts: self.parts.clone(),
             reversed: self.reversed.clone(),
             fed: self.fed.clone(),
+            warm: self.warm.clone(),
+            hot: self.hot.clone(),
             volts: self.volts.clone(),
             pins: self.pins.clone(),
             chip: self.chip,
@@ -220,7 +261,7 @@ impl Record {
         };
         // What was over its limit is not told of for ever.
         let both = then.parts.iter_mut().chain(&mut then.reversed);
-        let both = both.chain(&mut then.fed);
+        let both = both.chain(&mut then.fed).chain(&mut then.hot);
         let pins = then.pins.iter_mut().chain(&mut then.volts);
         let pins = pins.map(|(_, worst)| worst);
         let all = both.chain(pins).chain([&mut then.chip, &mut then.supply]);
@@ -251,6 +292,7 @@ impl Record {
             parts: most(&self.parts),
             reversed: most(&self.reversed),
             fed: most(&self.fed),
+            hot: most(&self.hot),
             volts: over(&self.volts),
             pins: over(&self.pins),
             chip: self.chip.most(),
@@ -272,6 +314,7 @@ pub struct Facts {
     parts: Vec<Option<f64>>,
     reversed: Vec<Option<f64>>,
     fed: Vec<Option<f64>>,
+    hot: Vec<Option<f64>>,
     /// Each pin that was at more than it stands, and at how much.
     pub(crate) volts: Vec<(Terminal, f64)>,
     /// Each pin that gave or took too much, and how much.
@@ -300,6 +343,7 @@ impl Facts {
             parts: Vec::new(),
             reversed: Vec::new(),
             fed: Vec::new(),
+            hot: Vec::new(),
             volts: Vec::new(),
             pins: Vec::new(),
             chip: None,
@@ -322,6 +366,13 @@ impl Facts {
     /// many.
     pub(crate) fn overfed(&self) -> impl Iterator<Item = (usize, f64)> {
         let all = self.fed.iter().enumerate();
+        all.filter_map(|(part, most)| Some((part, (*most)?)))
+    }
+
+    /// The parts that turned more into heat than they stand, and how many
+    /// watts.
+    pub(crate) fn hot(&self) -> impl Iterator<Item = (usize, f64)> {
+        let all = self.hot.iter().enumerate();
         all.filter_map(|(part, most)| Some((part, (*most)?)))
     }
 

@@ -3,11 +3,18 @@
 
 use protobench_contracts::Span;
 use protobench_library::{pack_folder, shelve};
-use protobench_project::{Built, Kind, Project, Terminal, build};
+use protobench_project::{Built, Kind, Project, Record, Terminal, Trouble, build, findings};
 
 /// What is on the breadboard, by the library it comes of: its parts and its
 /// wires.
 fn built(parts: &str, wires: &str) -> Built {
+    // A program that jumps to itself: there is none that these wait for.
+    let mut built = build(&project(parts, wires), &[0xcfff]).unwrap();
+    wait(&mut built, 1);
+    built
+}
+
+fn project(parts: &str, wires: &str) -> Project {
     let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../library/tests/amplifiers");
     let file = pack_folder(folder.as_ref()).unwrap();
     let (sha256, _) = shelve("ana/amplifiers", &file).unwrap();
@@ -25,10 +32,7 @@ fn built(parts: &str, wires: &str) -> Built {
         "1".repeat(40),
         wires.join(", ")
     );
-    // A program that jumps to itself: there is none that these wait for.
-    let mut built = build(&Project::read(&text).unwrap(), &[0xcfff]).unwrap();
-    wait(&mut built, 1);
-    built
+    Project::read(&text).unwrap()
 }
 
 fn wait(built: &mut Built, ms: u64) {
@@ -112,4 +116,38 @@ fn a_hand_changes_what_a_sensor_gives() {
     built.set(0, warm.with("celsius", 80.0)).unwrap();
     wait(&mut built, 1);
     near(volts(&built, 11), 0.8, 1e-4);
+}
+
+#[test]
+fn a_regulator_that_holds_back_too_much_is_too_hot() {
+    let hot = |ohms: f64| {
+        let parts = format!(
+            r#"{{"id": "PS1", "kind": "supply", "volts": 12, "legs": ["~1", "~2"]}},
+            {{"id": "U1", "kind": "ana/amplifiers:regulator", "legs": ["a10", "a11", "a12"]}},
+            {{"id": "R1", "kind": "resistor", "ohms": {ohms}, "legs": ["c12", "c20"]}}"#
+        );
+        let project = project(&parts, "~1 e10, ~2 GND, GND e11, GND a20");
+        let mut built = build(&project, &[0xcfff]).unwrap();
+        let mut record = Record::default();
+        let mut found = Vec::new();
+        for _ in 0..250 {
+            wait(&mut built, 10);
+            let did = built.did();
+            record.note(&project, &built, &did);
+            let all = findings(&project, Some(&record.facts()));
+            found.push(all.iter().find_map(|found| match found.trouble {
+                Trouble::TooHot { most, limit } => Some((most, limit)),
+                _ => None,
+            }));
+        }
+        found
+    };
+    // 8.7 V by 33 mA, and a little for itself: 0.3 W, as warm as a hand.
+    assert!(hot(100.0).iter().all(Option::is_none));
+    // By 330 mA they are 2.9 W. It takes a while to get so hot.
+    let all = hot(10.0);
+    assert!(all[..10].iter().all(Option::is_none), "{all:?}");
+    let (most, limit) = all.last().unwrap().unwrap();
+    near(most, 2.89, 0.05);
+    near(limit, 1.5, 1e-9);
 }

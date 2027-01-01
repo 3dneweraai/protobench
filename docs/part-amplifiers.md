@@ -83,4 +83,13 @@ slope of an integrator; the dropout and the current limit of a regulator.
 
 It has one pole, and the same gain whatever the output. It has no noise, no offset
 but what `volts` is given, and its inputs take nothing: a resistor between them, or
-to ground, says what they take. Heat is not worked out.
+to ground, says what they take.
+
+## Heat
+
+`"limits": {"watts": 1.5}` is the most the part turns into heat all the time, as
+it stands on a breadboard: with no heat sink. It is what all its branches take in
+together, those inside too, over about half a second: what fills a capacitor does
+not count, and what goes on does. Past that the bench says that it is too hot, and
+what to do about it. Nothing burns and nothing turns itself off: a real regulator
+does.

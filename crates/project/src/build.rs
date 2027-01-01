@@ -303,6 +303,14 @@ impl Built {
             .fold(0.0, |most, i| most.max(i.abs()))
     }
 
+    /// What a part turned into heat since the start, in joules: all that was
+    /// taken in by what is between its legs, and by what is inside it.
+    pub(crate) fn heat(&self, part: usize) -> f64 {
+        let ways = self.parts.get(part).into_iter().flat_map(|made| &made.ways);
+        let taken = ways.flatten().filter_map(|way| self.bench.usage(*way));
+        taken.map(|usage| usage.energy.0).sum()
+    }
+
     /// The voltage across a part now: across its first branch.
     pub fn voltage(&self, part: usize) -> f64 {
         let first = self

@@ -83,4 +83,13 @@ a rampa de um integrador; a queda mínima e o limite de corrente de um regulador
 
 Ela tem um polo só, e o mesmo ganho seja qual for a saída. Não tem ruído, nem desvio
 além do que se puser em `volts`, e as entradas não recebem nada: um resistor entre
-elas, ou para o terra, diz o que recebem. O calor não é calculado.
+elas, ou para o terra, diz o que recebem.
+
+## Calor
+
+`"limits": {"watts": 1.5}` é o máximo que a peça transforma em calor o tempo todo,
+do jeito que fica na protoboard: sem dissipador. É o que todos os ramos dela
+recebem juntos, os de dentro também, ao longo de mais ou menos meio segundo: o que
+enche um capacitor não conta, e o que continua conta. Além disso a bancada diz que
+ela está quente demais, e o que fazer. Nada queima e nada se desliga: um regulador
+de verdade se desliga.

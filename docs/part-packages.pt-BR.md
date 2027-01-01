@@ -24,7 +24,7 @@ consegue dizer é defeito do formato, e é o formato que muda.
 | Ajustes: faixa, valor de fábrica e em repouso, unidade, como se escreve; se a mão mexe nele com tudo andando, até onde e com que palavras, ou os valores entre os quais se escolhe | `part.json`, `settings` |
 | Pernas: nome, para que serve cada uma, seu lugar no símbolo e na pegada do KiCad, quais têm de estar ligadas, ao resto do circuito ou uma na outra | `part.json`, `legs` |
 | O que há entre as pernas: resistência, capacitor, diodo, [transistor](#um-transistor), contato, por fórmulas dos ajustes; e a saída de [um amplificador ou regulador](part-amplifiers.pt-BR.md), que vai pelo que está em volta | `part.json`, `branches` e `inside` |
-| O máximo que aguenta, como se tira a média disso, o que acontece com ela além disso, e a maior tensão que um módulo aguenta | `part.json`, `limits` |
+| O máximo que aguenta, como se tira a média disso, o que acontece com ela além disso, a maior tensão que um módulo aguenta, e [o máximo de calor](part-amplifiers.pt-BR.md#calor) | `part.json`, `limits` |
 | O que precisam o verificador, o "por que não funciona" e o teste de ligação: por onde conduz, que perna empurra, escuta, responde ou é de um barramento, e o que ela está ali para fazer | `part.json`, `legs`, `branches` e `deeds` |
 | O que faz no tempo | `code.wasm`, e o que ela ouve e mostra em `part.json`, `code` |
 | O que um cenário enxerga dela: luz, cor, texto, pontos, ângulo, velocidade, nota, saídas | `part.json`, `shows` |

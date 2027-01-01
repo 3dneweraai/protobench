@@ -16,5 +16,5 @@
     {"does": "outputs", "needs": ["joined", {"power": 2}]}
   ],
   "stands": {"holes": "row", "placed": 5},
-  "limits": {"volts": 15}
+  "limits": {"volts": 15, "watts": 1.5}
 }

@@ -587,6 +587,9 @@ pub struct Limits {
     /// The most it is fed with, in volts, where it is a module that stands
     /// more than what works at 5 V does.
     pub volts: Option<f64>,
+    /// The most it turns into heat all the time, in watts, as it is on a
+    /// breadboard: with no heat sink.
+    pub watts: Option<f64>,
 }
 
 /// How a part stands on the table.
@@ -1208,6 +1211,13 @@ impl Package {
         let code = code
             .transpose()
             .map_err(|wrong| format!("`code`: {wrong}"))?;
+        if written
+            .limits
+            .watts
+            .is_some_and(|watts| !(1e-3..=1e3).contains(&watts))
+        {
+            return Err("`limits`: its `watts` are from 0.001 to 1000".into());
+        }
         Ok(Self {
             id: written.id,
             is_missing: false,
