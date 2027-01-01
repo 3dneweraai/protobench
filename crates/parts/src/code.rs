@@ -207,6 +207,8 @@ struct Guest {
     numbers: usize,
     /// The millisecond it is spending the instructions of.
     spends: u64,
+    /// When a hand last did something to it. What comes of that is not before.
+    reached: Time,
     /// The voltages of its legs as it is to see them, and which are high.
     volts: Vec<f64>,
     levels: u64,
@@ -343,6 +345,7 @@ impl Guest {
             settings: settings.to_vec(),
             numbers,
             spends: 0,
+            reached: Time::ZERO,
             volts: vec![0.0; block::LEGS],
             levels: 0,
             leaves: vec![Leave::default(); leaves],
@@ -743,6 +746,10 @@ impl Works for Coded {
     fn set(&mut self, settings: &[Setting]) -> Result<(), EngineError> {
         let settings: Vec<f64> = settings.iter().map(|(_, at)| *at).collect();
         lock(&self.guest).set(&settings)
+    }
+
+    fn reach(&mut self, at: Time) {
+        lock(&self.guest).reached = at;
     }
 
     fn is_restless(&self) -> bool {

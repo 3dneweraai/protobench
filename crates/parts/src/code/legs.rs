@@ -472,10 +472,11 @@ impl Engine for Legs {
         let pulls = self.is_behind(&guest).then(|| self.changed + self.after);
         let wakes = guest.wakes;
         let left = self.left(&guest);
+        let now = self.now.max(guest.reached);
         drop(guest);
         let bus = self.bus.as_ref().and_then(|(_, talk)| talk.next_event());
         let all = [pulls, wakes, left, bus, self.rests_at()];
-        all.into_iter().flatten().min().map(|at| at.max(self.now))
+        all.into_iter().flatten().min().map(|at| at.max(now))
     }
 
     fn advance(&mut self, deadline: Time, out: &mut Vec<Output>) -> Result<Stop, EngineError> {
@@ -645,6 +646,7 @@ impl Engine for Legs {
         let mut guest = lock(&self.guest);
         guest.volts[..legs].copy_from_slice(&self.volts);
         guest.levels = self.high;
+        guest.reached = self.now;
         self.tell_leaves(&mut guest);
         Ok(())
     }

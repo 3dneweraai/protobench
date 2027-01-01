@@ -1,6 +1,6 @@
 # The real board against the simulated one
 
-The same program runs on a real Uno or Nano and on the simulated one, and Protobench
+The same program runs on a real Uno, Nano or Mega and on the simulated one, and Protobench
 shows where they part. Where they do is either something on the table that is
 not on the bench, or something the simulator gets wrong, and both are worth
 knowing. The engine is `crates/selftest/src/compare.rs`; it opens no port.
@@ -9,7 +9,8 @@ To ask for it, press **U** for the panel of the real board, pick the port, and
 press **Compare with the simulated one**: five seconds of the pins, or eight of
 what is printed. The board is left with the program of the project. A pin
 that does something else is marked on the bench too, as in
-[the test of the wiring](wiring-test.md). An assistant has the tool `compare`.
+[the test of the wiring](wiring-test.md). Of a Mega only what is printed is
+compared. An assistant has the tool `compare`.
 When all is right on the table and the two still part, the fault may be ours:
 **Report this** opens a report with what both boards did, which you read before
 you send it. [What goes](privacy.md) is written down.

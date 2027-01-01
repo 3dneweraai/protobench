@@ -2,7 +2,7 @@
 //! is, and the one file it is in.
 
 use protobench_library::{
-    FILE, LARGEST, NotThis, Pin, hash, is_repository, is_version, shelve_pinned,
+    FILE, LARGEST, NotThis, Pin, check_pinned, hash, is_repository, is_version,
 };
 
 use crate::{
@@ -172,7 +172,7 @@ impl Bring {
         // One that cannot be used is told now, and not when a part of it is
         // put on the bench.
         let read = pin.check().map_err(NotThis::Wrong);
-        read.and_then(|()| shelve_pinned(&pin, &file))
+        read.and_then(|()| check_pinned(&pin, &file))
             .map_err(|wrong| Problem::NotALibrary(wrong.to_string()))?;
         Ok(Step::Done(Brought { pin, file }))
     }
@@ -193,7 +193,7 @@ pub(crate) const MOST: u64 = LARGEST as u64;
 mod tests {
     use std::collections::BTreeMap;
 
-    use protobench_library::{pack, pack_folder, unpack};
+    use protobench_library::{pack, pack_folder, shelved, unpack};
 
     use super::*;
     use crate::fake::GitHub;
@@ -261,6 +261,8 @@ mod tests {
     fn one_with_no_version_comes_by_its_last_commit() {
         let mut github = github();
         let one = bring(&mut github, Bring::new(LAMPS, None, None).unwrap()).unwrap();
+        // That it came does not let it in: whoever asked says so.
+        assert!(shelved(&one.pin).is_none());
         assert_eq!((one.pin.version, one.pin.commit.len()), (None, 40));
     }
 

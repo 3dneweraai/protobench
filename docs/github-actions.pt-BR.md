@@ -2,8 +2,8 @@
 
 [In English](github-actions.md)
 
-A cada push, o GitHub compila o seu programa, roda num Arduino simulado, o Uno
-ou o Nano do seu projeto, com o seu circuito em volta, aperta os botões e olha as luzes. Sem placa, sem outra
+A cada push, o GitHub compila o seu programa, roda num Arduino simulado, o
+Uno, o Nano ou o Mega do seu projeto, com o seu circuito em volta, aperta os botões e olha as luzes. Sem placa, sem outra
 conta além da do GitHub e sem pagar nada num repositório público. São dois
 arquivos e uns cinco minutos seus.
 

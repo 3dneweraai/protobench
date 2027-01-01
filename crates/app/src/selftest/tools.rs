@@ -149,7 +149,7 @@ fn ended(text: &str) -> String {
 /// Feels what is wired to the board on the port that was named.
 fn selftest(reach: &impl Reach, opened: &Opened, args: &Value) -> Result<String, String> {
     let project = &opened.project;
-    let port = uno(reach, args)?;
+    let port = uno(reach, project.board, args)?;
     let plan = Plan::new(project).map_err(|refusal| {
         let why = refusal.words(project, ENGLISH, name);
         format!("this circuit is not tested. {}", ended(&why))
@@ -244,7 +244,7 @@ fn compare(reach: &impl Reach, opened: &Opened, args: &Value) -> Result<String, 
     };
     let time = Duration::from_millis(number("ms", LONGEST)?.unwrap_or(USUALLY));
     let baud = number("baud", 2_000_000)?.and_then(|baud| u32::try_from(baud).ok());
-    let port = uno(reach, args)?;
+    let port = uno(reach, opened.project.board, args)?;
     let own = image(opened)?;
     match shadow(&opened.project, &opened.program) {
         Ok(shadow) => by_pins(reach, &port, opened, &own, &shadow, time),
