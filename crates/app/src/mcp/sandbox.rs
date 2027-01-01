@@ -23,6 +23,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+use protobench_project::Board;
+
 use crate::{
     firmware::{self, Written},
     libraries,
@@ -91,20 +93,20 @@ impl Shut {
 /// comes by standard input, and only the hex and what is known of its lines go
 /// to standard output, one after the other: what the tools say goes with their
 /// errors.
-fn script(written: Written) -> String {
+fn script(board: Board, written: Written) -> String {
     let source = written.file();
     let folder = source.rsplit_once('/').map_or(".", |(folder, _)| folder);
     format!(
         "mkdir -p {folder} && cat > {source} && {{ {}; }} 1>&2 && cat {} {}",
-        written.steps().join(" && "),
+        written.steps(board).join(" && "),
         written.hex(),
         written.elf()
     )
 }
 
 /// What is asked of Docker for one compile, of plain C or of a sketch.
-fn asked(name: &str, image: &str, written: Written) -> Vec<String> {
-    let script = script(written);
+fn asked(name: &str, image: &str, board: Board, written: Written) -> Vec<String> {
+    let script = script(board, written);
     let asked = [
         "run",
         "--rm",
@@ -192,18 +194,18 @@ fn next() -> String {
 type Told = (Ended, Vec<u8>, Vec<u8>);
 
 /// One compile in a container of its own.
-fn container(code: &str, written: Written) -> Result<Told, String> {
+fn container(board: Board, code: &str, written: Written) -> Result<Told, String> {
     let name = next();
     let image =
         std::env::var("PROTOBENCH_AVR_IMAGE").unwrap_or_else(|_| firmware::IMAGE.to_owned());
     let mut docker = Command::new("docker");
-    docker.args(asked(&name, &image, written));
+    docker.args(asked(&name, &image, board, written));
     within(docker, code, Rest::Container(&name), PATIENCE)
 }
 
 /// Compiles a program, in C or as a sketch, and answers its Intel HEX, and
 /// what the compiler had to say that was not an error.
-pub(super) fn compile(how: Shut, code: &str) -> Result<(String, String), String> {
+pub(super) fn compile(how: Shut, board: Board, code: &str) -> Result<(String, String), String> {
     if code.len() > SOURCE {
         return Err(format!(
             "the firmware is {} bytes of source, and {SOURCE} is the most that is compiled here",
@@ -212,8 +214,8 @@ pub(super) fn compile(how: Shut, code: &str) -> Result<(String, String), String>
     }
     let written = Written::of(code);
     let (work, (ended, hex, said)) = match how {
-        Shut::Container => (PathBuf::from(WORK), container(code, written)?),
-        Shut::Here => shut::compile(code, written)?,
+        Shut::Container => (PathBuf::from(WORK), container(board, code, written)?),
+        Shut::Here => shut::compile(board, code, written)?,
     };
     let said = String::from_utf8_lossy(&said);
     let work = work.as_path();
@@ -222,7 +224,7 @@ pub(super) fn compile(how: Shut, code: &str) -> Result<(String, String), String>
             let (hex, elf) = parted(&hex);
             let hex = String::from_utf8(hex.to_vec());
             let hex = hex.map_err(|_| "the compiler answered no program")?;
-            firmware::remember(code, &hex, elf);
+            firmware::remember(board, code, &hex, elf);
             Ok((hex, firmware::brief(&firmware::plain(&said, work))))
         }
         // What `timeout` and the kernel answer for one they stopped, and what
@@ -238,6 +240,7 @@ pub(super) fn compile(how: Shut, code: &str) -> Result<(String, String), String>
             Err(NO_CONTAINER.to_owned())
         }
         Ended::With(_) => Err(firmware::refused(
+            board,
             written,
             code,
             &said,
@@ -385,7 +388,7 @@ mod tests {
 
     #[test]
     fn a_compile_is_shut_in() {
-        let asked = asked("one", "image", Written::C);
+        let asked = asked("one", "image", Board::default(), Written::C);
         let has = |flag: &str, value: &str| {
             asked
                 .windows(2)
@@ -414,8 +417,8 @@ mod tests {
 
     #[test]
     fn a_sketch_is_shut_in_the_same_way() {
-        let c = asked("one", "image", Written::C);
-        let sketch = asked("one", "image", Written::Sketch);
+        let c = asked("one", "image", Board::default(), Written::C);
+        let sketch = asked("one", "image", Board::default(), Written::Sketch);
         // Only what runs inside is another thing: every limit is the same.
         assert_eq!(c[..c.len() - 1], sketch[..sketch.len() - 1]);
         let script = sketch.last().unwrap();
@@ -430,7 +433,7 @@ mod tests {
     #[ignore = "needs Docker, and the container of tools/avr-tools"]
     fn a_stranger_has_plain_c_and_a_sketch_compiled() {
         let c = "#include <avr/io.h>\nint main(void) { DDRB = 1 << PB5; for (;;) {} }\n";
-        let compile = |code: &str| compile(Shut::Container, code);
+        let compile = |code: &str| compile(Shut::Container, Board::default(), code);
         let (hex, _) = compile(c).unwrap();
         assert!(hex.trim_end().ends_with(":00000001FF"), "{hex}");
         let sketch = "#include <Servo.h>\nServo arm;\nvoid setup() { arm.attach(9); \
@@ -471,7 +474,11 @@ mod tests {
     fn source_that_is_too_long_is_not_sent_to_the_compiler() {
         let long = "/".repeat(SOURCE + 1);
         for shut in [Shut::Container, Shut::Here] {
-            assert!(compile(shut, &long).unwrap_err().contains("the most"));
+            assert!(
+                compile(shut, Board::default(), &long)
+                    .unwrap_err()
+                    .contains("the most")
+            );
         }
     }
 
@@ -534,21 +541,37 @@ mod tests {
         assert_eq!(Shut::Container.ready(), Ok(()));
     }
 
+    /// How long a command that is to be late is given, in milliseconds, one
+    /// try after the other: short where the computer has time, and longer
+    /// where the first was stopped before it did anything.
+    #[cfg(target_os = "linux")]
+    const LATE: [u64; 4] = [500, 4_000, 16_000, 60_000];
+
     #[cfg(target_os = "linux")]
     #[test]
     fn all_that_a_late_command_started_is_stopped_with_it() {
         use std::os::unix::process::CommandExt;
-        let kept = std::env::temp_dir().join(format!("{}-started", next()));
         // It starts another, tells its number, and waits for it.
-        let mut shell = Command::new("sh");
-        shell.args(["-c", "sleep 30 & echo $! > \"$0\"; wait"]);
-        shell.arg(&kept).process_group(0);
-        let short = Duration::from_millis(500);
-        let (ended, ..) = within(shell, "", Rest::Group, short).unwrap();
-        assert_eq!(ended, Ended::Late);
-        let started = std::fs::read_to_string(&kept).unwrap();
-        let _ = std::fs::remove_file(&kept);
-        let state = format!("/proc/{}/stat", started.trim());
+        const SCRIPT: &str = "sleep 600 & echo $! > \"$0\"; wait";
+        // On a full computer it is stopped before it started anything: then
+        // it has no number to tell, and the next one is given longer.
+        let mut started = None;
+        for patience in LATE {
+            let kept = std::env::temp_dir().join(format!("{}-started", next()));
+            let mut shell = Command::new("sh");
+            shell.args(["-c", SCRIPT]).arg(&kept).process_group(0);
+            let patience = Duration::from_millis(patience);
+            let (ended, ..) = within(shell, "", Rest::Group, patience).unwrap();
+            assert_eq!(ended, Ended::Late);
+            let told = std::fs::read_to_string(&kept).unwrap_or_default();
+            let _ = std::fs::remove_file(&kept);
+            started = told.trim().parse::<u32>().ok();
+            if started.is_some() {
+                break;
+            }
+        }
+        let started = started.expect("nothing was started, with a minute to");
+        let state = format!("/proc/{started}/stat");
         // Gone, or ended and waiting for whoever takes it away.
         let is_over = || match std::fs::read_to_string(&state) {
             Ok(state) => state
@@ -556,11 +579,11 @@ mod tests {
                 .is_some_and(|(_, is)| is.starts_with('Z')),
             Err(_) => true,
         };
-        let until = Instant::now() + Duration::from_secs(5);
+        let until = Instant::now() + Duration::from_secs(60);
         while !is_over() && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(20));
         }
-        assert!(is_over(), "the process {} goes on", started.trim());
+        assert!(is_over(), "the process {started} goes on");
     }
 
     #[cfg(unix)]

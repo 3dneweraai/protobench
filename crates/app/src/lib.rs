@@ -406,9 +406,6 @@ pub(crate) const SOURCES: [(&str, &str); 16] = [
 /// itself.
 pub(crate) const IDLE: &str = ":02000000FFCF30\n:00000001FF\n";
 
-/// Bytes of flash a program may take on an Uno: the rest is its bootloader.
-pub(crate) const FLASH: usize = 32_256;
-
 /// A project and its program, ready to be put on the bench.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Opened {
@@ -570,10 +567,10 @@ pub fn shot(opened: Opened, ms: u64, size: (u32, u32), day: bool) -> Result<Vec<
 /// Draws a bench as it is, and answers the pixels: RGBA, from the top left.
 #[cfg(not(target_arch = "wasm32"))]
 fn picture(sim: &sim::Sim, size: (u32, u32), day: bool) -> Result<Vec<u8>, String> {
-    use protobench_view::{Camera, Frame, Look, headless};
+    use protobench_view::{Frame, Look, headless};
     #[allow(clippy::cast_precision_loss)]
     let aspect = size.0 as f32 / size.1.max(1) as f32;
-    let camera = Camera::whole(aspect).holding(&sim.scene.extent(), aspect);
+    let camera = sim.scene.view(aspect).holding(&sim.scene.extent(), aspect);
     let frame = Frame {
         camera: &camera,
         look: if day { Look::Day } else { Look::Night },

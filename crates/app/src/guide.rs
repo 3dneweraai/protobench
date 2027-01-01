@@ -269,8 +269,9 @@ mod tests {
     #[ignore = "needs arduino-cli, or the container of tools/avr-tools"]
     fn every_sketch_of_the_guide_compiles_and_nothing_is_said_of_it() {
         for kind in library::kinds() {
-            let (_, said) = crate::firmware::compile(practice(kind).code)
-                .unwrap_or_else(|error| panic!("{kind:?}: {error}"));
+            let (_, said) =
+                crate::firmware::compile(protobench_project::Board::default(), practice(kind).code)
+                    .unwrap_or_else(|error| panic!("{kind:?}: {error}"));
             assert_eq!(said, "", "{kind:?}");
         }
     }

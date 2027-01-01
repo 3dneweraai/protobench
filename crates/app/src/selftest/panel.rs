@@ -28,7 +28,7 @@ use super::{
 use crate::{
     Opened,
     app::App,
-    board::{Board, Trouble, tick, title, told, trouble_said, usual, verdict, way},
+    board::{Board, Trouble, tick, title, told, trouble_said, usual, verdict, way, way_to},
     text::tr,
     theme::{self, Tokens, icon},
 };
@@ -312,7 +312,7 @@ impl Job {
     /// Makes ready to ask this of the board on a port. What cannot be is told
     /// before the port is touched.
     fn new(asked: Asked, project: &Project, program: &[u16], port: &str) -> Result<Self, Halt> {
-        let own = Image::from_words(program).map_err(unsent)?;
+        let own = Image::from_words(way_to(project.board), program).map_err(unsent)?;
         let (does, errand) = match asked {
             Asked::Wiring => {
                 let plan = Plan::new(project).map_err(Halt::Refused)?;
@@ -513,7 +513,7 @@ fn race(project: &Project, program: &[u16], own: &Image) -> Result<(Does, Option
     let (twin, said, errand) = match shadow(project, program) {
         Ok(shadow) => {
             let errand = Errand::Watch {
-                shadow: Image::from_words(&shadow.program).map_err(unsent)?,
+                shadow: Image::from_words(own.way(), &shadow.program).map_err(unsent)?,
                 own: own.clone(),
                 time: PINS,
             };

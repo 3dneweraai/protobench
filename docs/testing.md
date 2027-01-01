@@ -19,12 +19,16 @@ And ngspice, its own (`libngspice0`):
 cargo test -p protobench-circuit-ngspice -- --ignored
 ```
 
-Sending a program to an Uno is tested against the bootloader a real one has,
-running in the simulated chip. That is optiboot, from the Arduino core for AVR:
+Sending a program to an Uno or a Nano is tested against the bootloaders real
+ones have, running in the simulated chip: optiboot, and the older one a Nano may
+have come with. They are in the Arduino core for AVR:
 
 ```sh
-curl -fsSLo optiboot.hex https://raw.githubusercontent.com/arduino/ArduinoCore-avr/1.8.8/bootloaders/optiboot/optiboot_atmega328.hex
-PROTOBENCH_OPTIBOOT=$PWD/optiboot.hex cargo test -p protobench-flash -- --ignored
+from=https://raw.githubusercontent.com/arduino/ArduinoCore-avr/1.8.8/bootloaders
+curl -fsSLo optiboot.hex $from/optiboot/optiboot_atmega328.hex
+curl -fsSLo atmegaboot.hex $from/atmega/ATmegaBOOT_168_atmega328.hex
+PROTOBENCH_OPTIBOOT=$PWD/optiboot.hex PROTOBENCH_ATMEGABOOT=$PWD/atmegaboot.hex \
+  cargo test -p protobench-flash -- --ignored
 ```
 
 What the CI runs, and when, is in [ci.md](ci.md).

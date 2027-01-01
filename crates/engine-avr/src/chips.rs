@@ -92,6 +92,17 @@ macro_rules! chip {
                 Self(self.0.with_bootloader())
             }
 
+            /// The same with fuses that leave this many bytes for it: a Nano
+            /// comes with 2048, whichever of the two it has.
+            ///
+            /// # Panics
+            ///
+            /// When no fuse of the chips says so many.
+            #[must_use]
+            pub fn with_bootloader_of(self, bytes: usize) -> Self {
+                Self(self.0.with_bootloader_of(bytes))
+            }
+
             /// Pulls its pin RESET low and lets it go, now: what the button of
             /// the board does, and the computer at the other end of its cable.
             /// The program starts again with `EXTRF` up in `MCUSR`, which is how
@@ -268,10 +279,11 @@ chip! {
 chip! {
     /// The `ATmega2560` of an Arduino Mega 2560.
     ///
-    /// So far it has its processor, with 256 KB of flash, 8 KB of RAM and 4 KB
-    /// of EEPROM, its eleven ports, its six timers, its four serial ports, the
-    /// watchdog, the comparator, SPI and I²C. Its converter is not simulated
-    /// yet: a program that uses it stops, and is told which register it was.
+    /// It has 256 KB of flash, 8 KB of RAM and 4 KB of EEPROM, its eleven
+    /// ports, its six timers, its four serial ports, a converter of sixteen
+    /// inputs, and what the smaller chip has besides. A program that uses its
+    /// external memory, or has the converter read the difference of two
+    /// inputs, stops and is told which register it was.
     Atmega2560 is M2560, with 86 pins on 11 ports, 4096 bytes of EEPROM and 6 timers of 3
     outputs, whose flash has addresses of u32
 }

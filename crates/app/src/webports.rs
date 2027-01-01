@@ -333,8 +333,13 @@ impl Cable {
     }
 
     /// Gives the port back. A browser keeps it from everyone else, this page
-    /// too, until it is closed, and closes it only once nothing holds it.
+    /// too, until it is closed.
     async fn close(self) {
+        self.shut().await;
+    }
+
+    /// Closes the port, which a browser does only once nothing holds it.
+    async fn shut(&self) {
         let reader = self.reader.borrow_mut().take();
         if let Some(reader) = reader {
             let _ = within(LONG, JsFuture::from(reader.cancel())).await;
@@ -415,6 +420,19 @@ impl Transport for Cable {
         // Some drivers have no such lines, and then the person can press the
         // button of the board. A port that is gone says so when it is read.
         let _ = within(LONG, JsFuture::from(self.port.set_signals(&object(&lines)))).await;
+        Ok(())
+    }
+
+    async fn rate(&mut self, baud: u32) -> Result<(), Lost> {
+        // A browser changes it only by closing the port and opening it again,
+        // which asks the person for nothing.
+        self.shut().await;
+        *self = Self {
+            start: self.start,
+            ..Self::open(self.port.clone(), baud)
+                .await
+                .map_err(|_| Lost)?
+        };
         Ok(())
     }
 

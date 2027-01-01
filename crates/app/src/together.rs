@@ -358,12 +358,13 @@ impl App {
             Push::Hand(want) => {
                 let held = middle(&legs.concat()) + want;
                 let is_over = has_breadboard && is_over_breadboard(held);
-                shift_to(&legs, want, has_breadboard)
+                shift_to(&legs, want, project)
                     .filter(|shift| is_over || shift.by.distance(want) < PULL)
                     .ok_or((only_one_at_a_time(), want))
             }
-            Push::Key(way, holes) => shift_along(&legs, way, holes * PITCH, has_breadboard)
-                .ok_or((no_holes_left(), Vec3::ZERO)),
+            Push::Key(way, holes) => {
+                shift_along(&legs, way, holes * PITCH, project).ok_or((no_holes_left(), Vec3::ZERO))
+            }
         };
         let Shift { by, legs } = match shift {
             Ok(shift) => shift,
