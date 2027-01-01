@@ -3,7 +3,7 @@
 
 use std::fmt;
 
-use protobench_library::{MOST_CHOICES, MOST_SETTINGS, OURS, Package, Setting, Unit, date, ours};
+use protobench_library::{MOST_CHOICES, MOST_SETTINGS, Package, Setting, Unit, date, names, ours};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error, ser::SerializeMap};
 use serde_json::{Map, Value};
 
@@ -102,7 +102,7 @@ impl<'de> Deserialize<'de> for Kind {
         let mut kind = if id.contains(':') {
             Self::of(of_another(&id, &said).map_err(D::Error::custom)?)
         } else {
-            Self::new(&id).ok_or_else(|| D::Error::unknown_variant(&id, OURS))?
+            Self::new(&id).ok_or_else(|| D::Error::unknown_variant(&id, names()))?
         };
         let package = kind.package;
         for (range, at) in package.settings.iter().zip(&mut kind.at) {

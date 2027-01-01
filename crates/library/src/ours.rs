@@ -1,80 +1,45 @@
-//! The library that comes with the program.
+//! The library that comes with the program: a copy of
+//! `3dneweraai/protobench-parts`, one file, fixed by its hash.
+//!
+//! Which version of it this is, is said beside it, in `library/ours.json`, as a
+//! project says it of any other. `library/update.sh` brings a newer one.
 
 use std::sync::LazyLock;
 
-use crate::{Files, Package};
+use crate::{Library, Package, Pin};
 
-macro_rules! parts {
-    ($($id:literal),* $(,)?) => {
-        /// The parts of our library, by the name each has in a project.
-        pub const OURS: &[&str] = &[$($id),*];
+const FILE: &[u8] = include_bytes!("../../../library/protobench.library");
+const PIN: &str = include_str!("../../../library/ours.json");
 
-        const FILES: &[Files<'_>] = &[$(Files {
-            part: include_str!(concat!("../../../library/parts/", $id, "/part.json")),
-            symbol: include_str!(concat!("../../../library/parts/", $id, "/symbol.json")),
-            drawing: include_str!(concat!("../../../library/parts/", $id, "/drawing.json")),
-            guide: include_str!(concat!("../../../library/parts/", $id, "/guide.json")),
-            practice: include_str!(concat!("../../../library/parts/", $id, "/practice.ino")),
-            // What these do is still in `protobench-parts`.
-            code: None,
-        }),*];
-    };
-}
-
-// A part is added by its folder and by its line here. This is the order the
-// parts are listed in.
-parts![
-    "resistor",
-    "potentiometer",
-    "capacitor",
-    "electrolytic",
-    "diode",
-    "transistor",
-    "button",
-    "switch",
-    "encoder",
-    "keypad",
-    "light_sensor",
-    "temperature_sensor",
-    "distance_sensor",
-    "motion_sensor",
-    "dht11",
-    "dht22",
-    "ds1307",
-    "ds3231",
-    "rgb_led",
-    "seven_segment",
-    "lcd",
-    "oled",
-    "ws2812",
-    "buzzer",
-    "passive_buzzer",
-    "servo",
-    "stepper",
-    "nema17",
-    "a4988",
-    "supply",
-    "motor",
-    "relay",
-    "shift_register",
-    "led",
-];
-
-static PACKAGES: LazyLock<Vec<Package>> = LazyLock::new(|| {
-    let read = |(id, files): (&&str, &Files)| {
-        Package::read(files).unwrap_or_else(|wrong| panic!("the part `{id}` of ours: {wrong}"))
-    };
-    OURS.iter().zip(FILES).map(read).collect()
+static LIBRARY: LazyLock<Library> = LazyLock::new(|| {
+    Library::read(FILE).unwrap_or_else(|wrong| panic!("the library that comes with this: {wrong}"))
 });
 
-/// What our parts say of themselves, in the order of [`OURS`].
+static NAMES: LazyLock<Vec<&'static str>> =
+    LazyLock::new(|| ours().iter().map(|package| package.id.as_str()).collect());
+
+/// What our parts say of themselves, in the order they are listed in.
 ///
 /// # Panics
 ///
-/// When a file that is built into the program is not a part, which its tests
-/// do not let by.
+/// When the file that is built into the program is not a library, which its
+/// tests do not let by.
 pub fn ours() -> &'static [Package] {
-    &PACKAGES
+    &LIBRARY.parts
+}
+
+/// The name each of our parts has in a project, in the same order.
+pub fn names() -> &'static [&'static str] {
+    &NAMES
+}
+
+/// Which version of our library this is.
+///
+/// # Panics
+///
+/// As [`ours`].
+pub fn our_pin() -> Pin {
+    serde_json::from_str(PIN).unwrap_or_else(|wrong| panic!("library/ours.json: {wrong}"))
 }
 
 #[cfg(test)]
@@ -82,23 +47,55 @@ mod tests {
     use super::*;
 
     #[test]
-    fn each_of_ours_is_a_part_with_the_name_of_its_folder() {
-        assert_eq!(ours().len(), OURS.len());
-        for (package, id) in ours().iter().zip(OURS) {
-            assert_eq!(package.id, *id);
-        }
+    fn it_is_the_file_that_is_named_beside_it() {
+        let pin = our_pin();
+        pin.check().unwrap();
+        assert_eq!(pin.from, "3dneweraai/protobench-parts");
+        assert_eq!(crate::hash(FILE), pin.sha256);
     }
 
     #[test]
-    fn every_folder_of_the_library_is_in_the_list() {
-        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../library/parts");
-        let mut there: Vec<String> = std::fs::read_dir(folder)
-            .unwrap()
-            .map(|one| one.unwrap().file_name().into_string().unwrap())
-            .collect();
-        there.sort_unstable();
-        let mut listed = OURS.to_vec();
-        listed.sort_unstable();
-        assert_eq!(there, listed);
+    fn every_part_there_was_is_in_it() {
+        // A project that opened yesterday opens today: a name goes only when
+        // no project can have it.
+        let was = [
+            "resistor",
+            "potentiometer",
+            "capacitor",
+            "electrolytic",
+            "diode",
+            "transistor",
+            "button",
+            "switch",
+            "encoder",
+            "keypad",
+            "light_sensor",
+            "temperature_sensor",
+            "distance_sensor",
+            "motion_sensor",
+            "dht11",
+            "dht22",
+            "ds1307",
+            "ds3231",
+            "rgb_led",
+            "seven_segment",
+            "lcd",
+            "oled",
+            "ws2812",
+            "buzzer",
+            "passive_buzzer",
+            "servo",
+            "stepper",
+            "nema17",
+            "a4988",
+            "supply",
+            "motor",
+            "relay",
+            "shift_register",
+            "led",
+        ];
+        for id in was {
+            assert!(names().contains(&id), "{id}");
+        }
     }
 }

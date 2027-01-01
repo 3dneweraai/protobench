@@ -18,6 +18,9 @@ pub const INTERFACE: u32 = 1;
 /// The longest the wire of a burst rests before its end, in seconds.
 const RESTS: f64 = 0.1;
 
+/// The most a leg is let to be from where it should, in volts.
+const HAIR: f64 = 0.1;
+
 /// The code of a part, and when it is called.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Code {
@@ -31,6 +34,9 @@ pub struct Code {
     pub passes: bool,
     /// How long after something changes its legs move, in seconds.
     pub after: f64,
+    /// By how little what a leg is pulled to may move and the leg not follow,
+    /// in volts.
+    pub hair: f64,
     /// What a run that it stops calls it, where that is not its `id`.
     pub told_as: Option<String>,
     /// What it has to be looked at or listened to, if it has any.
@@ -69,6 +75,12 @@ pub enum Ear {
     /// The voltage of a leg changes, however little. This is for what no other
     /// ear can say, and it is dear.
     Volts {
+        /// The leg.
+        leg: usize,
+    },
+    /// Something begins to hold a leg, or lets go of it. One that nothing holds
+    /// is at no voltage at all, which is not 0 V.
+    Held {
         /// The leg.
         leg: usize,
     },
@@ -125,6 +137,11 @@ pub enum Face {
     Asked,
     /// A knob that clicks as it turns.
     Knob,
+    /// How the steps of a motor go: those it did not take, and whether its
+    /// coils undo each other.
+    Steps,
+    /// The time a clock keeps, and how often it was read.
+    Hours,
 }
 
 #[derive(Deserialize)]
@@ -138,6 +155,8 @@ pub(crate) struct Written {
     passes: bool,
     #[serde(default)]
     after: f64,
+    #[serde(default)]
+    hair: f64,
     told_as: Option<String>,
     shows: Option<Face>,
 }
@@ -163,6 +182,9 @@ enum WrittenEar {
         volts: f64,
     },
     Volts {
+        leg: Which,
+    },
+    Held {
         leg: Which,
     },
     Pulses {
@@ -258,6 +280,9 @@ impl Written {
                 WrittenEar::Volts { leg } => Ear::Volts {
                     leg: leg.among(legs)?,
                 },
+                WrittenEar::Held { leg } => Ear::Held {
+                    leg: leg.among(legs)?,
+                },
                 WrittenEar::Pulses {
                     leg,
                     volts,
@@ -282,14 +307,53 @@ impl Written {
         {
             return Err("it hears one `step`, one `pulses` and one `i2c` at most".into());
         }
+        if !(0.0..=HAIR).contains(&self.hair) {
+            return Err(format!(
+                "`hair` is from 0 to {HAIR} volts, not {}",
+                self.hair
+            ));
+        }
         Ok(Code {
             wasm: wasm.to_vec(),
             fed,
             hears,
             passes: self.passes,
             after: seconds("after", self.after, 1.0)?,
+            hair: self.hair,
             told_as: self.told_as,
             shows: self.shows,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read(code: &str) -> Result<Code, String> {
+        let legs = ["VCC", "OUT", "GND"].map(|name| format!("{{\"name\": \"{name}\"}}"));
+        let legs: Vec<Leg> = serde_json::from_str(&format!("[{}]", legs.join(", "))).unwrap();
+        let written = serde_json::from_str::<Written>(code).map_err(|wrong| wrong.to_string())?;
+        written.read(Some(b"code"), &legs, None)
+    }
+
+    #[test]
+    fn what_was_added_is_there_to_be_left_out() {
+        let code = read(r#"{"interface": 1}"#).unwrap();
+        assert_eq!((code.hair.to_bits(), code.shows), (0.0_f64.to_bits(), None));
+        let hears = r#""hears": [{"held": {"leg": "OUT"}}, {"held": {"leg": 3}}]"#;
+        let code = read(&format!(r#"{{"interface": 1, "hair": 0.001, {hears}}}"#)).unwrap();
+        assert_eq!(code.hears, [Ear::Held { leg: 1 }, Ear::Held { leg: 2 }]);
+        assert!((code.hair - 1e-3).abs() < 1e-12);
+        for (name, face) in [("steps", Face::Steps), ("hours", Face::Hours)] {
+            let code = read(&format!(r#"{{"interface": 1, "shows": "{name}"}}"#)).unwrap();
+            assert_eq!(code.shows, Some(face));
+        }
+        for (hair, told) in [("-0.001", "`hair`"), ("0.2", "`hair`")] {
+            let wrong = read(&format!(r#"{{"interface": 1, "hair": {hair}}}"#)).unwrap_err();
+            assert!(wrong.contains(told), "{wrong}");
+        }
+        let wrong = read(r#"{"interface": 1, "hears": [{"held": {"leg": "A"}}]}"#).unwrap_err();
+        assert!(wrong.contains("`A`"), "{wrong}");
     }
 }

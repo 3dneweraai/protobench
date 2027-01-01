@@ -7,7 +7,7 @@ use protobench_contracts::{
     Time, Unfit, Value, Volt, state,
 };
 
-use crate::modules::{describe, hear};
+use crate::pins::{describe, hear};
 
 /// What a device does with a pin of its own, beside the two wires.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,9 +37,6 @@ pub trait Device: fmt::Debug + Send {
     /// such as which of two addresses is its own. It comes after
     /// [`Device::OWN`], which one with this has too.
     const STRAP: Option<&'static str> = None;
-    /// The name of a pin that is there and that nothing here moves. It comes
-    /// last.
-    const STILL: Option<&'static str> = None;
 
     /// Whether this address, of 7 bits, is its own.
     fn answers(&self, address: u8) -> bool;
@@ -211,7 +208,6 @@ impl<D: Device> I2c<D> {
         let mut pins = vec!["GND", "VCC", "SDA", "SCL"];
         pins.extend(D::OWN);
         pins.extend(D::STRAP);
-        pins.extend(D::STILL);
         let mut descriptor = describe(name, &pins);
         descriptor.capabilities.push(Capability::I2c);
         Self {

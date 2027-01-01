@@ -27,7 +27,9 @@ faça WebAssembly também serve.
 Só `interface` é obrigatório.
 
 - `fed`: as pernas de onde ela tira energia, e o mínimo com que funciona. Sem
-  energia, a bancada solta as pernas dela e só chama `pass`. Todas as tensões
+  energia, a bancada solta as pernas dela e só chama `pass` e o `wake` que ela
+  pediu: um relógio segue com a bateria. A memória dela fica como está, e o que
+  esquece sem energia esquece por conta própria, em `fed`. Todas as tensões
   abaixo são contadas a partir da perna `against`. Uma peça que não diz `fed`
   está sempre acordada.
 - `hears`: o que merece uma chamada, um ou mais destes:
@@ -38,6 +40,7 @@ Só `interface` é obrigatório.
   | `step` | A tensão entre duas pernas, `between`, andou tantos `volts` | `stepped` |
   | `pulses` | Quanto durou cada pulso numa perna, todos de uma vez quando o fio fica baixo por `rests` segundos; `volts` ou `share` como acima | `burst` |
   | `i2c` | Uma conversa no barramento, no endereço que está no `i2c` da peça | `called`, `take`, `give`, `released` |
+  | `held` | Algo passou a segurar uma perna, `leg`, ou soltou. Uma que nada segura não está em tensão nenhuma, o que o bloco diz como 0. Quantos quiser; todas começam soltas, e são ditas de novo quando a energia chega. | `held` |
   | `volts` | A tensão de uma perna mudou, por pouco que seja | `moved` |
 
   O último é a saída para o que os outros não dizem: com ele uma peça acompanha
@@ -46,10 +49,14 @@ Só `interface` é obrigatório.
   os ramos dela resistem só muda ali.
 - `after`: quantos segundos depois de algo mudar as pernas dela mexem, como um
   chip demora do relógio até a saída.
+- `hair`: quão pouco, em volts, pode andar aquilo para que uma perna é puxada sem
+  que ela saia do lugar, até 0,1; 0 quando não é dito. Cada vez que uma perna
+  anda o circuito é resolvido de novo, e uma peça que alimenta outras mexe com
+  isso o próprio terra.
 - `told_as`: como a peça é chamada numa simulação que ela interrompe, quando não é
   pelo `id`.
 - `shows`: o que ela tem para se ver ou ouvir: `characters`, `dots`, `lights`,
-  `tone`, `asked` ou `knob`.
+  `tone`, `asked`, `knob`, `steps` ou `hours`.
 
 ## O que ele exporta
 
@@ -64,6 +71,7 @@ para outra diz isso antes de rodar. O resto pode ficar de fora, menos o que
 | `fed(at: i64, is_fed: i32)` | A energia chegou ou foi embora |
 | `heard(at: i64, changed: i64)` | Mudaram pernas de que ele ouve o `level`: uma máscara de quais |
 | `stepped(at: i64, volts: f64)` | A tensão de que ele ouve o `step` andou, até esta |
+| `held(at: i64, leg: i32, is_held: i32)` | Algo segura uma perna de que ele ouve isso, ou nada segura mais |
 | `moved(at: i64, leg: i32)` | Mudou a tensão de uma perna de que ele ouve os `volts` |
 | `burst(at: i64, count: i32, rests: i32)` | Tantos pulsos estão onde ele disse; `rests` é 0 quando vieram só porque não cabiam mais |
 | `called(at: i64, reads: i32)` | Alguém chamou o endereço dele no barramento |
@@ -114,6 +122,8 @@ qualquer outra coisa a simulação para.
 | `tone` | Três `u64`, quantas vezes a tensão subiu, quando subiu por último e quanto depois da vez anterior; um `u32`, em quantos milivolts |
 | `asked` | Três `u32`: quantas vezes respondeu, foi perguntada rápido demais, e cedo demais |
 | `knob` | Dois `i64`, onde está em quartos de clique e o clique para onde é girado; um `u64`, há quanto tempo espera |
+| `steps` | Um `f64`, quantos passos mandaram um motor dar e ele não deu, menos que zero quando era para voltar; um `u32`, se bobinas dele que se anulam estão ligadas juntas |
+| `hours` | Um `f64`, a hora que um relógio marca, em segundos desde 2000, ou abaixo de 0 enquanto está parado; depois os três `u32` de `asked` |
 
 ## Até onde ele vai
 

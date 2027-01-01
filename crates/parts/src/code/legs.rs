@@ -14,7 +14,7 @@ use protobench_library::{Code, Ear, Fed, OnBus, Threshold};
 use super::{Guest, lock, ps};
 use crate::{
     Device, I2c,
-    modules::{describe, hear},
+    pins::{describe, hear},
 };
 
 /// A part on an I²C bus, which hears whole bytes.
@@ -92,6 +92,17 @@ struct Burst {
     is_open: bool,
 }
 
+/// Which legs something holds, for a part that hears it.
+#[derive(Debug, Default)]
+struct Holds {
+    /// The legs it hears that of.
+    of: Vec<usize>,
+    /// Those that something holds now, and those the part knows of: a mask
+    /// each. One that is not fed knows of none.
+    now: u64,
+    told: u64,
+}
+
 /// All that listens at the legs of a part, and what pulls them.
 #[derive(Debug)]
 pub(super) struct Legs {
@@ -99,8 +110,11 @@ pub(super) struct Legs {
     guest: Arc<Mutex<Guest>>,
     fed: Option<Fed>,
     after: Span,
+    /// How far from where it should a leg may be, in volts.
+    hair: f64,
     levels: Vec<(usize, Threshold)>,
     volts_of: Vec<usize>,
+    holds: Holds,
     volts: Vec<f64>,
     is_fed: bool,
     /// The legs that are high, of those it hears the level of.
@@ -137,6 +151,24 @@ fn wanted(guest: &Guest, volts: &[f64], is_fed: bool, leg: usize) -> Drive {
     }
 }
 
+/// Whether a leg that does this has to move to do what is wanted of it. One
+/// that is off by less than a hair stays: each move solves the circuit.
+fn is_off(shown: Drive, wanted: Drive, hair: f64) -> bool {
+    match (shown, wanted) {
+        (
+            Drive::Source {
+                voltage: is,
+                resistance: by,
+            },
+            Drive::Source {
+                voltage,
+                resistance,
+            },
+        ) if by == resistance && (is.0 - voltage.0).abs() < hair => false,
+        _ => shown != wanted,
+    }
+}
+
 impl Legs {
     pub(super) fn new(guest: Arc<Mutex<Guest>>, code: &'static Code, legs: usize) -> Self {
         let mut descriptor = describe(&lock(&guest).id, &vec![""; legs]);
@@ -147,8 +179,10 @@ impl Legs {
             descriptor,
             fed: code.fed,
             after: span(code.after),
+            hair: code.hair,
             levels: Vec::new(),
             volts_of: Vec::new(),
+            holds: Holds::default(),
             volts: vec![0.0; legs],
             is_fed: code.fed.is_none(),
             high: 0,
@@ -166,6 +200,7 @@ impl Legs {
                 Ear::Level { leg, at } => all.levels.push((leg, at)),
                 Ear::Step { legs, volts } => all.step = Some((legs, volts)),
                 Ear::Volts { leg } => all.volts_of.push(leg),
+                Ear::Held { leg } => all.holds.of.push(leg),
                 Ear::Pulses { leg, at, rests } => {
                     all.burst = Some(Burst {
                         leg,
@@ -215,9 +250,10 @@ impl Legs {
     fn is_behind(&self, guest: &Guest) -> bool {
         let shown = self.shown.iter().enumerate();
         guest.is_driving
-            && shown
-                .into_iter()
-                .any(|(leg, shown)| wanted(guest, &self.volts, self.is_fed, leg) != *shown)
+            && shown.into_iter().any(|(leg, shown)| {
+                let wanted = wanted(guest, &self.volts, self.is_fed, leg);
+                is_off(*shown, wanted, self.hair)
+            })
     }
 
     /// Takes note of when what its legs should do changes, from `before`.
@@ -296,6 +332,17 @@ impl Legs {
                 // A mask of 40 legs at most.
                 let with = (ps(at), heard.cast_signed());
                 guest.call(|calls| calls.heard.as_ref(), with)?;
+            }
+            // One with no such ear holds none.
+            let holds = if is_fed { self.holds.now } else { 0 };
+            let changed = holds ^ std::mem::replace(&mut self.holds.told, holds);
+            for leg in self.holds.of.iter().filter(|_| is_fed && changed != 0) {
+                if changed >> leg & 1 == 1 {
+                    guest.at(at)?;
+                    let is_held = i32::from(holds >> leg & 1 == 1);
+                    let with = (ps(at), i32::try_from(*leg).unwrap_or(-1), is_held);
+                    guest.call(|calls| calls.held.as_ref(), with)?;
+                }
             }
             if is_fed && self.volts_of.contains(&leg) {
                 guest.at(at)?;
@@ -405,7 +452,7 @@ impl Engine for Legs {
             if self.is_behind(&guest) && self.changed + self.after <= at {
                 for (leg, shown) in self.shown.iter_mut().enumerate() {
                     let drive = wanted(&guest, &self.volts, self.is_fed, leg);
-                    if drive != *shown {
+                    if is_off(*shown, drive, self.hair) {
                         *shown = drive;
                         let pin = PinId(u16::try_from(leg).unwrap_or(u16::MAX));
                         out.push(Output::Drive { pin, drive });
@@ -433,6 +480,16 @@ impl Engine for Legs {
         self.now = at;
         let before = self.wants();
         let leg = hear(&mut self.volts, input)?;
+        if self.holds.of.contains(&leg) {
+            let is_held = matches!(
+                input,
+                Input::Pin {
+                    voltage: Some(_),
+                    ..
+                }
+            );
+            self.holds.now = self.holds.now & !(1 << leg) | u64::from(is_held) << leg;
+        }
         self.hears(at, leg)?;
         self.note(&before, at);
         Ok(())
@@ -443,6 +500,7 @@ impl Engine for Legs {
         self.volts.fill(0.0);
         self.is_fed = self.fed.is_none();
         (self.high, self.was) = (0, 0.0);
+        (self.holds.now, self.holds.told) = (0, 0);
         if let Some(burst) = &mut self.burst {
             burst.pulses.clear();
             (burst.is_high, burst.is_open, burst.since) = (false, false, Time::ZERO);
@@ -473,6 +531,11 @@ impl Engine for Legs {
         if let Some((_, talk)) = &self.bus {
             talk.snapshot(to)?;
         }
+        // The state of one that does not hear it is what it always was.
+        if !self.holds.of.is_empty() {
+            self.holds.now.to_state(to);
+            self.holds.told.to_state(to);
+        }
         self.shown.to_state(to);
         self.changed.to_state(to);
         self.now.to_state(to);
@@ -493,6 +556,10 @@ impl Engine for Legs {
         }
         if let Some((_, talk)) = &mut self.bus {
             talk.rewind(from)?;
+        }
+        if !self.holds.of.is_empty() {
+            self.holds.now = Value::from_state(from)?;
+            self.holds.told = Value::from_state(from)?;
         }
         self.shown = Value::from_state(from)?;
         self.changed = Value::from_state(from)?;

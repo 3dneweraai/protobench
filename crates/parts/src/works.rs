@@ -3,18 +3,12 @@
 //!
 //! The bench asks every part the same things, and names none.
 
-mod answers;
-mod gives;
-mod keeps;
-mod moves;
-mod shows;
-
 use std::fmt;
 
 use protobench_contracts::{Engine, EngineError, Span, State};
 use protobench_library::Package;
 
-use crate::{Asked, ClockChip, ClockHand, Knob, Panel, Pixels, Screen, Steps, Tone, code::Coded};
+use crate::{Asked, Hours, Knob, Panel, Pixels, Screen, Steps, Tone, code::Coded};
 
 /// A setting of a part and what it is at. One that is on or off is 1 or 0, and
 /// a choice is the place of what was chosen, from 0: those come after the rest.
@@ -91,8 +85,8 @@ pub trait Works: State + fmt::Debug + Send {
         None
     }
 
-    /// The clock in it, where it keeps the time.
-    fn clock(&self) -> Option<&ClockHand> {
+    /// The knob a hand turns.
+    fn knob(&self) -> Option<Knob> {
         None
     }
 
@@ -101,8 +95,8 @@ pub trait Works: State + fmt::Debug + Send {
         None
     }
 
-    /// The knob a hand turns.
-    fn knob(&self) -> Option<Knob> {
+    /// The time it keeps, and how often it was read.
+    fn clock(&self) -> Option<&Hours> {
         None
     }
 }
@@ -133,18 +127,6 @@ impl Moves {
     }
 }
 
-/// A contact, closed and open, in ohms.
-const fn contact(is_closed: bool) -> f64 {
-    if is_closed { 0.1 } else { 1e10 }
-}
-
-/// What a setting is at.
-fn at(settings: &[Setting], name: &str) -> f64 {
-    let mut all = settings.iter();
-    all.find(|(known, _)| *known == name)
-        .map_or(0.0, |(_, at)| *at)
-}
-
 /// The code of a part. `None` for one that is a circuit and nothing else.
 ///
 /// # Errors
@@ -158,30 +140,5 @@ pub fn works(
         let coded = Coded::new(package, code, settings)?;
         return Ok(Some(Box::new(coded)));
     }
-    Ok(ours(&package.id, settings))
-}
-
-fn ours(id: &str, settings: &[Setting]) -> Option<Box<dyn Works>> {
-    Some(match id {
-        "distance_sensor" => Box::new(answers::Distance::new(settings)),
-        "motion_sensor" => Box::new(answers::Seeing::new(settings)),
-        "dht11" => Box::new(answers::Air::new(crate::Sort::Dht11, settings)),
-        "dht22" => Box::new(answers::Air::new(crate::Sort::Dht22, settings)),
-        "shift_register" => Box::new(answers::Shifts),
-        "servo" => Box::new(moves::Servo::default()),
-        "stepper" => Box::new(moves::Stepper::default()),
-        "nema17" => Box::new(moves::FourWires::default()),
-        "a4988" => Box::new(moves::Driver::new(settings)),
-        "motor" => Box::new(moves::Motor::default()),
-        "relay" => Box::new(moves::Relay::default()),
-        "supply" => Box::new(gives::Supply::new(settings)),
-        "ds1307" => Box::new(keeps::Hours::new(ClockChip::Ds1307, settings)),
-        "ds3231" => Box::new(keeps::Hours::new(ClockChip::Ds3231, settings)),
-        "encoder" => Box::new(moves::Encoder::new(settings)),
-        "lcd" => Box::new(shows::Characters::new()),
-        "oled" => Box::new(shows::Dots::new()),
-        "ws2812" => Box::new(shows::Colors::new()),
-        "passive_buzzer" => Box::new(shows::Sounds::default()),
-        _ => return None,
-    })
+    Ok(None)
 }

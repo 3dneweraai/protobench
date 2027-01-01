@@ -62,7 +62,7 @@ pub use protobench_library::{
     Choice, Hand, Note as Advice, Pin, Range, Reversed, Shows, Side as Pole, Unit, date, guide,
 };
 pub use protobench_parts::{
-    Asked, ClockHand, Framing, Keys, Knob, Line, Panel, Pixels, Screen, Steps, Tone,
+    Asked, Framing, Hours, Keys, Knob, Line, Panel, Pixels, Screen, Steps, Tone,
 };
 pub use record::{Facts, Record};
 pub use recording::Recording;

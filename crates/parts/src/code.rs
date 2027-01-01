@@ -29,7 +29,7 @@ use wasmi::{
 
 use self::face::Shown;
 use crate::{
-    Asked, Knob, Moves, Panel, Pixels, Screen, Tone,
+    Asked, Hours, Knob, Moves, Panel, Pixels, Screen, Steps, Tone,
     works::{Setting, Works},
 };
 
@@ -43,8 +43,12 @@ pub const EACH: u64 = 1_000_000;
 pub const STARTS: u64 = 10_000_000;
 
 /// The state of its memory is kept by pieces of so many bytes: those that are
-/// as it started are not kept.
-const PIECE: usize = 256;
+/// as it started are not kept, and a bit for each byte says which others are.
+const PIECE: usize = 64;
+/// How long its state is, a whole number of times: what is remembered of a run
+/// is how each state differs from another byte by byte, and a part with a few
+/// bytes more must not move all that comes after it.
+const EVEN: usize = 128;
 
 /// The longest a module says why it goes no further.
 const WHY: usize = 400;
@@ -132,6 +136,7 @@ struct Calls {
     heard: Option<TypedFunc<(i64, i64), ()>>,
     stepped: Option<TypedFunc<(i64, f64), ()>>,
     moved: Option<TypedFunc<(i64, i32), ()>>,
+    held: Option<TypedFunc<(i64, i32, i32), ()>>,
     burst: Option<TypedFunc<(i64, i32, i32), ()>>,
     called: Option<TypedFunc<(i64, i32), ()>>,
     take: Option<TypedFunc<(i64, i32), i32>>,
@@ -280,6 +285,12 @@ impl Guest {
                 instance,
                 "moved",
                 hears(|ear| matches!(ear, Ear::Volts { .. })),
+            )?,
+            held: call_of(
+                &store,
+                instance,
+                "held",
+                hears(|ear| matches!(ear, Ear::Held { .. })),
             )?,
             burst: call_of(
                 &store,
@@ -533,10 +544,12 @@ fn said(wrong: &wasmi::Error) -> EngineError {
     }
 }
 
-/// Its memory, by the pieces that are not as it started. What it shows, what
-/// its legs do and when it wakes are in there too.
+/// Its memory, by the bytes that are not as it started: of each piece with
+/// some, which ones and what they are. What it shows, what its legs do and when
+/// it wakes are in there too.
 impl State for Guest {
     fn save(&self, to: &mut Vec<u8>) {
+        let from = to.len();
         self.spends.to_state(to);
         self.store.get_fuel().unwrap_or(0).to_state(to);
         self.settings.to_state(to);
@@ -545,22 +558,34 @@ impl State for Guest {
         let count = to.len();
         0_u32.to_state(to);
         let mut kept = 0_u32;
-        for (n, piece) in memory.chunks(PIECE).enumerate() {
-            let was = self.base.get(n * PIECE..n * PIECE + piece.len());
-            let is_as_it_was = match was {
-                Some(was) => was == piece,
-                None => piece.iter().all(|byte| *byte == 0),
-            };
-            if !is_as_it_was {
-                n.to_state(to);
-                to.extend_from_slice(piece);
-                kept += 1;
+        // A page of memory is a whole number of pieces.
+        for (n, piece) in memory.as_chunks::<PIECE>().0.iter().enumerate() {
+            // What it grew started as zeros.
+            let was = self.base[(n * PIECE).min(self.base.len())..]
+                .first_chunk()
+                .unwrap_or(&[0; PIECE]);
+            if was == piece {
+                continue;
             }
+            n.to_state(to);
+            let which = to.len();
+            0_u64.to_state(to);
+            let mut changed = 0_u64;
+            for (bit, (byte, was)) in piece.iter().zip(was).enumerate() {
+                if byte != was {
+                    changed |= 1 << bit;
+                    to.push(*byte);
+                }
+            }
+            to[which..which + 8].copy_from_slice(&changed.to_le_bytes());
+            kept += 1;
         }
         to[count..count + 4].copy_from_slice(&kept.to_le_bytes());
+        to.resize(from + (to.len() - from).next_multiple_of(EVEN), 0);
     }
 
     fn restore(&mut self, from: &mut &[u8]) -> Result<(), Unfit> {
+        let all = from.len();
         let spends = u64::from_state(from)?;
         let fuel = u64::from_state(from)?;
         self.settings = Vec::from_state(from)?;
@@ -583,11 +608,20 @@ impl State for Guest {
         for _ in 0..u32::from_state(from)? {
             let at = usize::from_state(from)?.checked_mul(PIECE).ok_or(Unfit)?;
             let piece = memory.get_mut(at..).ok_or(Unfit)?;
-            let long = piece.len().min(PIECE);
-            let (bytes, rest) = from.split_at_checked(long).ok_or(Unfit)?;
-            piece[..long].copy_from_slice(bytes);
-            *from = rest;
+            let piece = piece.first_chunk_mut::<PIECE>().ok_or(Unfit)?;
+            let changed = u64::from_state(from)?;
+            for (bit, byte) in piece.iter_mut().enumerate() {
+                if changed >> bit & 1 == 1 {
+                    let (is, rest) = from.split_first().ok_or(Unfit)?;
+                    *byte = *is;
+                    *from = rest;
+                }
+            }
         }
+        let read = all - from.len();
+        *from = from
+            .get(read.next_multiple_of(EVEN) - read..)
+            .ok_or(Unfit)?;
         let block = self.block;
         self.is_driving = false;
         for (leg, pull) in self.pulls.iter_mut().enumerate() {
@@ -724,6 +758,7 @@ impl Works for Coded {
     fn asked(&self) -> Option<&Asked> {
         match &self.shown {
             Some(Shown::Asked(asked)) => Some(asked),
+            Some(Shown::Hours(hours)) => Some(hours.asked()),
             _ => None,
         }
     }
@@ -732,6 +767,21 @@ impl Works for Coded {
         // This one is not shared: it is asked of the module.
         match lock(&self.guest).shown {
             Some(Shown::Knob(knob)) => Some(knob),
+            _ => None,
+        }
+    }
+
+    fn steps(&self) -> Option<Steps> {
+        // Nor is this one.
+        match lock(&self.guest).shown {
+            Some(Shown::Steps(steps)) => Some(steps),
+            _ => None,
+        }
+    }
+
+    fn clock(&self) -> Option<&Hours> {
+        match &self.shown {
+            Some(Shown::Hours(hours)) => Some(hours),
             _ => None,
         }
     }

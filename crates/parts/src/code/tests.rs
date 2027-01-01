@@ -1,7 +1,7 @@
 use protobench_contracts::{
     Drive, Engine, EngineError, Input, Ohm, Output, PinId, Span, State, Time, Volt,
 };
-use protobench_library::{Code, Ear, Fed, Threshold};
+use protobench_library::{Code, Ear, Face, Fed, Threshold};
 
 use super::{Coded, EACH, MODULE};
 use crate::works::Works;
@@ -23,6 +23,7 @@ fn code(body: &str, hears: Vec<Ear>, passes: bool) -> &'static Code {
         hears,
         passes,
         after: 0.0,
+        hair: 0.0,
         told_as: None,
         shows: None,
     }))
@@ -272,6 +273,7 @@ fn what_it_must_not_do_is_refused_before_it_runs() {
             hears: Vec::new(),
             passes: true,
             after: 0.0,
+            hair: 0.0,
             told_as: None,
             shows: None,
         }));
@@ -303,6 +305,7 @@ fn a_module_that_is_none_or_is_too_large_is_refused() {
             hears: Vec::new(),
             passes: true,
             after: 0.0,
+            hair: 0.0,
             told_as: None,
             shows: None,
         }))
@@ -375,4 +378,151 @@ fn it_is_told_its_numbers_and_then_its_choices() {
     assert!(is_at(&runs(engine, 10).unwrap(), 2.5));
     coded.set(&set(2.0)).unwrap();
     assert!(is_at(&runs(engine, 20).unwrap(), 3.0));
+}
+
+/// Something lets go of a leg, and that is not for it to go to 0 V.
+#[test]
+fn what_holds_a_leg_is_told_apart_from_its_voltage() {
+    // It pulls leg 3 to the supply while something holds leg 1, as many volts
+    // above it as it was told so: once each time.
+    let holds = "
+        (func (export \"held\") (param i64 i32 i32)
+          (if (i32.ne (local.get 1) (i32.const 1)) (then (unreachable)))
+          (i64.store (i32.const 1464) (i64.const 8))
+          (i32.store (i32.const 1552) (local.get 2))
+          (f64.store (i32.const 1560)
+            (f64.add (f64.load (i32.const 1560)) (f64.const 1)))
+          (f64.store (i32.const 1568) (f64.const 100)))
+        (func (export \"wake\") (param i64) (i64.store (i32.const 1432) (i64.const -1)))";
+    let code = code(holds, vec![Ear::Held { leg: 1 }], false);
+    let (mut coded, mut engine) = new(code);
+    let engine = &mut *engine;
+    let hold = |engine: &mut dyn Engine, at: u64, voltage: Option<Volt>| {
+        let pin = PinId(1);
+        let input = Input::Pin { pin, voltage };
+        engine.apply(Time::from_ps(at), input).unwrap();
+        runs(engine, at).unwrap()
+    };
+    let does = |drive| {
+        let pin = PinId(3);
+        vec![Output::Drive { pin, drive }]
+    };
+    let pulled = |to| {
+        does(Drive::Source {
+            voltage: Volt(to),
+            resistance: Ohm(100.0),
+        })
+    };
+    // With no power it is told of nothing, and then of what is.
+    assert_eq!(hold(engine, 10, Some(Volt(0.0))), []);
+    volts(engine, 20, 0, 5.0).unwrap();
+    assert_eq!(runs(engine, 20).unwrap(), pulled(6.0));
+    // The voltage of the leg is nothing to it.
+    assert_eq!(hold(engine, 30, Some(Volt(3.0))), []);
+    let mut then = Vec::new();
+    coded.save(&mut then);
+    engine.snapshot(&mut then).unwrap();
+    assert_eq!(hold(engine, 40, None), does(Drive::HighZ));
+    assert_eq!(hold(engine, 50, Some(Volt(0.0))), pulled(8.0));
+    // And it goes back in time with what it knew.
+    let mut from = &then[..];
+    coded.restore(&mut from).unwrap();
+    engine.rewind(&mut from).unwrap();
+    assert_eq!(from.len(), 0);
+    assert_eq!(hold(engine, 40, Some(Volt(1.0))), []);
+    assert_eq!(hold(engine, 50, None), does(Drive::HighZ));
+    // Power that went and came back tells it all again.
+    hold(engine, 60, Some(Volt(1.0)));
+    volts(engine, 70, 0, 0.0).unwrap();
+    assert_eq!(runs(engine, 70).unwrap(), does(Drive::HighZ));
+    volts(engine, 80, 0, 5.0).unwrap();
+    assert_eq!(runs(engine, 80).unwrap(), pulled(9.0));
+}
+
+#[test]
+fn a_leg_stays_where_it_is_for_less_than_a_hair() {
+    let made = |hair| {
+        let code: &'static Code = Box::leak(Box::new(Code {
+            hair,
+            ..code(FOLLOWS, vec![LEVEL], false).clone()
+        }));
+        let (coded, mut engine) = new(code);
+        volts(&mut *engine, 10, 0, 5.0).unwrap();
+        volts(&mut *engine, 20, 1, 5.0).unwrap();
+        assert_eq!(runs(&mut *engine, 20).unwrap().len(), 1);
+        (coded, engine)
+    };
+    let moves = |engine: &mut dyn Engine, at: u64, to: f64| {
+        volts(engine, at, 0, to).unwrap();
+        !runs(engine, at).unwrap().is_empty()
+    };
+    let (_none, mut follows) = made(0.0);
+    assert!(moves(&mut *follows, 30, 5.000_1));
+    let (_hair, mut stays) = made(1e-3);
+    let engine = &mut *stays;
+    // It is from where it was told last that it counts, and not step by step.
+    assert!(!moves(engine, 30, 5.000_4));
+    assert!(!moves(engine, 40, 5.000_8));
+    assert!(moves(engine, 50, 5.001_2));
+    assert!(!moves(engine, 60, 5.000_4));
+    // To be let go of is no hair.
+    volts(engine, 70, 1, 0.0).unwrap();
+    assert_eq!(runs(engine, 70).unwrap().len(), 1);
+}
+
+/// A part that shows at 4096 what is in `data`, from the start.
+fn shows(face: Face, data: &str) -> Result<Coded, String> {
+    let body = format!(
+        "(data (i32.const 4096) \"{data}\")
+         (func (export \"set\")
+           (i32.store (i32.const 2952) (i32.const 4096))
+           (i32.store (i32.const 2956) (i32.const 1)))
+         (func (export \"pass\") (param i64 f64)
+           (i32.store (i32.const 2956) (i32.const 2))
+           (i32.store8 (i32.const 4103) (i32.const 0xc0)))"
+    );
+    let code: &'static Code = Box::leak(Box::new(Code {
+        shows: Some(face),
+        ..code(&body, Vec::new(), true).clone()
+    }));
+    Coded::with("one", code, 4, &[], 0)
+}
+
+#[test]
+fn the_steps_of_a_motor_and_the_time_of_a_clock_are_shown() {
+    let pass = |coded: &mut Coded| coded.pass(Span::from_ms(1), 0.0, &mut Vec::new()).unwrap();
+    // 2.0 is 0x4000000000000000, and with the sign, -2.0.
+    let two = "\\00\\00\\00\\00\\00\\00\\00\\40";
+    let mut motor = shows(Face::Steps, &format!("{two}\\01")).unwrap();
+    let steps = motor.steps().unwrap();
+    assert_eq!(
+        (steps.lost.to_bits(), steps.is_clashing),
+        (2_f64.to_bits(), true)
+    );
+    assert!(motor.clock().is_none() && motor.asked().is_none());
+    pass(&mut motor);
+    assert_eq!(motor.steps().unwrap().lost.to_bits(), (-2_f64).to_bits());
+    let none = "\\00\\00\\00\\00\\00\\00\\f8\\7f";
+    assert!(shows(Face::Steps, none).is_err());
+
+    let counts = format!("{two}\\03\\00\\00\\00\\02\\00\\00\\00\\01");
+    let mut clock = shows(Face::Hours, &counts).unwrap();
+    // Whoever holds it goes on seeing it.
+    let hours = clock.clock().unwrap().clone();
+    assert_eq!(hours.shown(), Some(2.0));
+    let asked = clock.asked().unwrap();
+    let counts = [asked.answered(), asked.too_short(), asked.too_soon()];
+    assert_eq!(counts, [3, 2, 1]);
+    assert!(clock.steps().is_none());
+    let mut then = Vec::new();
+    clock.save(&mut then);
+    pass(&mut clock);
+    // Below zero it stands still.
+    assert_eq!(hours.shown(), None);
+    clock.restore(&mut &then[..]).unwrap();
+    assert_eq!(hours.shown(), Some(2.0));
+    assert_eq!(
+        shows(Face::Hours, none).unwrap().clock().unwrap().shown(),
+        None
+    );
 }

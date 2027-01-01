@@ -81,6 +81,7 @@ calls the module with something whole:
 | --- | --- |
 | `level` | A leg went high or low, by thresholds in volts or as a share of the supply |
 | `step` | The voltage between two legs moved by so much |
+| `held` | Something began to hold a leg, or let go of it |
 | `volts` | Every change: the raw ear, for what the others cannot say |
 | `i2c` | A byte of a talk at its address, and its start and end |
 | `pulses` | All the pulses of a burst, once the wire rests |
@@ -173,14 +174,14 @@ the old one goes on as it was.
 
 ### Room for what comes next
 
-But for the date, none of this is built. It is here so that interface 1 has where to put it, and
+But for the date and the time of a clock, none of this is built. It is here so that interface 1 has where to put it, and
 each is an addition.
 
 | What | How it goes in |
 | --- | --- |
 | SPI | An ear, `spi`: the part is chosen, a byte came with the level of the leg that tells a command from data, and the byte that goes back; it is let go. Bytes that need no answer come many at a time, as pulses do. |
 | A color screen, 240 by 320, drawn fast | A picture in the part's own memory, 150 KiB of the 1 MiB, two bytes a dot. The block says where it is and how many times it changed, and the window reads it once for each picture it draws, never for each byte. |
-| What lasts with no power, such as the time of a clock | A piece of memory the part names, which is not wiped when power goes. It is part of the run and goes back in time with it. |
+| What lasts with no power, such as the time of a clock | Built: the memory of a part is not wiped when power goes, and the part wipes in `fed` what it forgets. It is part of the run and goes back in time with it. |
 | The date | Built: a setting of the part with `"unit": "date"`, kept in the project, whole seconds since 2000 for who reads it in a formula or in code. The clock of the computer never enters, or a run would not be the same twice. |
 | A memory card | Its image is a file of the project. The part asks the block for a sector by its number and is called when it is there; what it writes is kept by the run, and becomes a file only when somebody asks for it. |
 
@@ -341,8 +342,11 @@ not ours is loaded as a part is, with the chips the program has.
 
 ## Where it stands
 
-The folders of our parts are in [`library/parts`](../library/parts/), inside the
-main repository, and the crate `library` reads them:
+The folders of our parts are in a repository of their own,
+[`protobench-parts`](https://github.com/3dneweraai/protobench-parts). Here there is
+the file they pack to, [`library/protobench.library`](../library/), with the commit
+and the hash it came by in `ours.json`; `library/update.sh` brings another version.
+The crate `library` reads it. In each folder there:
 
 - `part.json`: its settings and how a hand reaches each, its legs, what is
   between them and how much that takes, how it stands on the table, what it has
@@ -355,12 +359,13 @@ main repository, and the crate `library` reads them:
 - `drawing.json`: what it looks like on the bench, with what is printed on it
   and what turns, shines or is pressed, and what it is from above on the pages of
   the guide.
+- `code/`: what it does in time, in Rust, for the 19 that have a memory or a clock.
 
 The checker, the wiring test, the assembly, the schematic, the bench and the
-window ask a part what it has and never which one it is. What a part does in time
-is still Rust, in the crate `parts`, behind one trait, `Works`, that is the same
-for all of them and that the interpreter is going to stand behind. What is left
-that names our parts is the type that a project keeps each one in, `Kind`.
+window ask a part what it has and never which one it is. What its code does goes
+through the interpreter, which is in the crate `parts`, behind one trait, `Works`.
+Still Rust in there, until each has a folder: the engines of the accelerometer,
+the memory card, the color display and the infrared receiver.
 
 ## The order
 

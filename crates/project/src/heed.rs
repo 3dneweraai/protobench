@@ -134,7 +134,7 @@ impl Heeds {
                 let package = kind.package();
                 let given = package.ways(is_pushed).into_iter().map(|(_, to)| to);
                 let given = given.filter(|leg| package.legs[*leg].pushes);
-                let pins = given.map(|leg| pin_of(kind, leg));
+                let pins = given.map(pin_of);
                 pins.map(|pin| one(Watched::Pin(engine, pin))).collect()
             }
             _ => {

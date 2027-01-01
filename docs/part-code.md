@@ -27,7 +27,9 @@ WebAssembly will do as well.
 Only `interface` has to be there.
 
 - `fed`: the legs it takes its power from, and the least it works with. Without
-  it the bench lets go of its legs and calls it for nothing but `pass`. All
+  it the bench lets go of its legs and calls it for nothing but `pass` and the
+  `wake` it asked for: a clock goes on with its battery. Its memory stays as it
+  is, and what forgets with no power forgets by itself, in `fed`. All
   voltages below are told from the leg `against`. A part that says no `fed` is
   always awake.
 - `hears`: what is worth a call, one or more of these:
@@ -38,6 +40,7 @@ Only `interface` has to be there.
   | `step` | The voltage `between` two legs moved by so many `volts` | `stepped` |
   | `pulses` | How long each pulse on a `leg` was, all of them once the wire is low for `rests` seconds; `volts` or `share` as above | `burst` |
   | `i2c` | A talk on the bus, at the address in the `i2c` of the part | `called`, `take`, `give`, `released` |
+  | `held` | Something began to hold a `leg`, or let go of it. One that nothing holds is at no voltage at all, which the block says as 0. Any number of them; all start let go of, and are told again when power comes. | `held` |
   | `volts` | The voltage of a `leg` changed, however little | `moved` |
 
   The last is the way out for what the others cannot say: with it a part follows
@@ -46,9 +49,12 @@ Only `interface` has to be there.
   branches resist changes only there.
 - `after`: how many seconds after something changes its legs move, as a chip
   takes from a clock to its output.
+- `hair`: by how little, in volts, what a leg is pulled to may move and the leg
+  stay where it is, up to 0.1; 0 when it is not told. Each move of a leg solves
+  the circuit again, and a part that feeds others moves its own ground by that.
 - `told_as`: what a run that it stops calls it, where that is not its `id`.
 - `shows`: what it has to be looked at or listened to: `characters`, `dots`,
-  `lights`, `tone`, `asked` or `knob`.
+  `lights`, `tone`, `asked`, `knob`, `steps` or `hours`.
 
 ## What it exports
 
@@ -63,6 +69,7 @@ what `code` says it hears.
 | `fed(at: i64, is_fed: i32)` | Its power came or went |
 | `heard(at: i64, changed: i64)` | Legs it hears the `level` of changed: a mask of which |
 | `stepped(at: i64, volts: f64)` | The voltage it hears the `step` of moved, to this |
+| `held(at: i64, leg: i32, is_held: i32)` | Something holds a leg it hears that of, or nothing does any more |
 | `moved(at: i64, leg: i32)` | The voltage of a leg it hears the `volts` of changed |
 | `burst(at: i64, count: i32, rests: i32)` | So many pulses are where it said; `rests` is 0 when they are here only because no more fit |
 | `called(at: i64, reads: i32)` | Somebody called its address on the bus |
@@ -113,6 +120,8 @@ stops.
 | `tone` | Three `u64`, how many times the voltage went up, when it last did and how long after the time before; a `u32`, by how many millivolts |
 | `asked` | Three `u32`: how many times it answered, was asked too shortly, and too soon |
 | `knob` | Two `i64`, where it is in quarters of a click and the click it is turned to; a `u64`, for how long it waited |
+| `steps` | An `f64`, how many steps a motor was told to take and did not, less than none when it was to go backwards; a `u32`, whether coils of it that undo each other are on together |
+| `hours` | An `f64`, the time a clock shows, in seconds since 2000, or below 0 while it stands still; then the three `u32` of `asked` |
 
 ## How far it goes
 
