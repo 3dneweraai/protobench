@@ -398,6 +398,9 @@ pub(crate) trait Chip: Item {
     const UNCLOCKED: u8;
     const CHANGES: &'static [Group];
     const MEASURED: &'static [Measured];
+    /// The inputs of the converter that have a pin with no port behind it,
+    /// numbered after those of the ports.
+    const ALONE: &'static [u8];
     /// The bits `ADMUX` and `ADCSRB` have.
     const MUX: u8;
     const ADCSRB: u8;
@@ -430,6 +433,13 @@ pub(crate) trait Chip: Item {
     fn pins() -> u16 {
         let ports = Self::PORTS;
         ports.all().iter().map(|port| count(port.pins)).sum()
+    }
+
+    /// The input of the converter that a pin with no port is, by its number.
+    #[inline]
+    fn alone(pin: u16) -> Option<u8> {
+        let n = pin.checked_sub(Self::pins())?;
+        Self::ALONE.get(usize::from(n)).copied()
     }
 
     /// The number of the first pin of a port: they go port by port.

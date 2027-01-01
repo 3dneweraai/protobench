@@ -13,7 +13,7 @@ use process::{Bridge, PORTS, State};
 use protobench_contracts::{
     Clock, Descriptor, Engine, EngineError, Hertz, Input, Output, PinId, Stop, Time, Volt,
 };
-use protobench_engine_avr::{Atmega328p, Atmega2560, Pads, Port};
+use protobench_engine_avr::{ADC6, ADC7, Atmega328p, Atmega2560, Pads, Port};
 
 /// A voltage as the bridge takes it: whole millivolts, as many as fit.
 fn millivolts(volts: Volt) -> u16 {
@@ -93,6 +93,8 @@ impl Model {
             which.map(|n| if n == 0 { 17 } else { 18 })
         };
         match self {
+            Self::Atmega328p if pin == ADC6 => Some(7),
+            Self::Atmega328p if pin == ADC7 => Some(8),
             Self::Atmega328p => on('C', 6, 1).or_else(|| two(self.pin('D', 6), self.pin('D', 7))),
             Self::Atmega2560 => on('F', 8, 1)
                 .or_else(|| on('K', 8, 9))
@@ -283,8 +285,11 @@ impl Engine for Simavr {
         }
         self.now = at;
         match input {
-            Input::Pin { pin, voltage } if pin.0 < self.model.pins() => {
-                self.model.hears(self.pads, &mut self.levels, pin, voltage);
+            Input::Pin { pin, voltage } if usize::from(pin.0) < self.descriptor.pins.len() => {
+                // One with no port has no level.
+                if pin.0 < self.model.pins() {
+                    self.model.hears(self.pads, &mut self.levels, pin, voltage);
+                }
                 // A pin nothing holds keeps what was on it.
                 if let (Some(input), Some(volts)) = (self.model.analog(pin), voltage) {
                     let failed = |e: &io::Error| EngineError::Failed(format!("simavr: {e}"));

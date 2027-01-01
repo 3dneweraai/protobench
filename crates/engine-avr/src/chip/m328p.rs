@@ -158,12 +158,14 @@ impl Chip for M328p {
             shift: 0,
         },
     ];
-    /// The inputs 6 and 7 have no pin on this chip of 28.
     const MEASURED: &'static [Measured] = &[Measured {
         port: C,
         pins: 0x3f,
         first: 0,
     }];
+    /// On the package of 32 pins, which an Arduino Nano has. That of 28, of an
+    /// Uno, leaves them out, and here nothing is wired to them.
+    const ALONE: &'static [u8] = &[6, 7];
     const MUX: u8 = 0xef;
     const ADCSRB: u8 = 0x47;
     const SCALES: [Scale; 4] = [

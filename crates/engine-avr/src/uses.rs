@@ -187,6 +187,12 @@ impl<C: Chip> Cpu<C> {
 impl<C: Chip> Avr<C> {
     /// What the program does with a pin, since power came on.
     pub(crate) fn pin_use(&self, pin: PinId) -> PinUse {
+        if let Some(input) = C::alone(pin.0) {
+            return PinUse {
+                is_measured: self.cpu.uses.measured >> input & 1 == 1,
+                ..PinUse::default()
+            };
+        }
         let spot @ (port, bit) = C::place(pin.0);
         let has = |mask: u8| mask >> bit & 1 == 1;
         let uses = &self.cpu.uses;
