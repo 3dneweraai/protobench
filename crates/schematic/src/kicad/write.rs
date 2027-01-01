@@ -24,7 +24,11 @@ const VERSION: u32 = 20_231_120;
 /// The library of the signs of ground and of the supply.
 const POWER: &str = "power";
 const GROUND: &str = "GND";
-const SUPPLY: &str = "+5V";
+/// The sign of a supply, by the name of its net.
+fn supply(net: &str) -> &'static str {
+    if net == "3V3" { "+3V3" } else { "+5V" }
+}
+
 /// What tells KiCad that ground comes from the board, whose pins of it are
 /// drawn as if they took power and gave none.
 const FED: &str = "PWR_FLAG";
@@ -153,12 +157,15 @@ impl Sheet<'_> {
                 PROTOBENCH.to_owned(),
             ));
         }
-        files.push(file(
-            "fp-lib-table".to_owned(),
-            table("fp", "protobench.pretty", "Footprints of Protobench"),
-        ));
         let used = self.kit.parts.iter().map(|(entry, _)| entry.footprint);
-        let used: BTreeSet<&str> = used.chain([parts::BOARD.footprint]).collect();
+        let used: BTreeSet<&str> = used.chain([self.kit.board.0.footprint]).collect();
+        // KiCad looks for the folder of a library that is told.
+        if used.iter().any(|name| name.starts_with(OWN)) {
+            files.push(file(
+                "fp-lib-table".to_owned(),
+                table("fp", "protobench.pretty", "Footprints of Protobench"),
+            ));
+        }
         for footprint in used {
             let own = footprint
                 .strip_prefix(OWN)
@@ -213,7 +220,9 @@ impl Sheet<'_> {
                 Sign::Open => self.unjoined(&mut body, at),
                 Sign::Name => self.label(&mut body, self.net_name(flag.net), at, face),
                 Sign::Ground => self.sign(&mut body, GROUND, at, face)?,
-                Sign::Supply => self.sign(&mut body, SUPPLY, at, face)?,
+                Sign::Supply => {
+                    self.sign(&mut body, supply(self.net_name(flag.net)), at, face)?;
+                }
             }
         }
         for wire in &self.drawing.wires {
@@ -258,7 +267,10 @@ impl Sheet<'_> {
     /// them.
     fn symbol(&self, body: &mut Body, symbol: &Symbol, from: Spot) -> Option<()> {
         let (entry, drawing, outline) = match symbol.what {
-            What::Board => (&parts::BOARD, &self.kit.board.0, &self.kit.board.1),
+            What::Board => {
+                let (entry, drawing, outline) = &self.kit.board;
+                (entry, drawing, outline)
+            }
             What::Part(part) => {
                 let (entry, drawing) = self.kit.parts.get(part)?;
                 (entry, drawing, self.kit.outlines.get(part)?)
@@ -272,7 +284,7 @@ impl Sheet<'_> {
             Some(moved(Point::new(x, text.at.y), from))
         };
         let (reference, value, called) = match symbol.what {
-            What::Board => (look::BOARD[0].to_owned(), look::BOARD[1].to_owned(), None),
+            What::Board => (look::BOARD.to_owned(), entry.name.to_owned(), None),
             What::Part(part) => {
                 let own = self.project.parts.get(part)?;
                 let called = self.names.get(part).copied().flatten();
@@ -510,7 +522,7 @@ impl Sheet<'_> {
         let is_told = |flag: &crate::Flag| flag.net == net && flag.sign == Sign::Name;
         match kind {
             NetKind::Ground => GROUND.to_owned(),
-            NetKind::Supply => SUPPLY.to_owned(),
+            NetKind::Supply => supply(self.net_name(net)).to_owned(),
             _ if self.drawing.flags.iter().any(is_told) => {
                 format!("/{}", plain(self.net_name(net)).replace('/', "{slash}"))
             }
@@ -527,8 +539,9 @@ impl Sheet<'_> {
         let mut nets = Vec::new();
         for (n, net) in self.netlist.nets().iter().enumerate() {
             let mut pins = Vec::new();
-            for number in net.pins.iter().flat_map(|t| parts::board_pins(*t)) {
-                pins.extend(Joined::of(look::BOARD[0], &self.kit.board.0, number));
+            let board = self.project.board;
+            for number in net.pins.iter().flat_map(|t| parts::board_pins(board, *t)) {
+                pins.extend(Joined::of(look::BOARD, &self.kit.board.1, number));
             }
             for (part, leg) in &net.legs {
                 let own = self.kit.parts.get(*part).zip(self.project.parts.get(*part));
@@ -571,8 +584,8 @@ impl Sheet<'_> {
                 self.id(&format!("symbol {reference}")),
             );
         };
-        let [reference, value] = look::BOARD;
-        part(reference, value, &parts::BOARD, &self.kit.board.0);
+        let (entry, drawing, _) = &self.kit.board;
+        part(look::BOARD, entry.name, entry, drawing);
         for (own, (entry, drawing)) in self.project.parts.iter().zip(&self.kit.parts) {
             part(&own.id, &parts::value(own.kind), entry, drawing);
         }
@@ -617,8 +630,8 @@ impl Sheet<'_> {
         for buy in own.shopping() {
             let (references, value, entry) = match buy.good {
                 Good::Board(_) => {
-                    let [reference, value] = look::BOARD.map(ToOwned::to_owned);
-                    (reference, value, &parts::BOARD)
+                    let entry = &self.kit.board.0;
+                    (look::BOARD.to_owned(), entry.name.to_owned(), entry)
                 }
                 Good::Part(kind) => {
                     let own = buy.parts.iter().filter_map(|n| self.project.parts.get(*n));

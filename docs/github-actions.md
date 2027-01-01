@@ -2,8 +2,8 @@
 
 [Em português](github-actions.pt-BR.md)
 
-On every push, GitHub compiles your program, runs it on a simulated Arduino Uno
-with your circuit around it, presses the buttons, and looks at the lights. No
+On every push, GitHub compiles your program, runs it on a simulated Arduino, the
+Uno or the Nano of your project, with your circuit around it, presses the buttons, and looks at the lights. No
 board, no account besides GitHub, and nothing to pay for in a public
 repository. It takes two files and about five minutes of yours.
 

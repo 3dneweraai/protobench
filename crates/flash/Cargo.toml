@@ -1,6 +1,6 @@
 [package]
 name = "protobench-flash"
-description = "Sending a program to a real Arduino Uno, through its bootloader"
+description = "Sending a program to a real Arduino, through its bootloader"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
