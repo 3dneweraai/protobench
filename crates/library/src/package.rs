@@ -608,6 +608,11 @@ pub struct Stands {
     pub apart: bool,
     /// The holes of a breadboard its legs go in.
     pub holes: Holes,
+    /// How many holes there are from one row of its legs to the other on the
+    /// real one, when it goes over the gap. Here it is always the three of the
+    /// gap, and a circuit board has to have them where they are.
+    #[serde(default)]
+    pub rows: Option<u8>,
     /// When a hand puts it in: from 0, what only fits across the gap, by the
     /// height, to 5, what stands beside the breadboard.
     pub placed: u8,
@@ -1020,6 +1025,12 @@ impl Package {
         let symbol = Symbol::read(files.symbol, &legs, &is_written)
             .map_err(|wrong| format!("symbol.json: {wrong}"))?;
         written.stands.holes.check(legs.len())?;
+        if let Some(rows) = written.stands.rows {
+            let is_over = matches!(written.stands.holes, Holes::Across(..) | Holes::Chip);
+            if !is_over || !(3..=12).contains(&rows) {
+                return Err("`rows` is from 3 to 12, of a part that goes over the gap".into());
+            }
+        }
         let choice = |name: &str| {
             let choice = choices.iter().find(|choice| choice.name == name)?;
             Some(choice.of.iter().map(|one| one.is.clone()).collect())
@@ -1408,6 +1419,7 @@ mod tests {
             ("\"stands\"", "\"takes_by\": 3, \"stands\"", "`takes_by`"),
             ("\"Lamp\"", "\"{ohms} lamp\"", "ohms"),
             ("\"stands\"", "\"presses\": 3, \"stands\"", "`presses`"),
+            ("\"row\"", "\"row\", \"rows\": 6", "`rows`"),
             (
                 "\"stands\"",
                 "\"assembly\": [\"legs\"], \"stands\"",

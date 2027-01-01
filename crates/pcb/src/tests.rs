@@ -2,6 +2,9 @@
 
 use protobench_project::Project;
 
+#[path = "../../schematic/src/kicad/bare.rs"]
+mod bare;
+
 use super::*;
 
 const EXAMPLES: [(&str, &str); 22] = [
@@ -234,4 +237,18 @@ fn no_board_is_made_for_what_is_not_on_an_uno() {
     project.board = protobench_project::Board::named("nano").unwrap();
     assert_eq!(project.check(), Ok(()));
     assert!(make(&project).is_none());
+}
+
+/// Parts of somebody who drew none of them for KiCad.
+#[test]
+fn a_board_is_made_with_parts_nobody_drew_for_kicad() {
+    for name in ["fan", "crossing", "chaser", "alarm", "conveyor", "stored"] {
+        let (_, text) = EXAMPLES.iter().find(|(own, _)| *own == name).unwrap();
+        let project = bare::bare(&Project::read(text).unwrap());
+        let board = make(&project).unwrap_or_else(|| panic!("{name}"));
+        assert_eq!(open(&board), [], "{name}");
+        assert_eq!(problems(&board), Vec::<String>::new(), "{name}");
+        assert!(board.gerbers().is_some(), "{name}");
+    }
+    assert!(bare::all().count() > 30);
 }
