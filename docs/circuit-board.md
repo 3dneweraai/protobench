@@ -63,7 +63,7 @@ rest of the copper drawn, to be ended by hand.
 ## What it does not do yet
 
 - A board with a chip of its own in place of the Arduino.
-- A board for a project on an Arduino Nano. This one stands on an Uno.
+- A board for a project on an Arduino Nano or a Mega. This one stands on an Uno.
 - Parts soldered on the surface, or by the factory: all of them go through the
   board.
 - A plane of copper for the ground, and what fast signals or radio need.

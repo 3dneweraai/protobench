@@ -12,7 +12,7 @@ use eframe::egui::{
 };
 use eframe::egui::{Key, Modifiers};
 use protobench_engine_avr::parse_hex;
-use protobench_project::Board;
+use protobench_project::{Board, Project};
 
 use crate::{
     Opened,
@@ -186,8 +186,19 @@ pub(crate) struct Code {
     #[cfg(target_arch = "wasm32")]
     compiler: Option<firmware::Page>,
     job: Option<Job>,
+    /// What goes on the bench with the program that is being compiled, when
+    /// that is for a board with another chip.
+    pub(crate) turn: Option<Turn>,
     #[cfg(target_arch = "wasm32")]
     given: Given,
+}
+
+/// A circuit on its way to a board with another chip, where the program it has
+/// means nothing.
+#[derive(Debug)]
+pub(crate) struct Turn {
+    pub(crate) from: Project,
+    pub(crate) to: Project,
 }
 
 impl std::fmt::Debug for Code {
@@ -218,6 +229,7 @@ impl Default for Code {
             #[cfg(target_arch = "wasm32")]
             compiler: firmware::Page::here(),
             job: None,
+            turn: None,
             #[cfg(target_arch = "wasm32")]
             given: Given::default(),
         }
@@ -402,7 +414,7 @@ impl Code {
         self.marks.clear();
         self.way = Way::Unasked;
         // What was being compiled was for the program that left.
-        self.job = None;
+        (self.job, self.turn) = (None, None);
     }
 
     /// It did not become a program.
@@ -473,6 +485,13 @@ impl Code {
         self.job = Some((board, text.clone(), self.ask(board, text, wake)));
         self.built = Built::Building;
         self.notes.clear();
+    }
+
+    /// The next program is for this circuit on another board. What was being
+    /// compiled was for the one it leaves.
+    pub(crate) fn turn_to(&mut self, turn: Turn) {
+        self.turn = Some(turn);
+        self.job = None;
     }
 
     /// The text that was compiled and what came of it, once it is done.
@@ -650,7 +669,7 @@ impl App {
             self.code.show(&opened.program, source, name);
             self.keep();
         }
-        let board = self.sim.opened.project.board;
+        let board = self.board_to_build();
         if self.code.job.as_ref().is_some_and(|job| job.0 != board) {
             // The board was changed meanwhile: what was asked is of no use.
             self.code.job = None;
@@ -728,24 +747,44 @@ impl App {
     /// Compiles what is written, unless it is being compiled already.
     pub(crate) fn build(&mut self, ctx: &egui::Context) {
         let ctx = ctx.clone();
-        let board = self.sim.opened.project.board;
+        let board = self.board_to_build();
         self.code.start(board, move || ctx.request_repaint());
+    }
+
+    /// The board a program is compiled for: the one on the bench, or the one
+    /// the circuit is going to.
+    fn board_to_build(&self) -> Board {
+        let turn = self.code.turn.as_ref();
+        turn.map_or(self.sim.opened.project.board, |turn| turn.to.board)
     }
 
     /// The compiler is done with a text. A program goes on the bench in the
     /// place of the one that is there, and can be taken back like any change.
     fn built(&mut self, text: String, answer: Answer) {
-        let board = self.sim.opened.project.board;
+        let board = self.board_to_build();
+        let turn = self.code.turn.take();
         let made = answer.and_then(|(hex, said)| Ok((program(board, &hex)?, said)));
         let (program, said) = match made {
             Ok(made) => made,
-            Err(said) => return self.code.fail(said),
+            Err(said) => {
+                if turn.is_some() {
+                    self.stays_for_its_program(board);
+                }
+                return self.code.fail(said);
+            }
         };
+        if let Some(turn) = &turn
+            && turn.from != self.sim.opened.project
+        {
+            self.code.built = Built::Not;
+            return self.changed_on_the_way();
+        }
+        let is_turn = turn.is_some();
         #[cfg_attr(
             target_arch = "wasm32",
             expect(unused_mut, reason = "it follows no file")
         )]
-        let mut project = self.sim.opened.project.clone();
+        let mut project = turn.map_or_else(|| self.sim.opened.project.clone(), |turn| turn.to);
         #[cfg_attr(
             target_arch = "wasm32",
             expect(unused_mut, reason = "it follows no file")
@@ -779,6 +818,9 @@ impl App {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(file) = &mut self.file {
             file.built();
+        }
+        if is_turn {
+            self.is_on_its_board(&source.1);
         }
         self.code.done(&program, source, said);
         self.keep();
