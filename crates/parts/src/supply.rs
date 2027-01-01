@@ -12,12 +12,17 @@ use protobench_contracts::{
 /// with that joined to nothing of the circuit it gives nothing here, as two
 /// circuits with no ground in common hear nothing of each other.
 ///
-/// One that gives more than it can turns itself off, and tries again after a
-/// while: so do the real ones.
+/// It comes up little by little, so that what fills the capacitors on it is no
+/// blow. One that gives more than it can turns itself off, and tries again
+/// after a while. So do the real ones.
 #[derive(Debug)]
 pub struct Adapter {
     descriptor: Descriptor,
     volts: f64,
+    /// How many of them it gives by now, as it comes up.
+    given: f64,
+    /// When it gives some more.
+    climbs: Option<Time>,
     /// Where its + and its − are, once something holds them.
     held: [Option<f64>; 2],
     /// Since when it gives more than it can.
@@ -29,7 +34,7 @@ pub struct Adapter {
     now: Time,
 }
 state!(struct Adapter {
-    held, over, off, shown, is_told, now,
+    given, climbs, held, over, off, shown, is_told, now,
 } leaves { descriptor, volts });
 
 impl Adapter {
@@ -48,6 +53,9 @@ impl Adapter {
     /// long before.
     const STANDS: Span = Span::from_ms(20);
     const RESTS: Span = Span::from_ms(1_000);
+    /// It comes up by this many volts, this often: 12 V take 5 ms.
+    const CLIMB: f64 = 0.25;
+    const CLIMBS: Span = Span::from_us(100);
 
     /// One of so many volts.
     pub fn new(volts: f64) -> Self {
@@ -60,6 +68,8 @@ impl Adapter {
                 pins: vec![pin("+"), pin("-")],
             },
             volts,
+            given: 0.0,
+            climbs: None,
             held: [None; 2],
             over: None,
             off: None,
@@ -85,14 +95,19 @@ impl Adapter {
     /// What it does with its + now.
     fn drive(&mut self) -> Drive {
         let Some(minus) = self.held[1].filter(|_| self.off.is_none()) else {
+            (self.given, self.climbs) = (0.0, None);
             return Drive::HighZ;
         };
         if minus.abs() > Self::ASTRAY {
             self.rest();
             return Drive::HighZ;
         }
+        if self.given < self.volts && self.climbs.is_none_or(|at| at <= self.now) {
+            self.given = (self.given + Self::CLIMB).min(self.volts);
+            self.climbs = (self.given < self.volts).then(|| self.now + Self::CLIMBS);
+        }
         // Not for a hair of a change: each one solves the circuit.
-        let voltage = Volt(minus + self.volts);
+        let voltage = Volt(minus + self.given);
         match self.shown {
             Drive::Source { voltage: was, .. } if (was.0 - voltage.0).abs() < 1e-3 => self.shown,
             _ => Drive::Source {
@@ -104,6 +119,7 @@ impl Adapter {
 
     fn rest(&mut self) {
         (self.over, self.off) = (None, Some(self.now + Self::RESTS));
+        (self.given, self.climbs) = (0.0, None);
     }
 }
 
@@ -119,7 +135,10 @@ impl Engine for Adapter {
     fn next_event(&self) -> Option<Time> {
         let stands = self.over.map(|since| since + Self::STANDS);
         let told = self.is_told.then_some(self.now);
-        [told, stands, self.off].into_iter().flatten().min()
+        [told, stands, self.off, self.climbs]
+            .into_iter()
+            .flatten()
+            .min()
     }
 
     fn advance(&mut self, deadline: Time, out: &mut Vec<Output>) -> Result<Stop, EngineError> {
