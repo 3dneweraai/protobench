@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use protobench_flash::{Failure as Unsent, Image, Lost, Progress, Transport, send};
+use protobench_flash::{Failure as Unsent, Image, Lost, Progress, Transport, Way, send};
 
 use crate::{FIRMWARE, Failure, Heard, Plan, compare::Levels, run};
 
@@ -60,11 +60,12 @@ pub struct Visit<T> {
 /// with it, and puts `back` the program the person had there.
 pub async fn feel(
     port: &mut impl Transport,
+    way: Way,
     plan: &Plan,
     back: Option<&Image>,
     mut tell: impl FnMut(Stage),
 ) -> Visit<Heard> {
-    let sent = match Image::from_hex(FIRMWARE) {
+    let sent = match Image::from_hex(way, FIRMWARE) {
         Ok(image) => send(port, &image, |at| tell(Stage::Sending(at))).await,
         Err(problem) => Err(Unsent {
             problem,
@@ -193,9 +194,11 @@ mod tests {
         let fault = Fault::Backwards { part: 1 };
         let there = with(&project, &[fault]).unwrap();
         let mut board = Table::new(there, Fake::new());
-        let own = Image::from_hex(PROGRAM).unwrap();
+        let own = Image::from_hex(Way::UNO, PROGRAM).unwrap();
         let mut stages = Vec::new();
-        let visit = done(feel(&mut board, &plan, Some(&own), |at| stages.push(at)));
+        let visit = done(feel(&mut board, Way::UNO, &plan, Some(&own), |at| {
+            stages.push(at);
+        }));
         assert_eq!(visit.left, After::Returned);
         assert!(has(&board, &own));
         let judge = Judge::new(&project, &plan, visit.heard.unwrap()).unwrap();
@@ -218,10 +221,10 @@ mod tests {
     #[test]
     fn a_board_that_does_not_talk_has_its_program_back_too() {
         let plan = Plan::new(&blink()).unwrap();
-        let own = Image::from_hex(PROGRAM).unwrap();
+        let own = Image::from_hex(Way::UNO, PROGRAM).unwrap();
         let mut board = Table::new(blink(), Fake::new());
         board.is_deaf = true;
-        let visit = done(feel(&mut board, &plan, Some(&own), |_| {}));
+        let visit = done(feel(&mut board, Way::UNO, &plan, Some(&own), |_| {}));
         assert_eq!(visit.heard, Err(Stopped::Unheard(Failure::Silent)));
         assert_eq!(visit.left, After::Returned);
         assert!(has(&board, &own));
@@ -230,10 +233,10 @@ mod tests {
     #[test]
     fn what_the_board_is_left_with_is_told() {
         let plan = Plan::new(&blink()).unwrap();
-        let own = Image::from_hex(PROGRAM).unwrap();
+        let own = Image::from_hex(Way::UNO, PROGRAM).unwrap();
         let left = |boot: Fake, back: Option<&Image>| {
             let mut board = Table::new(blink(), boot);
-            done(feel(&mut board, &plan, back, |_| {})).left
+            done(feel(&mut board, Way::UNO, &plan, back, |_| {})).left
         };
         assert_eq!(left(Fake::new(), None), After::Ours);
         // One that never answers was not written to.
@@ -253,8 +256,8 @@ mod tests {
         let ground = Terminal::parse("GND2").unwrap();
         there.add_wire(Terminal::Digital(8), ground);
         let mut board = Table::new(there, Fake::new());
-        let own = Image::from_words(&program).unwrap();
-        let image = Image::from_words(&shadow.program).unwrap();
+        let own = Image::from_words(Way::UNO, &program).unwrap();
+        let image = Image::from_words(Way::UNO, &shadow.program).unwrap();
         let enough = Duration::from_secs(2);
         let goes_on = |levels: &Levels| levels.time() < enough;
         let visit = done(watch(&mut board, &image, Some(&own), |_| {}, goes_on));

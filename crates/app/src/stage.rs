@@ -182,7 +182,8 @@ impl Stage {
     /// All of the bench, in this much room.
     fn all(&self, room: Rect) -> Camera {
         let aspect = room.width() / room.height().max(1.0);
-        Camera::whole(aspect).holding(&self.app.sim.scene.extent(), aspect)
+        let scene = &self.app.sim.scene;
+        scene.view(aspect).holding(&scene.extent(), aspect)
     }
 }
 

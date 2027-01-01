@@ -10,8 +10,10 @@
 //! every one of its pins. The breadboard is not, as a board takes its place,
 //! and neither is the program.
 
+mod footprints;
 mod library;
 mod parts;
+mod supply;
 mod sx;
 #[cfg(test)]
 mod tests;
@@ -27,8 +29,12 @@ use crate::{
     look::{Look, Outline, Tip},
     size::Spot,
 };
+pub use footprints::find as footprint;
 use library::{Drawing, LibraryPin};
 use parts::Entry;
+pub use sx::Sx;
+pub use write::{exactly, quoted};
+pub use zip::zip;
 
 /// A file of an export.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,14 +63,91 @@ impl Export {
     }
 }
 
+/// A pad of something on a board.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pad {
+    /// Its number, in the footprint and in the symbol.
+    pub number: String,
+    /// What KiCad calls the net it is on, which may be only this pad.
+    pub net: String,
+    /// Whether it is joined to any other.
+    pub is_joined: bool,
+    /// What a person calls the leg that goes in it, or nothing.
+    pub leg: String,
+}
+
+/// Something that is soldered on a board.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Piece {
+    /// The part it is, by its index in the project. The board of the bench,
+    /// and what only a board has, are none.
+    pub part: Option<usize>,
+    /// What it is called: `R1`.
+    pub reference: String,
+    /// Its value, or nothing: `220`.
+    pub value: String,
+    /// What its symbol has for a value, which is never nothing.
+    pub symbol_value: String,
+    /// Its footprint, with its library: see [`footprint`].
+    pub footprint: &'static str,
+    /// The library of its symbol.
+    pub library: &'static str,
+    /// What it is.
+    pub description: String,
+    /// Where it is told of, or `~`.
+    pub datasheet: String,
+    /// The number of its symbol in the schematic, by which KiCad knows that
+    /// both are the same.
+    pub id: String,
+    /// Its pads.
+    pub pads: Vec<Pad>,
+}
+
+/// A project as what is on a board and what is joined there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Circuit {
+    /// Its schematic and all that goes with it.
+    pub export: Export,
+    /// What is on it, the board of the bench first.
+    pub pieces: Vec<Piece>,
+}
+
+impl Circuit {
+    /// A number of its own for something of this project, the same every time.
+    pub fn id(&self, of: &str) -> String {
+        write::id(&self.export.name, of)
+    }
+}
+
 /// Writes a project for KiCad 8 or a later one. `None` for one with nothing on
 /// the bench, and for one that is not sound: see [`Project::check`].
 pub fn export(project: &Project) -> Option<Export> {
-    if project.parts.is_empty() || project.check().is_err() {
+    is_sound(project)
+        .then(|| written(project, project.parts.len()))?
+        .map(|circuit| circuit.export)
+}
+
+/// The same, to make a board of it: what is on it and what is joined, and in
+/// its schematic, for a project with motors or anything else that takes much,
+/// a terminal for a supply of their own. A jumper beside it, while it is on,
+/// feeds them from the board as on the bench.
+pub fn circuit(project: &Project) -> Option<Circuit> {
+    if !is_sound(project) {
         return None;
     }
+    let apart = supply::apart(project);
+    written(apart.as_ref().unwrap_or(project), project.parts.len())
+}
+
+fn is_sound(project: &Project) -> bool {
+    !project.parts.is_empty() && project.check().is_ok()
+}
+
+/// Writes a project whose first parts, so many of them, are of the bench. The
+/// others are the jumper and the terminal.
+fn written(project: &Project, own: usize) -> Option<Circuit> {
     let netlist = Netlist::new(project);
-    let kit = Kit::new(project, &netlist)?;
+    let kit = Kit::new(project, &netlist, own)?;
     // It is drawn with the references of KiCad, and what a person calls a part
     // goes in a field of its own.
     let mut told = project.clone();
@@ -87,10 +170,78 @@ pub fn export(project: &Project) -> Option<Export> {
         file: file_name(&project.name),
     };
     let files = sheet.files()?;
-    Some(Export {
-        name: sheet.file,
-        files,
-    })
+    let pieces = pieces(&sheet);
+    let name = sheet.file;
+    let export = Export { name, files };
+    Some(Circuit { export, pieces })
+}
+
+/// What is on a board, and on which net each of its pads is.
+fn pieces(sheet: &write::Sheet<'_>) -> Vec<Piece> {
+    let joined = sheet.joined();
+    let piece = |part: Option<usize>,
+                 reference: &str,
+                 value: String,
+                 (entry, drawing): (&Entry, &Drawing)| {
+        let legs = part.and_then(|n| sheet.project.parts.get(n));
+        let legs = legs.map_or(&[][..], |part| part.kind.legs());
+        let pad = |pin: &LibraryPin| {
+            let is_it =
+                |own: &&write::Joined| own.reference == reference && own.number == pin.number;
+            let net = joined
+                .iter()
+                .find(|(_, pins)| pins.iter().any(|own| is_it(&own)));
+            let alone = write::Joined::of(reference, drawing, &pin.number);
+            let leg = entry.pins.iter().position(|own| own.contains(&pin.number));
+            Pad {
+                number: pin.number.clone(),
+                net: net.map_or_else(
+                    || {
+                        alone
+                            .map(|own| own.net_name("unconnected"))
+                            .unwrap_or_default()
+                    },
+                    |(name, _)| name.clone(),
+                ),
+                is_joined: net.is_some(),
+                leg: match part {
+                    Some(_) => leg.and_then(|n| legs.get(n)).map_or("", |leg| *leg),
+                    None => &pin.name,
+                }
+                .to_owned(),
+            }
+        };
+        Piece {
+            part,
+            reference: reference.to_owned(),
+            symbol_value: if value.is_empty() {
+                entry.name.to_owned()
+            } else {
+                value.clone()
+            },
+            value,
+            footprint: entry.footprint,
+            library: entry.library,
+            description: drawing.description.clone(),
+            datasheet: drawing.datasheet.clone(),
+            id: write::id(&sheet.file, &format!("symbol {reference}")),
+            pads: drawing.pins.iter().map(pad).collect(),
+        }
+    };
+    let [reference, value] = crate::look::BOARD;
+    let kit = &sheet.kit;
+    let board = (&parts::BOARD, &kit.board.0);
+    let mut pieces = vec![piece(None, reference, value.to_owned(), board)];
+    for (n, (own, (entry, drawing))) in sheet.project.parts.iter().zip(&kit.parts).enumerate() {
+        let part = (n < kit.own).then_some(n);
+        pieces.push(piece(
+            part,
+            &own.id,
+            parts::value(own.kind),
+            (entry, drawing),
+        ));
+    }
+    pieces
 }
 
 /// What KiCad has for everything of a project.
@@ -100,10 +251,13 @@ struct Kit {
     /// The room and the pins of each of them.
     outlines: Vec<Outline>,
     board: (Drawing, Outline),
+    /// How many of its parts are of the bench. After them come the jumper and
+    /// the terminal of a supply of their own.
+    own: usize,
 }
 
 impl Kit {
-    fn new(project: &Project, netlist: &Netlist) -> Option<Self> {
+    fn new(project: &Project, netlist: &Netlist, own: usize) -> Option<Self> {
         let board = library::find(parts::BOARD.library, parts::BOARD.name)?;
         let outline = Outline {
             tips: board_tips(&board.pins),
@@ -115,9 +269,14 @@ impl Kit {
             parts: Vec::new(),
             outlines: Vec::new(),
             board: (board, outline),
+            own,
         };
         for (n, part) in project.parts.iter().enumerate() {
-            let entry = parts::of(part.kind, |legs| is_spare(netlist, n, legs))?;
+            let entry = match n.checked_sub(own) {
+                None => parts::of(part.kind, |legs| is_spare(netlist, n, legs))?,
+                Some(0) => parts::jumper(),
+                Some(_) => parts::supply(),
+            };
             let drawing = library::find(entry.library, entry.name)?;
             let is_open = |leg| {
                 let net = netlist.of_leg(n, leg).and_then(|n| netlist.nets().get(n));

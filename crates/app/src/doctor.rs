@@ -3,6 +3,7 @@
 
 use std::fmt::Write as _;
 
+use protobench_project::Board;
 use protobench_view::Gpu;
 
 use crate::{
@@ -94,7 +95,7 @@ fn mend(docker: bool) -> Result<(), String> {
         println!("Made.\n");
         return Ok(());
     }
-    if firmware::compile(PROGRAM).is_ok() {
+    if firmware::compile(Board::default(), PROGRAM).is_ok() {
         println!("There is a compiler here already: nothing to get.\n");
         return Ok(());
     }
@@ -119,7 +120,7 @@ fn mend(docker: bool) -> Result<(), String> {
 fn look() -> Facts {
     let firmware = match firmware::compiler("avr-gcc") {
         Err(_) => Err(Trouble::Missing),
-        Ok(compiler) => match firmware::compile(PROGRAM) {
+        Ok(compiler) => match firmware::compile(Board::default(), PROGRAM) {
             Ok(_) => Ok(compiler),
             Err(said) => Err(Trouble::Broken(compiler, said)),
         },

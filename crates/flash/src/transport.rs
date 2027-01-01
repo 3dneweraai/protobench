@@ -1,14 +1,10 @@
 use std::time::Duration;
 
-/// Bits a second of the bootloader of an Uno, in frames of eight bits with no
-/// parity and one stop bit.
-pub const BAUD: u32 = 115_200;
-
 /// The port is gone: the board was unplugged, or something closed it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Lost;
 
-/// An open serial port, at [`BAUD`].
+/// An open serial port, at [`BAUD`](crate::BAUD).
 pub trait Transport {
     /// Sends all of it.
     fn write(&mut self, bytes: &[u8]) -> impl Future<Output = Result<(), Lost>>;
@@ -25,6 +21,10 @@ pub trait Transport {
     /// Turns the lines DTR and RTS on, which puts them at 0 V, or off. Going
     /// on is what resets the board.
     fn lines(&mut self, on: bool) -> impl Future<Output = Result<(), Lost>>;
+
+    /// Goes on at another speed, in bits a second. The lines stay as they are,
+    /// and what came before and was not read is of no use.
+    fn rate(&mut self, baud: u32) -> impl Future<Output = Result<(), Lost>>;
 
     /// The time on a clock that never goes back, from any moment.
     fn clock(&self) -> Duration;

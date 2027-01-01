@@ -1,4 +1,4 @@
-// Compiles a program for the Uno here, with no server: avr-gcc, its assembler
+// Compiles a program for the board of the project here, with no server: avr-gcc, its assembler
 // and its linker are WebAssembly, and each step is one of them made anew, with
 // the files it needs in memory. tools/avr-web makes them, from the versions of
 // the container a desktop compiles in: a program in C is the same to the last
@@ -16,13 +16,21 @@ const HEADERS = ["-nostdinc", "-isystem", "/gcc/include", "-isystem", "/avr/incl
 const ASSEMBLE = ["--gdwarf-5", "-mmcu=avr5", "-mgcc-isr", "-mno-skip-bug"];
 /// As `avr-gcc -Os -g -std=gnu11 -Wall` does.
 const C = [...DEFINED, "-D", "F_CPU=16000000UL", ...CHIP, "-g", "-Os", "-Wall", "-std=gnu11"];
-/// As the Arduino IDE compiles for an Uno, but for the optimization at link
+/// As the Arduino IDE compiles for a board with this chip, but for the optimization at link
 /// time, which is a program that starts others.
-const UNO = [...DEFINED, "-D", "F_CPU=16000000L", "-D", "ARDUINO=10607", "-D", "ARDUINO_AVR_UNO",
+const ARDUINO = [...DEFINED, "-D", "F_CPU=16000000L", "-D", "ARDUINO=10607",
   "-D", "ARDUINO_ARCH_AVR", ...CHIP, "-g", "-Os", "-ffunction-sections", "-fdata-sections",
-  "-I/core", "-I/variant"];
-const CPP = [...UNO, "-std=gnu++11", "-fpermissive", "-fno-exceptions", "-fno-threadsafe-statics",
+  "-I/core"];
+const CPP = [...ARDUINO, "-std=gnu++11", "-fpermissive", "-fno-exceptions", "-fno-threadsafe-statics",
   "-fno-rtti", "-fno-enforce-eh-specs"];
+
+/// Where each variant of the core has its pins. The Uno's came with the core;
+/// one that is the Uno's but for something says only that.
+const VARIANTS = {
+  standard: null,
+  // The chip in the flat package of a Nano has two more analog pins.
+  eightanaloginputs: '#include "/variant/pins_arduino.h"\n#undef NUM_ANALOG_INPUTS\n#define NUM_ANALOG_INPUTS 8\n',
+};
 
 const text = new TextDecoder();
 
@@ -200,7 +208,11 @@ export const compiler = ({ get, script, tell = () => {} }) => {
     return new Map(own.filter(([path]) => /\.(h|hpp|c|cpp|S)$/.test(path)));
   });
 
-  const sketch = async (code) => {
+  const sketch = async (code, define, variant) => {
+    const pins = VARIANTS[variant];
+    if (pins === undefined) return { ok: false, said: `there is no variant ${variant} here` };
+    const folder = pins ? `/variants/${variant}` : "/variant";
+    const board = ["-D", define, `-I${folder}`];
     const { packs, libraries } = await index();
     const asked = includes(code);
     const used = new Map();
@@ -218,17 +230,18 @@ export const compiler = ({ get, script, tell = () => {} }) => {
       ...mine.map((library) => (library.from ? elsewhere(library) : pack(library.pack))),
       tool("cc1plus"), tool("as"), tool("ld")]);
     const files = [c, core, ...theirs.slice(0, mine.length)].flatMap(headers);
+    if (pins) files.push([`${folder}/pins_arduino.h`, pins]);
     const where = [...mine.map(({ id }) => `-I/libraries/${id}`), ...HEADERS];
-    const made = await object("cc1plus", [...CPP, "-Wall", ...where], "sketch.ino.cpp",
+    const made = await object("cc1plus", [...CPP, ...board, "-Wall", ...where], "sketch.ino.cpp",
       [...files, ["/work/sketch.ino.cpp", source(code)]]);
     if (!made.ok) return made;
     const objects = [["/work/sketch.o", made.left]];
     // What is compiled here is so once, however often the sketch changes.
     for (const { id } of mine.filter(({ from }) => from)) {
-      const compiled = await once(`${id}.o`, async () => {
+      const compiled = await once(`${id}-${define}.o`, async () => {
         const sources = files.filter(([path]) => path.startsWith(`/libraries/${id}/`) && /\.cpp$/.test(path));
         const done = [];
-        for (const [path] of sources) done.push([path, await object("cc1plus", [...CPP, "-w", ...where], path, files)]);
+        for (const [path] of sources) done.push([path, await object("cc1plus", [...CPP, ...board, "-w", ...where], path, files)]);
         return done;
       });
       for (const [n, [, one]] of compiled.entries()) {
@@ -244,11 +257,12 @@ export const compiler = ({ get, script, tell = () => {} }) => {
   };
 
   return {
-    /// Compiles plain C, or an Arduino sketch. Answers the program with all
+    /// Compiles plain C, or an Arduino sketch for the board the core calls so.
+    /// Answers the program with all
     /// that is known of it, an ELF, and what was said, or what is wrong.
-    async compile(code, isSketch) {
+    async compile(code, isSketch, define = "ARDUINO_AVR_UNO", variant = "standard") {
       Object.assign(coming, { got: 0, all: 0 });
-      const { ok, left, said, warned } = await (isSketch ? sketch(code) : plain(code));
+      const { ok, left, said, warned } = await (isSketch ? sketch(code, define, variant) : plain(code));
       // How much of the chip it takes is told only of what does not fit.
       return ok ? { elf: left, said: warned } : { elf: null, said };
     },
