@@ -12,7 +12,7 @@ process are adapters, and swapping one does not touch the rest.
 | `core` | The bench: event scheduler, a circuit solver, and the power in every part. |
 | `conformance` | The checks every engine has to pass. |
 | `accuracy` | How close to a reference something comes, as the numbers a run found. |
-| `engine-avr` | `ATmega328P` in Rust, exact to the cycle: every instruction, the analog converter and comparator, the three timers with PWM, the serial port, I²C and SPI as a master, the EEPROM, the watchdog, interrupts and every sleep. The `ATmega2560` is being made of the same parts: its instructions, its ports and its timers are there, and what is missing stops the program and says so. |
+| `engine-avr` | `ATmega328P` in Rust, exact to the cycle: every instruction, the analog converter and comparator, the three timers with PWM, the serial port, I²C and SPI as a master, the EEPROM, the watchdog, interrupts and every sleep. The `ATmega2560` is being made of the same parts: all but its analog converter is there, and what is missing stops the program and says so. |
 | `engine-esp` | ESP32-C3 in Rust, from the ROM of the chip and the flash image of a build: the processor, the pins, the usual peripherals and Wi-Fi. By instruction, not by cycle, and not in the window yet: [ESP32](esp32.md). |
 | `engine-simavr` | The same chips run by simavr, in a separate process. Checks the Rust one. |
 | `circuit-ngspice` | Circuits with capacitors, solved by ngspice when it is installed. The window does not use it yet. |
@@ -24,6 +24,7 @@ process are adapters, and swapping one does not touch the rest.
 | `library` | What each part says of itself, from its folder in [`library`](../library/): its legs, what is between them, how much it takes, how a hand sets it, all that is told of it, its symbol and its drawing. See [parts as packages](part-packages.md). |
 | `project` | The project file, and the bench it describes. |
 | `schematic` | The circuit of a project drawn as an electrical diagram, laid out by itself. |
+| `pcb` | A circuit board of a project, placed and routed by itself, and the files a factory takes. |
 | `publish` | A project in a public repository on GitHub: putting it there, opening one, and its versions, there and on this computer. |
 | `page` | What the public page of a project shows of its file, read by what reads it everywhere else. |
 | `scenario` | What a person does on the bench and what must then be true, read from a file and tried. |
