@@ -388,7 +388,7 @@ impl Resistive {
         let width = size + 1;
         work.last.clear();
         work.last.resize(size, f64::INFINITY);
-        for _ in 0..rounds {
+        for round in 0..rounds {
             #[cfg(test)]
             crate::math::ROUNDS.set(crate::math::ROUNDS.get() + 1);
             work.matrix.clear();
@@ -507,6 +507,9 @@ impl Resistive {
                 let found = leg.find(volts, law);
                 let [kept, last] = self.junctions[*element];
                 let on = On::of(kept);
+                if round + 5 > rounds {
+                    println!("DBG {round}/{rounds} {capacitors:?} now {:?} on {on:?} found {:?} aim {} last {last} out {} gives {} {}", self.now, found.on, found.aim, volts(leg.out), found.gives, found.takes);
+                }
                 moved |= found.on != on || (found.aim - last).abs() > TOLERANCE;
                 self.junctions[*element] = [leg.toward(on, found.on).kept(), found.aim];
             }
