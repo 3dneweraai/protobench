@@ -86,9 +86,10 @@ código a ouve em `pressed`, que então precisa exportar: sempre apertada e depo
 solta, por mais curto que seja o toque. Por quanto tempo um toque vale é a peça
 que diz. Até 64 teclas, cada nome com até 6 letras e sem espaço, e todos
 diferentes, sendo `a` e `A` o mesmo. O desenho tem um `pressed` com `key` para
-cada uma, na mesma ordem, ou nenhum: aí elas são apertadas no inspetor. Nenhum ramo de uma peça assim é um `contact`: para uma
-membrana cujas teclas fecham contatos, `keys` é uma linha com uma letra para cada
-ramo, e nenhum código as ouve.
+cada uma, na mesma ordem, ou nenhum: aí elas são apertadas no inspetor. Um
+desenho com só algumas é recusado, com quantas há de cada. Nenhum ramo de uma
+peça assim é um `contact`: para uma membrana cujas teclas fecham contatos, `keys`
+é uma linha com uma letra para cada ramo, e nenhum código as ouve.
 
 ## O que ele exporta
 

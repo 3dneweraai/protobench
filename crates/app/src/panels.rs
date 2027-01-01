@@ -1105,11 +1105,12 @@ mod tests {
             picture(&mut harness, &format!("examples-{name}.png"));
             assert_eq!(edges, [false, true], "{name}");
 
-            // The arrows go down to the last one, which comes into view.
-            // And the row before them, where the bar has no room for it.
+            // The arrows go from the first row down to the last one, which comes
+            // into view. Before the examples is a new project on each board, and
+            // on the usual one where the bar has no room for it.
             let is_folded = harness.query_by_label(folded).is_some();
-            let new = usize::from(is_folded);
-            for _ in 0..EXAMPLES.len() + new {
+            let new = Board::all().count() - usize::from(!is_folded);
+            for _ in 1..EXAMPLES.len() + new {
                 harness.key_press(egui::Key::ArrowDown);
                 harness.run_steps(2);
             }

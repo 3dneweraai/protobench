@@ -7,7 +7,7 @@ use super::{
     parts, read, show,
     tool::{Done, Effect, Given, PATH, PATH_OR_EXAMPLE, Takes, Tool, say, words},
 };
-use protobench_project::BENCH_NOTES;
+use protobench_project::{BENCH_NOTES, OUR_BOARDS};
 
 use crate::feature::Feature;
 
@@ -71,7 +71,7 @@ const TOOLS: &[Tool] = &[
         ),
         Takes::new(
             "board",
-            Given::OneOf(&["uno", "nano"]),
+            Given::OneOf(OUR_BOARDS),
             "The board it is on. Left out, the one the project has, or an Uno. Told another with \
              no `parts`, the circuit in the file goes to it as it is joined, placed and wired \
              again; with `parts` that have `legs`, those holes have to be free on it.",

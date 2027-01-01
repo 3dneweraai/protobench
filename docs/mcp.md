@@ -227,7 +227,7 @@ with the part it drives:
 | AccelStepper | `AccelStepper.h` | `stepper`, or `nema17` on an `a4988` | `AccelStepper(AccelStepper::FULL4WIRE, IN1, IN3, IN2, IN4)`, or `AccelStepper(AccelStepper::DRIVER, STEP, DIR)` |
 | RTClib | `RTClib.h` | `ds3231`, `ds1307` | `RTC_DS3231`, `RTC_DS1307`. The bench sets it to its `time`, never to that of the computer |
 | Wire, EEPROM, SoftwareSerial | `Wire.h`, `EEPROM.h`, `SoftwareSerial.h` | | |
-| IRremote | `IRremote.hpp` | `infrared` | `IrReceiver.begin(2)`; the 21 buttons send NEC, and say they are still held each 108 ms |
+| IRremote | `IRremote.hpp` | `infrared` | `IrReceiver.begin(2)`; the 21 buttons send NEC, and say they are still held each 108 ms. On a Mega it takes the timer of pins 9 and 10 |
 
 These are there too, and a sketch with them builds, but what they talk to is not
 on the bench yet: SD (`SD.h`), Adafruit ST7735 (`Adafruit_ST7735.h`) and Adafruit
@@ -243,7 +243,7 @@ program knows it from that.
 
 What of the Arduino world is not there:
 
-- A board that is not an Uno or a Nano. The chip of either starts the sketch at
+- A board that is not an Uno, a Nano or a Mega 2560. The chip of each starts the sketch at
   once, with no bootloader before it.
 - Another library. The image fetches none when a sketch asks for one, and
   `build` then names it and says which ones there are. With an arduino-cli of
@@ -255,8 +255,8 @@ What of the Arduino world is not there:
 - `analogReference(EXTERNAL)` measures against nothing: the board has no AREF
   pin here, and every reading above 0 V is then 1023. `DEFAULT` and
   `INTERNAL`, 1.1 V, are there.
-- More than the chip has: 32256 bytes of flash and 2048 of memory. `build`
-  refuses what is larger, and says which of the two it is.
+- More than the chip has: 32256 bytes of flash and 2048 of memory on an Uno,
+  [and on the others](boards.md) as much as they have. `build` refuses what is larger, and says which of the two it is.
 
 Two things are as on a table, and may surprise. `Servo.write()` makes pulses
 of 544 to 2400 µs, which turn the servo here from 4° to 171°:

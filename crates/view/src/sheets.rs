@@ -18,6 +18,11 @@ pub(crate) const SIDE: u16 = 1024;
 /// The most sheets there are: each takes 4 MB here, and a third more on the
 /// graphics card.
 const MOST: usize = 8;
+/// From one place to the next are so many pixels, or some times as many. From
+/// far away a sheet is seen at a half, a quarter and less of its size, and a
+/// label that starts anywhere else among those pixels is not made smaller the
+/// same way: it would look different by what was drawn before it.
+const STEP: f32 = 16.0;
 
 /// Where a label is: the sheet, and its top left corner there.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -67,8 +72,7 @@ impl Sheets {
 
     /// Finds room for so much, in rows from the top.
     fn room(&mut self, size: Vec2) -> Option<Place> {
-        // Whole half millimeters are whole pixels.
-        let size = (size * 2.0).ceil() / 2.0;
+        let taken = ((size + APART) * SCALE / STEP).ceil() * STEP / SCALE;
         let edge = f32::from(SIDE) / SCALE - APART;
         if self.pen.x + size.x > edge {
             self.pen = Vec2::new(APART, self.next);
@@ -84,8 +88,8 @@ impl Sheets {
             sheet: self.all.len() - 1,
             at: self.pen,
         };
-        self.pen.x += size.x + APART;
-        self.next = self.next.max(self.pen.y + size.y + APART);
+        self.pen.x += taken.x;
+        self.next = self.next.max(self.pen.y + taken.y);
         Some(place)
     }
 }
@@ -125,6 +129,8 @@ pub(crate) fn changed(seen: &mut Vec<usize>, mut show: impl FnMut(usize, &[Vec<u
 
 #[cfg(test)]
 mod tests {
+    use protobench_library::drawing::Mark;
+
     use super::*;
 
     fn labels(many: usize, size: [f64; 2]) -> Vec<&'static Label> {
@@ -158,6 +164,49 @@ mod tests {
         assert!(sheets.all.len() > 1);
         let printed: usize = sheets.all.iter().map(|(_, count)| count).sum();
         assert_eq!(printed, all.len());
+    }
+
+    /// The inside of a label on the last sheet, at a quarter of its size and at
+    /// an eighth.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    fn from_afar(sheets: &Sheets, place: Place) -> Vec<u8> {
+        let levels = halves(sheets.all[place.sheet].0.pixels().to_vec(), SIDE);
+        let corner = (place.at * SCALE).round();
+        let mut seen = Vec::new();
+        for (level, [wide, tall]) in [(2, [44, 6]), (3, [21, 2])] {
+            let side = usize::from(SIDE) >> level;
+            let [left, top] = [corner.x, corner.y].map(|at| (at as usize >> level) + 1);
+            for y in top..top + tall {
+                seen.extend(&levels[level][(y * side + left) * 4..][..wide * 4]);
+            }
+        }
+        seen
+    }
+
+    #[test]
+    fn a_label_looks_the_same_from_afar_whatever_was_printed_before_it() {
+        let label = || -> &'static Label {
+            Box::leak(Box::new(Label {
+                size: [10.16, 1.6],
+                ground: [28, 79, 160],
+                marks: vec![Mark::Text {
+                    text: "GND VCC SCL".to_owned(),
+                    at: [5.08, 0.8],
+                    tall: 0.95,
+                    color: [233, 238, 238],
+                }],
+            }))
+        };
+        let mut sheets = Sheets::default();
+        let first = sheets.place(label()).unwrap();
+        let first = from_afar(&sheets, first);
+        for size in [[3.3, 2.1], [7.77, 5.0], [41.0, 0.7]] {
+            sheets.place(labels(1, size)[0]);
+            let place = sheets.place(label()).unwrap();
+            let far = from_afar(&sheets, place);
+            let far = far.iter().zip(&first).map(|(a, b)| a.abs_diff(*b)).max();
+            assert!(far.unwrap() <= 1, "{far:?} after {size:?}");
+        }
     }
 
     #[test]

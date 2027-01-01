@@ -84,9 +84,10 @@ in `pressed`, which it then has to export: always down and then up, however
 short. How long a tap counts is for the part to say. Up to 64 keys, each name of
 up to 6 letters with no space, and all different, `a` and `A` being the same. The
 drawing has one `pressed` with a `key` for each, in the same order, or none at
-all: then they are pressed in the inspector. No branch of such a part is a
-`contact`: for a membrane whose keys close contacts, `keys` is a
-line with a letter for each branch, and no code hears them.
+all: then they are pressed in the inspector. One with only some of them is
+refused, and told how many there are of each. No branch of such a part is a
+`contact`: for a membrane whose keys close contacts, `keys` is a line with a
+letter for each branch, and no code hears them.
 
 ## What it exports
 

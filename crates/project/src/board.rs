@@ -173,21 +173,15 @@ fn seat(board: &protobench_library::Board, front: char) -> Result<Seat, String> 
     Ok(seat)
 }
 
-/// Those that are on the bench and nobody is offered yet, for something of
-/// them is missing elsewhere: how each is assembled, drawn as a schematic, and
-/// given a program.
-const COMING: [&str; 1] = ["mega"];
-
 impl Board {
     /// The board with this name, such as `uno`.
     pub fn named(id: &str) -> Option<Self> {
         OUR_BOARDS.iter().position(|one| *one == id).map(Self)
     }
 
-    /// Every board a project can be made for.
+    /// Every board there is.
     pub fn all() -> impl Iterator<Item = Self> {
-        let all = (0..OUR_BOARDS.len()).map(Self);
-        all.filter(|board| !COMING.contains(&board.id()))
+        (0..OUR_BOARDS.len()).map(Self)
     }
 
     /// Its name in a project, such as `uno`.
@@ -448,11 +442,6 @@ mod tests {
         let last = |id| Board::named(id).unwrap().last_analog();
         assert_eq!([last("uno"), last("nano")], ["A5", "A7"].map(at));
         assert_eq!(Board::named("due"), None);
-        // One that is coming is found by its name, and is offered to nobody.
-        for id in COMING {
-            let board = Board::named(id).unwrap();
-            assert!(Board::all().all(|offered| offered != board), "{id}");
-        }
         assert_eq!(Board::default().id(), "uno");
     }
 

@@ -158,6 +158,9 @@ fn a_library_is_added_by_its_repository_and_its_parts_are_in_the_list() {
             .bring_pack(&ctx, &format!("{owner}/lamps"), None);
         harness.run_steps(8);
         // Nothing is in before the person says so.
+        let packs = harness.state().states.get::<Packs>();
+        let brought = &packs.offered.as_ref().unwrap().brought;
+        assert!(shelved(&brought.pin).is_none());
         assert_eq!(harness.state().sim.opened.project.libraries, []);
         for told in ["2 parts, 1 with code", "Nobody at Protobench checked it"] {
             assert!(shows(&harness, told), "{told}");
@@ -223,6 +226,8 @@ fn a_project_waits_for_its_library_and_then_runs() {
     harness.run_steps(20);
     let asks = harness.state().waits_for().unwrap();
     assert!(asks.contains("let in the library hal/lamps"), "{asks}");
+    assert!(shelved(&pin).is_none());
+    assert_eq!(harness.state().sim.seconds(), 0.0);
     // Left out, it stays out until it is asked for again.
     harness.get_by_label("Leave it out").click();
     harness.run_steps(8);

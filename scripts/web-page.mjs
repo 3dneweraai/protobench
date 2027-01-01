@@ -187,11 +187,20 @@ export const launch = async (picture) => {
   };
 
   /// Waits for the page to have drawn as many frames as these. A slow machine
-  /// takes seconds for what others do at once.
+  /// takes seconds for what others do at once, and a page that works
+  /// something out in each frame takes that for every one of them: nothing is
+  /// a minute with no frame, however many are still to come.
   web.drawn = async (frames) => {
     await evaluate(`window.framesToGo = ${frames};
       requestAnimationFrame(function next() { if (--framesToGo > 0) requestAnimationFrame(next); })`);
-    await web.until("framesToGo <= 0", "the page draws nothing", { tries: 240 });
+    for (let left = frames, still = 0; left > 0;) {
+      await wait(250);
+      // What throws, as in a page that is going away, drew nothing more.
+      const now = await evaluate("framesToGo").catch(() => left);
+      still = now < left ? 0 : still + 1;
+      left = now;
+      if (still > 240) throw new Error(`the page draws nothing: ${left} of ${frames} frames were still to come`);
+    }
   };
 
   /// Waits for the bench of the page that is being opened.
