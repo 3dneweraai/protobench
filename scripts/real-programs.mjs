@@ -84,10 +84,10 @@ const BLANK = "void setup() {}\nvoid loop() {}\n";
 
 /// Runs one on a board: nothing when all that should be seen was, and what went
 /// wrong otherwise.
-const tried = async (tools, one, board, sources) => {
+const tried = async (tools, one, board, sources, from) => {
   const file = join(sources, one.path);
   const name = basename(one.path).replace(/\.\w+$/, "");
-  const folder = join(out, board, one.id);
+  const folder = join(out, board, from.id, one.id);
   await rm(folder, { recursive: true, force: true });
   await mkdir(folder, { recursive: true });
   const path = join(folder, `${name}.json`);
@@ -95,11 +95,16 @@ const tried = async (tools, one, board, sources) => {
   // The bench takes one file. A sketch of more is told as one that does not run.
   const beside = (await readdir(dirname(file))).filter((other) => /\.(ino|h|hpp|c|cpp|S)$/.test(other) && other !== basename(file));
   try {
-    await tools.call("build", { path, name, board, parts, nets, code: isBlank ? BLANK : await readFile(file, "utf8") });
+    const asked = { path, name, board, parts, nets, code: isBlank ? BLANK : await readFile(file, "utf8") };
+    await tools.call("build", asked).catch((error) => {
+      // What has no room on the breadboard goes on the desk, as anyone does.
+      if (!error.message.startsWith("no room left")) throw error;
+      return tools.call("build", { ...asked, layout: "loose" });
+    });
     if (generators) await tools.call("drive", { path, generators });
     // A scenario is YAML, which JSON is too.
     await mkdir(join(folder, "tests"));
-    await writeFile(join(folder, "tests", `${name}.yaml`), JSON.stringify({ name, steps: one.sees }));
+    await writeFile(join(folder, "tests", `${name}.yaml`), JSON.stringify({ name, steps: typeof one.sees === "function" ? one.sees(board) : one.sees }));
     const { status, stdout, stderr } = spawnSync(program, ["test", path, "--no-build"], { encoding: "utf8" });
     return status === 0 && /^1 passed, 0 failed/m.test(stdout) ? null : stdout + stderr;
   } catch (error) {
@@ -107,9 +112,10 @@ const tried = async (tools, one, board, sources) => {
   }
 };
 
-const names = (await readdir(new URL("real-programs/", import.meta.url))).filter((name) => name !== "tell.mjs");
-const lists = await Promise.all(names.filter((name) => !given("list") || name === `${given("list")}.mjs`).sort()
-  .map(async (name) => (await import(`./real-programs/${name}`)).default));
+const names = (await readdir(new URL("real-programs/", import.meta.url))).filter((name) => !["tell.mjs", "with.mjs"].includes(name));
+// A file has one list, or some.
+const lists = (await Promise.all(names.sort().map(async (name) => (await import(`./real-programs/${name}`)).default))).flat()
+  .filter(({ id }) => !given("list") || given("list") === id);
 const tools = bench();
 await tools.start();
 const rows = [];
@@ -126,11 +132,11 @@ for (const { programs, ...from } of lists) {
       const not = one.not?.[board] ?? one.not?.all;
       if (not) { row.on[board] = { not }; continue; }
       const gap = one.gap?.[board] ?? one.gap?.all;
-      if (isBlank && (gap || one.isBlank)) continue;
+      if (isBlank && (gap || one.isQuiet)) continue;
       // One the bench has not the parts for is counted, and not tried.
       if (!one.sees) { row.on[board] = { gap }; continue; }
       const started = Date.now();
-      const said = await tried(tools, one, board, sources);
+      const said = await tried(tools, one, board, sources, from);
       const seconds = ((Date.now() - started) / 1000).toFixed(1);
       row.on[board] = said ? { gap: gap ?? "?" } : { runs: true };
       if (isBlank) {
