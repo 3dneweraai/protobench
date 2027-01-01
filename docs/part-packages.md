@@ -220,8 +220,7 @@ protobench.library    all of it in one file, made by `protobench library pack`
 
 `protobench.library` is what is loaded: one file, always the same bytes from the
 same folders. One request gets it, one SHA-256 names it, and it cannot arrive
-half done. The CI that comes with the template refuses one that does not match
-its folders.
+half done. `protobench library check` refuses one that does not match its folders.
 
 ### In a project
 
@@ -246,8 +245,8 @@ its folders.
   shows what changes, and can be undone.
 - What was loaded is kept on the computer or in the browser, by its hash, and
   used from there with no network. Any copy with that hash is as good as the
-  original, so a project's own folder may carry it, in `libraries/`, and
-  publishing a project puts it there when the library is public.
+  original. A project does not carry one yet: with the repository of a library
+  gone, who never opened the project before has its blocks and not its parts.
 - **When a library cannot be had**, the project still opens. Its parts are
   drawn as plain blocks with their legs and wires, the bench says which library
   is missing and why, and does not run: a run without a part would be another

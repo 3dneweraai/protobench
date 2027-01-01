@@ -220,8 +220,8 @@ protobench.library    tudo num arquivo só, feito por `protobench library pack`
 
 `protobench.library` é o que se carrega: um arquivo só, sempre os mesmos bytes a
 partir das mesmas pastas. Um pedido o traz, um SHA-256 o identifica, e ele não
-tem como chegar pela metade. A CI que vem com o modelo recusa um que não bata com
-as pastas.
+tem como chegar pela metade. O `protobench library check` recusa um que não bata
+com as pastas.
 
 ### Num projeto
 
@@ -245,9 +245,9 @@ as pastas.
   lugar não muda um projeto. Passar a uma versão mais nova é pedido, mostra o que
   muda, e dá para desfazer.
 - O que foi carregado fica guardado no computador ou no navegador, pelo hash, e é
-  usado dali sem rede. Qualquer cópia com aquele hash vale o mesmo que o original,
-  então a pasta do projeto pode levá-la, em `libraries/`, e publicar um projeto a
-  põe ali quando a biblioteca é pública.
+  usado dali sem rede. Qualquer cópia com aquele hash vale o mesmo que o original.
+  Um projeto ainda não leva uma: se o repositório de uma biblioteca some, quem
+  nunca tinha aberto o projeto vê os blocos, e não as peças.
 - **Quando não dá para obter uma biblioteca**, o projeto abre mesmo assim. As
   peças dela aparecem como blocos simples, com pernas e fios, a bancada diz qual
   biblioteca falta e por quê, e não roda: rodar sem uma peça seria outro circuito.
