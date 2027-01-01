@@ -183,7 +183,9 @@ impl Element {
     /// to go by.
     pub fn others(&self) -> impl Iterator<Item = NodeId> + use<> {
         let all = match *self {
-            Self::Transistor { base, .. } => [Some(base), None, None, None],
+            Self::Transistor { base: third, .. } | Self::Field { gate: third, .. } => {
+                [Some(third), None, None, None]
+            }
             Self::Steered { low, steering, .. } => {
                 let [plus, minus] = steering.of.map_or([None; 2], |of| of.map(Some));
                 [low.map(|low| low.node), Some(steering.from), plus, minus]
