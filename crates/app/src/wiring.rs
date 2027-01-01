@@ -441,6 +441,7 @@ mod tests {
                 "dht11" | "dht22" | "relay" => &["NC"],
                 "seven_segment" => &["DP"],
                 "shift_register" => &["Q7S"],
+                "mpu6050" => &["XDA", "XCL", "AD0", "INT"],
                 _ => &[],
             };
             assert_eq!(free(kind), expected, "{kind:?}");

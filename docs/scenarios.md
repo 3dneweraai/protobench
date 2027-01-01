@@ -93,6 +93,7 @@ What is set, by the part:
 | DHT11, DHT22 | `celsius: 24`, `humidity: 70%` |
 | Distance sensor | `cm: 12` |
 | Motion sensor | `moving: yes` |
+| MPU6050 | `roll: 30`, `pitch: -10`, `yaw: 90`, in degrees, `push_x: 0.5`, `push_y`, `push_z`, in g, `celsius: 31` |
 | Switch | `closed: yes` |
 | Encoder | `position: 3`, in clicks |
 

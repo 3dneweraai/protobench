@@ -114,6 +114,10 @@ const ALL: &[(&str, &str)] = &[
         include_str!("footprints/protobench/Arduino_UNO_R3_Shield.kicad_mod"),
     ),
     (
+        "Protobench:GY-521_Board",
+        include_str!("footprints/protobench/GY-521_Board.kicad_mod"),
+    ),
+    (
         "Protobench:HC-SR04_Upright",
         include_str!("footprints/protobench/HC-SR04_Upright.kicad_mod"),
     ),

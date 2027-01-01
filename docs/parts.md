@@ -3,8 +3,9 @@
 All of them work, not only look right: resistor, potentiometer, ceramic and
 electrolytic capacitors, diode, NPN transistor, push button, switch, rotary
 encoder with its button (KY-040), membrane keypad of 4 × 4 keys, light,
-temperature, distance (HC-SR04) and motion (HC-SR501) sensors, temperature and
-humidity on one wire (DHT11 and DHT22), LEDs, RGB LED, a strip of eight lights
+temperature, distance (HC-SR04) and motion (HC-SR501) sensors, a sensor of tilt,
+turning and pushes (MPU6050) on I²C, temperature and humidity on one wire (DHT11
+and DHT22), LEDs, RGB LED, a strip of eight lights
 of any color (WS2812, sold as NeoPixel), 7-segment display, a 16 × 2 LCD and a
 128 × 64 OLED (SSD1306) on I²C, a buzzer that beeps by itself and a passive
 one that plays the note it is given, servo, DC motor, relay and a shift

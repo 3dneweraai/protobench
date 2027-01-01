@@ -221,13 +221,14 @@ with the part it drives:
 | Keypad | `Keypad.h` | `keypad` | |
 | LiquidCrystal | `LiquidCrystal.h` | | the display with no I²C on its back, which is not on the bench |
 | SPI | `SPI.h` | `shift_register` | |
+| Adafruit MPU6050, with Adafruit Unified Sensor | `Adafruit_MPU6050.h` | `mpu6050` | address 0x68; `begin()` wakes it |
+| MPU6050 | `MPU6050.h` | `mpu6050` | `initialize()` wakes it; its motion processor (DMP) is not simulated |
 | Wire, EEPROM, SoftwareSerial | `Wire.h`, `EEPROM.h`, `SoftwareSerial.h` | | |
 
 These are there too, and a sketch with them builds, but what they talk to is not
 on the bench yet: Stepper (`Stepper.h`) and AccelStepper (`AccelStepper.h`),
 RTClib (`RTClib.h`), SD (`SD.h`), Adafruit ST7735 (`Adafruit_ST7735.h`),
-Adafruit ILI9341 (`Adafruit_ILI9341.h`), Adafruit MPU6050
-(`Adafruit_MPU6050.h`), MPU6050 (`MPU6050.h`) and IRremote (`IRremote.hpp`).
+Adafruit ILI9341 (`Adafruit_ILI9341.h`) and IRremote (`IRremote.hpp`).
 
 `examples/sketches` has one for each part, on the circuit of an example, and
 `read` answers them with the example. Each of them is compiled and run by a

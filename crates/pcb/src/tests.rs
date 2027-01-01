@@ -4,7 +4,7 @@ use protobench_project::Project;
 
 use super::*;
 
-const EXAMPLES: [(&str, &str); 18] = [
+const EXAMPLES: [(&str, &str); 19] = [
     ("blink", include_str!("../../../examples/blink/blink.json")),
     (
         "chaser",
@@ -23,6 +23,7 @@ const EXAMPLES: [(&str, &str); 18] = [
         "filter",
         include_str!("../../../examples/filter/filter.json"),
     ),
+    ("level", include_str!("../../../examples/level/level.json")),
     ("loose", include_str!("../../../examples/loose/loose.json")),
     (
         "melody",

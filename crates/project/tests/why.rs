@@ -808,3 +808,18 @@ fn two_blue_lights_in_line_are_too_much_for_five_volts() {
     let step = Run::once(table(&parts, &wires), &[]).stops("D1", Deed::Lights);
     assert!(matches!(step.check, Check::Carries { .. }));
 }
+
+#[test]
+fn a_motion_sensor_is_heard_once_the_program_reads_it() {
+    let run = example!("level").after(300);
+    run.works("U1", Deed::IsHeard);
+    ask_all(&run);
+
+    // A program that never asks it anything.
+    let text = include_str!("../../../examples/level/level.json");
+    let hex = include_str!("../../../examples/thermometer/thermometer.hex");
+    let project = Project::read(text).unwrap();
+    let run = Run::new(project, &parse_hex(hex).unwrap()).after(300);
+    let step = run.stops("U1", Deed::IsHeard);
+    assert_eq!(step.check, Check::Answers);
+}

@@ -22,7 +22,7 @@ macro_rules! sketch {
     };
 }
 
-pub(crate) const SKETCHES: [Sketch; 13] = [
+pub(crate) const SKETCHES: [Sketch; 14] = [
     sketch!("fan", "fan", "Servo"),
     sketch!("parking", "parking", "NewPing"),
     sketch!("weather", "weather", "DHT sensor library"),
@@ -33,6 +33,7 @@ pub(crate) const SKETCHES: [Sketch; 13] = [
     sketch!("plotter", "plotter", "Adafruit SSD1306 and GFX"),
     sketch!("plotter", "plotter-u8g2", "U8g2"),
     sketch!("thermometer", "thermometer", "LiquidCrystal I2C"),
+    sketch!("level", "level", "Adafruit MPU6050 and Servo"),
     sketch!("melody", "melody", "tone()"),
     sketch!("chaser", "chaser", "SPI"),
     sketch!("dimmer", "dimmer", "analogWrite() and millis()"),
@@ -705,5 +706,51 @@ mod tests {
         }
         assert_eq!(heard, b"PING");
         assert_eq!(table.said(), ["ping"]);
+    }
+
+    /// Its base in a hand, and the tray that stays as it was.
+    #[test]
+    #[ignore = "needs arduino-cli, or the container of tools/avr-tools"]
+    fn adafruit_mpu6050_keeps_the_tray_level() {
+        let mut table = Table::of("level", "Adafruit MPU6050 and Servo");
+        let [sensor, tray] = ["U1", "M1"].map(|id| table.part(id));
+        let held = table.project.parts[sensor].kind;
+        for roll in [0.0, 30.0, -45.0] {
+            table.set("U1", held.with("roll", roll));
+            table.wait(1_500);
+            let angle = table.built.moves(tray).angle;
+            assert!((angle - (90.0 - roll)).abs() < 2.0, "{angle}°, at {roll}°");
+        }
+        table.is_safe();
+    }
+
+    #[test]
+    #[ignore = "needs arduino-cli, or the container of tools/avr-tools"]
+    fn two_libraries_read_how_the_motion_sensor_is_held() {
+        let text = circuit("level").replace("\"roll\": 0", "\"roll\": 30");
+        let text = text.replace("\"celsius\": 25", "\"celsius\": 24");
+        // Of 9.80665 m/s², half on Y and the rest on Z.
+        let code = "#include <Adafruit_MPU6050.h>\nAdafruit_MPU6050 mpu;\nvoid setup() {\n  \
+                    Serial.begin(9600);\n  if (!mpu.begin()) { Serial.println(\"none\"); return; \
+                    }\n  mpu.setAccelerometerRange(MPU6050_RANGE_8_G);\n  \
+                    mpu.setGyroRange(MPU6050_RANGE_500_DEG);\n  \
+                    mpu.setFilterBandwidth(MPU6050_BAND_21_HZ);\n  delay(100);\n  \
+                    sensors_event_t a, g, t;\n  mpu.getEvent(&a, &g, &t);\n  \
+                    Serial.println(a.acceleration.x);\n  Serial.println(a.acceleration.y);\n  \
+                    Serial.println(a.acceleration.z);\n  Serial.println(g.gyro.x);\n  \
+                    Serial.println(t.temperature);\n}\nvoid loop() {}\n";
+        let mut table = Table::new(&text, code);
+        table.wait(1_000);
+        assert_eq!(table.said(), ["0.00", "4.90", "8.49", "0.00", "24.00"]);
+
+        let code = "#include <Wire.h>\n#include <MPU6050.h>\nMPU6050 mpu;\nvoid setup() {\n  \
+                    Serial.begin(9600);\n  Wire.begin();\n  mpu.initialize();\n  \
+                    Serial.println(mpu.testConnection() ? \"found\" : \"none\");\n  delay(50);\n  \
+                    int16_t ax, ay, az, gx, gy, gz;\n  mpu.getMotion6(&ax, &ay, &az, &gx, &gy, \
+                    &gz);\n  Serial.println(ax);\n  Serial.println(ay);\n  Serial.println(az);\n  \
+                    Serial.println(gz);\n}\nvoid loop() {}\n";
+        let mut table = Table::new(&text, code);
+        table.wait(500);
+        assert_eq!(table.said(), ["found", "0", "8192", "14189", "0"]);
     }
 }

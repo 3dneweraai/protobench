@@ -427,7 +427,8 @@ fn setting(kind: Kind, key: &str, text: &str, pick: Pick) -> Result<Kind, String
                 fill(said, &[("key", key)])
             })?)
         }
-        Some(Unit::Ohm | Unit::Farad) | None => return Ok(kind),
+        // The turns of a sensor, and how hard it is pushed: a number alone.
+        Some(Unit::Ohm | Unit::Farad) | None => plain(text, &[], pick)?,
     };
     Ok(kind.with(key, to))
 }
@@ -439,7 +440,7 @@ pub(crate) fn between(from: Kind, to: Kind, part: f64) -> Option<Kind> {
         return Some(to);
     }
     let package = to.package();
-    let is_moved = |range: &Range| range.rest.is_some() && range.unit.is_some_and(Unit::is_smooth);
+    let is_moved = |range: &Range| range.rest.is_some() && range.unit.is_none_or(Unit::is_smooth);
     let moved: Vec<bool> = package.settings.iter().map(is_moved).collect();
     if from.package().id != package.id || !moved.contains(&true) {
         return None;
