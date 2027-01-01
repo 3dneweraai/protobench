@@ -25,11 +25,16 @@ pub(crate) struct File {
 /// from anyone, and its files are written by these names.
 pub(crate) fn is_name(name: &str) -> bool {
     let is_plain = |letter: char| letter.is_ascii_alphanumeric() || "_-.".contains(letter);
-    let ending = name.rsplit_once('.').filter(|(stem, _)| !stem.is_empty());
     name.len() <= 64
         && name.starts_with(|first: char| first.is_ascii_alphanumeric() || first == '_')
         && name.chars().all(is_plain)
-        && ending.is_some_and(|(_, ending)| ENDINGS.contains(&ending))
+        && ending(name).is_some_and(|ending| ENDINGS.contains(&ending))
+}
+
+/// What comes after the last dot of a name that is more than that.
+fn ending(name: &str) -> Option<&str> {
+    let (stem, ending) = name.rsplit_once('.')?;
+    (!stem.is_empty()).then_some(ending)
 }
 
 /// The line that says a file called so begins after it.
@@ -59,7 +64,7 @@ pub(crate) fn first(code: &str) -> &str {
 /// be.
 pub(crate) fn has_tab(code: &str) -> bool {
     let mut all = code.lines().filter_map(named);
-    all.any(|name| name.ends_with(".ino"))
+    all.any(|name| ending(name) == Some("ino"))
 }
 
 /// The files of a program. What a compiler says of a line of any of them, and
@@ -95,11 +100,7 @@ pub(crate) fn all(code: &str) -> Vec<File> {
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn sources(all: &[File]) -> impl Iterator<Item = &str> {
     let others = all.iter().skip(1).map(|file| file.name.as_str());
-    others.filter(|name| {
-        std::path::Path::new(name)
-            .extension()
-            .is_some_and(|ending| ending == "c")
-    })
+    others.filter(|name| ending(name) == Some("c"))
 }
 
 /// The files one after the other, with nothing between them.
@@ -117,8 +118,8 @@ pub(super) fn base(file: &str) -> &str {
 mod tests {
     use super::*;
 
-    const TUNE: &str = "#include \"pitches.h\"\nvoid setup() { tone(8, NOTE_A4); }\nvoid loop() {}\n\
-                        //// file: pitches.h\n#define NOTE_A4 440\n//// file: more.cpp\nint more;\n";
+    const TUNE: &str = "#include \"pitches.h\"\nvoid setup() { tone(8, NOTE_A4); }\nvoid loop() {}\n//// \
+                        file: pitches.h\n#define NOTE_A4 440\n//// file: more.cpp\nint more;\n";
 
     #[test]
     fn a_program_has_the_files_it_names() {

@@ -330,14 +330,14 @@ mod tests {
     #[test]
     #[ignore = "needs avr-gcc and arduino-cli, or the container of tools/avr-tools"]
     fn a_program_of_more_than_one_file_compiles() {
-        let sketch = "#include \"pitches.h\"\nvoid loop() { more(); }\n\
-                      //// file: pitches.h\n#define NOTE_A4 440\nvoid more();\n\
-                      //// file: more.cpp\n#include <Arduino.h>\n#include \"pitches.h\"\n\
-                      void more() { tone(8, NOTE_A4); }\n\
-                      //// file: start.ino\nvoid setup() { more(); }\n";
-        let c = "#include \"lamp.h\"\nint main(void) { lamp(); for (;;) {} }\n\
-                 //// file: lamp.h\nvoid lamp(void);\n\
-                 //// file: lamp.c\n#include <avr/io.h>\n#include \"lamp.h\"\n\
+        let sketch = "#include \"pitches.h\"\nvoid loop() { more(); }\n//// \
+                      file: pitches.h\n#define NOTE_A4 440\nvoid more();\n//// \
+                      file: more.cpp\n#include <Arduino.h>\n#include \"pitches.h\"\n\
+                      void more() { tone(8, NOTE_A4); }\n//// \
+                      file: start.ino\nvoid setup() { more(); }\n";
+        let c = "#include \"lamp.h\"\nint main(void) { lamp(); for (;;) {} }\n//// \
+                 file: lamp.h\nvoid lamp(void);\n//// \
+                 file: lamp.c\n#include <avr/io.h>\n#include \"lamp.h\"\n\
                  void lamp(void) { DDRB = 32; }\n";
         for (code, was, wrong, line) in [
             (
