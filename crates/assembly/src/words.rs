@@ -362,13 +362,37 @@ impl Assembly {
         }
     }
 
+    /// The digital pin that is next to another on the board, which is how one
+    /// of many `GND` is found.
+    fn beside(&self, at: Terminal) -> Option<u8> {
+        let pins = &self.project.board.package().pins;
+        let from = self.project.board.package().pin(&at.to_string())?.at;
+        let is_next = |to: [u16; 2]| from[0].abs_diff(to[0]) + from[1].abs_diff(to[1]) == 100;
+        let mut next = pins.iter().filter(|pin| is_next(pin.at));
+        next.find_map(|pin| match Terminal::parse(&pin.name)? {
+            Terminal::Digital(n) => Some(n),
+            _ => None,
+        })
+    }
+
     /// Where something goes, as it is found on a real table.
     fn place(&self, at: Terminal) -> Both {
+        if let Terminal::GroundAlso(_) | Terminal::FiveAlso(_) = at
+            && let Some(n) = self.beside(at)
+        {
+            let name = match at.strip() {
+                Terminal::Ground => "GND",
+                _ => "5V",
+            };
+            return [
+                format!("{name}, beside pin {n}"),
+                format!("{name}, ao lado do pino {n}"),
+            ];
+        }
         match at {
             // As the board has them printed.
             Terminal::Digital(n) => [format!("pin {n}"), format!("pino {n}")],
             Terminal::Ground => both("GND, beside 5V", "GND, ao lado do 5V"),
-            Terminal::GroundAlso(3) => both("GND, beside pin 13", "GND, ao lado do pino 13"),
             Terminal::GroundAlso(_) => both("GND, beside VIN", "GND, ao lado do VIN"),
             // A real rail has fewer holes than there are columns, in groups.
             Terminal::Rail { top, plus, column } => {

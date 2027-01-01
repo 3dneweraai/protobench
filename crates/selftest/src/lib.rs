@@ -30,6 +30,8 @@ pub mod visit;
 mod ways;
 mod words;
 
+use protobench_engine_avr::Model;
+
 pub use faults::Fault;
 pub use judge::{Found, Judge, Verdict};
 pub use plan::{Left, Plan, Refusal};
@@ -38,6 +40,9 @@ pub use run::{Failure, Heard, run};
 pub use simulated::Simulated;
 #[cfg(any(test, feature = "fake"))]
 pub use table::Table;
+
+/// The chip the programs that go to a board from here are for.
+const OURS: Model = Model::Atmega328p;
 
 /// The program that goes to the board, `firmware/selftest.c` compiled.
 pub const FIRMWARE: &str = include_str!("../firmware/selftest.hex");

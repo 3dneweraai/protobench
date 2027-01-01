@@ -128,7 +128,7 @@ fn nothing_goes_under_the_board_or_on_its_own_holes() {
         ),
         ("a13", "a pin of it that does nothing on the bench"),
         ("D14", "the Arduino Nano has no pin D14"),
-        ("A7", "the Arduino Nano has no pin A7"),
+        ("A8", "the Arduino Nano has no pin A8"),
     ] {
         let mut wrong = project.clone();
         wrong.add_wire(at(from), at("a30"));
@@ -257,4 +257,42 @@ fn a_change_of_board_is_told() {
         change.told(|_, portuguese| portuguese),
         "a placa agora é Arduino Nano"
     );
+}
+
+#[test]
+fn the_two_pins_of_a_nano_that_only_measure_do() {
+    // Half of the 5 V is at A7, by two equal resistors.
+    let circuit = r##"{
+        "format": 3, "name": "Half", "license": "CERN-OHL-P-2.0", "firmware": "half.hex",
+        "board": "nano",
+        "parts": [
+            {"id": "R1", "kind": "resistor", "ohms": 10000, "legs": ["b11", "b18"]},
+            {"id": "R2", "kind": "resistor", "ohms": 10000, "legs": ["a11", "a20"]}
+        ],
+        "wires": [
+            {"from": "a18", "to": "a12", "color": "#c0392b"},
+            {"from": "b20", "to": "b14", "color": "#2b2d31"}
+        ]
+    }"##;
+    let project = Project::read(circuit).unwrap();
+    // `analogRead(A7)` again and again: the supply as what it is measured
+    // against, the high byte alone, and the input 7.
+    let program = [
+        0xe607, // ldi r16, 0x67
+        0x9300, 0x007c, // sts ADMUX, r16
+        0xec02, // ldi r16, 0xc2
+        0x9300, 0x007a, // sts ADCSRA, r16
+        0xcffc, // rjmp -4, to the second ldi
+    ];
+    let mut built = build(&project, &program).unwrap();
+    let end = built.bench.now() + Span::from_ms(2);
+    built.run_until(end).unwrap();
+    let chip = built.avr().unwrap();
+    let high = chip.data(0x79).unwrap();
+    assert!((127..=128).contains(&high), "{high}");
+    let measures = |name: &str| chip.pin_use(nano().chip_pin(at(name)).unwrap()).is_measured;
+    assert!(measures("A7") && !measures("A6"));
+    // An Uno has neither, so nothing of it can be there.
+    let uno = Project::read(&circuit.replace("\"b11\"", "\"A7\"").replace("nano", "uno"));
+    assert!(matches!(uno, Err(ReadError::Invalid(_))));
 }

@@ -4,7 +4,7 @@
 use protobench_project::{Board, NetKind, Netlist, Project, Terminal};
 use protobench_view::Scene;
 
-use crate::place::{Point, flat, hole, holes_of, point, strip, terminal};
+use crate::place::{Point, flat, hole, holes_of, pin, strip, terminal};
 
 /// Somewhere a wire can end, and where that is.
 pub(crate) type Port = (Terminal, Point);
@@ -90,12 +90,12 @@ pub(crate) fn joints(
                 _ => joint.legs.push((part, leg)),
             }
         }
-        for pin in &net.pins {
-            let free = ports(board, *pin).into_iter();
+        for its in &net.pins {
+            let free = ports(board, *its).into_iter();
             let free = free.filter(|port| !plugged.iter().any(|(_, end)| end == port));
             joint
                 .pins
-                .push(free.map(|port| (port, point(port))).collect());
+                .push(free.map(|port| (port, pin(board, port))).collect());
         }
         if board.is_on_breadboard() {
             let holes = joint.pins.iter().flatten().filter_map(|(at, _)| hole(*at));

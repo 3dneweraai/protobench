@@ -1,5 +1,4 @@
-//! A part, or a board that stands on the breadboard, drawn from what its
-//! `drawing.json` says.
+//! A part, or a board, drawn from what its `drawing.json` says.
 
 use glam::{Quat, Vec2, Vec3};
 use protobench_library::{
@@ -12,7 +11,7 @@ use crate::{
     Body, Scene, decal, lcd,
     mesh::{Paint, WHITE},
     oled,
-    place::terminal,
+    place::{beside, terminal, top_of},
     scene::{LEAD, Lamp, bands, light},
     sheets,
 };
@@ -181,15 +180,21 @@ fn lies(drawing: &Drawing, legs: &[Vec3]) -> (Pen, Vec<Vec3>) {
     (pen, legs)
 }
 
-/// A board with its pins in the holes, and the pen it is drawn with.
-fn seated(board: Board) -> Option<(Subject, Pen)> {
+/// A board that is drawn from its folder, and the pen it is drawn with: where
+/// its pins are in the holes, or from the desk under the middle of one that is
+/// beside the breadboard.
+fn of_folder(board: Board) -> Option<(Subject, Pen)> {
     let package = board.package();
     let drawing = package.drawing.as_ref()?;
-    let legs: Vec<Vec3> = board.stands_in().map(|(_, hole)| terminal(hole)).collect();
-    if legs.is_empty() {
-        return None;
-    }
-    let (pen, legs) = lies(drawing, &legs);
+    let (pen, legs) = if board.is_on_breadboard() {
+        let legs: Vec<Vec3> = board.stands_in().map(|(_, hole)| terminal(hole)).collect();
+        lies(drawing, &legs)
+    } else {
+        let pins = package.pins.iter();
+        let legs = pins.map(|pin| beside(board, pin.at).with_y(top_of(board)));
+        let middle = beside(board, package.size.map(|side| side / 2));
+        (Pen::still(middle.with_y(0.0)), legs.collect())
+    };
     let subject = Subject {
         id: &package.id,
         color: None,
@@ -203,13 +208,13 @@ fn seated(board: Board) -> Option<(Subject, Pen)> {
 
 /// The room a board takes over the breadboard, when it stands on it.
 pub fn standing(board: Board) -> Option<Body> {
-    seated(board).map(|(subject, pen)| subject.room(&pen))
+    let on = Some(board).filter(|board| board.is_on_breadboard())?;
+    of_folder(on).map(|(subject, pen)| subject.room(&pen))
 }
 
-/// A point of a board that stands on the breadboard, said from the middle of
-/// its pins as in its drawing.
-pub(crate) fn on_standing(board: Board, at: [f64; 3]) -> Option<Vec3> {
-    seated(board).map(|(_, pen)| pen.to(at.map(near)))
+/// A point of a board that is drawn from its folder, said as in its drawing.
+pub(crate) fn on_drawn(board: Board, at: [f64; 3]) -> Option<Vec3> {
+    of_folder(board).map(|(_, pen)| pen.to(at.map(near)))
 }
 
 impl Scene {
@@ -236,9 +241,9 @@ impl Scene {
         subject.room(&pen)
     }
 
-    /// Draws a board with its pins in the holes, when it stands so.
-    pub(crate) fn seated(&mut self, board: Board) {
-        if let Some((subject, pen)) = seated(board) {
+    /// Draws a board from its folder.
+    pub(crate) fn of_folder(&mut self, board: Board) {
+        if let Some((subject, pen)) = of_folder(board) {
             self.shapes(&subject, &subject.drawing.shapes, &pen);
         }
     }

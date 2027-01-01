@@ -101,8 +101,8 @@ fn a_pin_of_a_nano_is_its_column() {
     assert_eq!(ends, ["h4", "b14"]);
     // What is not there is said by the board that was told.
     for (end, told) in [
-        ("D14", "the pins are D0 to D13, A0 to A5, 3V3, 5V and GND"),
-        ("A7", "the pins are D0 to D13"),
+        ("D14", "the pins are D0 to D13, A0 to A7, 3V3, 5V and GND"),
+        ("A8", "the pins are D0 to D13"),
         ("VIN", "there is no VIN on this bench"),
         ("3.3V", "3.3V is 3V3 here"),
     ] {
@@ -180,6 +180,30 @@ fn an_assistant_puts_a_circuit_on_another_board_and_back() {
     let told = does(json!({"path": path, "board": "uno"}));
     assert!(told.contains("The circuit is as it was."), "{told}");
     assert_eq!(on_file(&path), before);
+}
+
+#[test]
+fn a_program_does_not_go_to_another_chip_as_it_is() {
+    let path = light("chip");
+    let to = |board: &str| call("build", &json!({"path": path, "board": board}));
+    // One that does nothing is the same on any.
+    let (told, wrong) = to("mega");
+    assert!(!wrong, "{told}");
+    assert!(!to("uno").1);
+
+    let blink = EXAMPLES.iter().find(|one| one.firmware == "blink.hex");
+    let firmware = path.with_file_name(on_file(&path).firmware);
+    std::fs::write(&firmware, blink.unwrap().hex).unwrap();
+    let before = on_file(&path);
+    let (told, wrong) = to("mega");
+    assert!(
+        wrong && told.contains("the Arduino Mega 2560 has another chip"),
+        "{told}"
+    );
+    assert!(told.contains("give `code` too"), "{told}");
+    assert_eq!(on_file(&path), before, "nothing was written");
+    // A Nano has the chip of an Uno.
+    assert!(!to("nano").1);
 }
 
 #[test]

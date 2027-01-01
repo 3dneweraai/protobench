@@ -573,6 +573,36 @@ pub(crate) fn on_a_nano(mut project: Project) -> Project {
     project
 }
 
+/// The same circuit on a Mega, in pins that only it has, and in the `5V` and the
+/// `GND` of its long header.
+pub(crate) fn on_a_mega(mut project: Project) -> Project {
+    project.board = Board::named("mega").unwrap();
+    let mut n = 0;
+    for wire in &mut project.wires {
+        for end in [&mut wire.from, &mut wire.to] {
+            n += 1;
+            *end = match *end {
+                Terminal::Digital(pin) if n % 2 == 0 => Terminal::Digital(pin + 40),
+                Terminal::Analog(pin) if n % 2 == 0 => Terminal::Analog(pin + 8),
+                Terminal::Five if n % 3 == 0 => Terminal::FiveAlso(2),
+                Terminal::Ground if n % 3 == 0 => Terminal::GroundAlso(4),
+                end => end,
+            };
+        }
+    }
+    project
+}
+
+#[test]
+fn a_circuit_on_a_mega_is_drawn_as_it_is_joined() {
+    for seed in 0..60 {
+        let parts = 1 + usize::try_from(seed).unwrap() % 24;
+        let project = on_a_mega(nonsense(seed, parts));
+        project.check().unwrap();
+        is_sound(&format!("nonsense {seed} on a Mega"), &project);
+    }
+}
+
 #[test]
 fn a_circuit_on_a_nano_is_drawn_as_it_is_joined() {
     for seed in 0..60 {

@@ -13,7 +13,7 @@ mod steps;
 // A computer is given the program apart, as a HEX file.
 #[cfg(target_arch = "wasm32")]
 pub(crate) use elf::program;
-pub(crate) use held::{DATA, Held, Image};
+pub(crate) use held::{Held, Image};
 pub(crate) use kinds::Kind;
 pub(crate) use map::{Map, Space, Variable};
 pub(crate) use read::{FLAGS, Reading, Unread, flags, place_of};

@@ -469,7 +469,7 @@ impl Project {
                 [format!("pin {at}"), format!("pino {at}")]
             }
             Terminal::Ground | Terminal::GroundAlso(_) => same("GND"),
-            Terminal::Five => same("5V"),
+            Terminal::Five | Terminal::FiveAlso(_) => same("5V"),
             Terminal::Three => same("3V3"),
             Terminal::Hole { .. } => [format!("hole {at}"), format!("furo {at}")],
             Terminal::Rail { top, plus, column } => {

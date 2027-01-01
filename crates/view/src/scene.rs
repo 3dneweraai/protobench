@@ -3,7 +3,7 @@
 use std::borrow::Borrow;
 
 use glam::{Quat, Vec2, Vec3};
-use protobench_library::PieceKind;
+use protobench_library::{BoardPin, PieceKind};
 use protobench_project::{Board, Kind, LedColor, Part, Paths, Project, Terminal, Wire};
 
 use crate::{
@@ -11,10 +11,10 @@ use crate::{
     board::SCREW,
     decal::{BREADBOARD_SHEET, TINY},
     desk::{self, Standing},
-    drawn::on_standing,
+    drawn::on_drawn,
     mesh::{Mesh, Paint},
     place::{
-        BOARD, BOARD_TOP, BREADBOARD, BREADBOARD_SIZE, BREADBOARD_TOP, HEADER_TOP, board,
+        BOARD, BOARD_TOP, BREADBOARD, BREADBOARD_SIZE, BREADBOARD_TOP, HEADER_TOP, beside, board,
         board_pins, hole_at, place_on, terminal, top_of,
     },
     route::{BARE, Ground, RADIUS, route},
@@ -265,18 +265,31 @@ pub(crate) fn footprint(kind: Kind, turn: u8) -> Body {
 }
 
 impl Ghost {
-    /// A part as it would be with its legs there. What cannot stay there is
-    /// red. `beside` is the room already taken on the desk.
+    /// A part as it would be with its legs there, on the breadboard: what is on
+    /// the pins of a board is [`Ghost::on`] it. What cannot stay there is red.
+    /// `beside` is the room already taken on the desk.
     pub fn new(kind: Kind, legs: &[Terminal], fits: bool, beside: &[Body]) -> Self {
-        Self::turned(kind, legs, 0, fits, beside)
+        Self::on(Board::default(), kind, legs, fits, beside)
+    }
+
+    /// The same, on the bench of this board.
+    pub fn on(on: Board, kind: Kind, legs: &[Terminal], fits: bool, beside: &[Body]) -> Self {
+        Self::turned(on, kind, legs, 0, fits, beside)
     }
 
     /// The same, for what is on a cable, turned on the desk by so many
     /// quarters. What goes in the breadboard is turned by its legs alone.
-    pub fn turned(kind: Kind, legs: &[Terminal], turn: u8, fits: bool, beside: &[Body]) -> Self {
+    pub fn turned(
+        on: Board,
+        kind: Kind,
+        legs: &[Terminal],
+        turn: u8,
+        fits: bool,
+        beside: &[Body],
+    ) -> Self {
         let mut scene = Scene::bare();
         scene.desk = beside.to_vec();
-        let holes: Vec<Vec3> = legs.iter().map(|leg| terminal(*leg)).collect();
+        let holes: Vec<Vec3> = legs.iter().map(|leg| place_on(on, *leg)).collect();
         let stand = kind
             .stands_apart()
             .then(|| desk::spot(kind, &holes, turn, beside));
@@ -294,8 +307,8 @@ impl Ghost {
         Self::of(scene, Some(stand), true)
     }
 
-    /// Several parts as they would be with their legs where they say, or
-    /// lying where they stand, and the wires among them, each with its ends
+    /// Several parts of a project as they would be with their legs where they
+    /// say, or lying where they stand, and the wires among them, each with its ends
     /// and its color. All of it is drawn `by` that far from there: over
     /// nothing they could be plugged in.
     pub fn together(
@@ -303,10 +316,11 @@ impl Ghost {
         wires: &[([Terminal; 2], u32)],
         by: Vec3,
         fits: bool,
-        has_breadboard: bool,
+        on: &Project,
     ) -> Self {
         let mut scene = Scene::bare();
-        scene.has_breadboard = has_breadboard;
+        scene.has_breadboard = on.breadboard;
+        scene.board = on.board;
         #[allow(clippy::cast_possible_truncation)]
         let left = |part: &Part| part.stand.map(|[x, z]| Vec3::new(x as f32, 0.0, z as f32));
         for (n, part) in parts.iter().enumerate() {
@@ -411,10 +425,10 @@ impl Scene {
     pub fn new(project: &Project) -> Self {
         let mut scene = Self::bare();
         scene.board = project.board;
-        if scene.is_alone() {
-            scene.seated(project.board);
+        if project.board.package().drawing.is_some() {
+            scene.of_folder(project.board);
             scene.fixed.retain(|(thing, _)| *thing == Thing::Breadboard);
-            scene.fixed.extend(seated(project.board));
+            scene.fixed.extend(of_folder(project.board));
         } else {
             scene.board();
         }
@@ -447,20 +461,37 @@ impl Scene {
         self.board.is_on_breadboard()
     }
 
+    /// Where a board that is beside the breadboard starts: 0 for an Uno, and
+    /// less for one that is wider.
+    pub(crate) fn left(&self) -> f32 {
+        beside(self.board, [0, 0]).x
+    }
+
     /// The view that takes in the boards, for a picture `aspect` times as wide
     /// as tall.
     pub fn view(&self, aspect: f32) -> Camera {
         if self.is_alone() {
-            Camera::on_breadboard(aspect)
-        } else {
-            Camera::whole(aspect)
+            return Camera::on_breadboard(aspect);
         }
+        let whole = Camera::whole(aspect);
+        if self.left() < 0.0 {
+            // Halfway between its left and the right of the breadboard.
+            let target = whole.target + Vec3::X * self.left() / 2.0;
+            let distance = whole.distance * (1.0 - self.left() / BREADBOARD_SIZE.0 / 2.0);
+            return Camera {
+                target,
+                distance,
+                ..whole
+            };
+        }
+        whole
     }
 
     /// Draws a part of a project where it is, or where it stands.
     fn put(&mut self, n: usize, part: &Part, stand: Option<Vec3>) {
         if !part.is_loose() {
-            let holes: Vec<Vec3> = part.legs.iter().map(|leg| terminal(*leg)).collect();
+            let on = self.board;
+            let holes: Vec<Vec3> = part.legs.iter().map(|leg| place_on(on, *leg)).collect();
             self.facing = part.turn;
             self.part(part.kind, &holes, stand);
             return;
@@ -574,7 +605,7 @@ impl Scene {
         let hole = (thing == Thing::Breadboard && point.y > BREADBOARD_TOP - 0.1)
             .then(|| hole_at(point))
             .flatten();
-        let screw = (thing == Thing::Board && !self.is_alone())
+        let screw = (thing == Thing::Board && self.board.package().drawing.is_none())
             .then(|| {
                 let near = |(x, y): &(f32, f32)| board(*x, *y).distance(point) < SCREW;
                 SCREWS.iter().position(near)
@@ -656,7 +687,7 @@ impl Scene {
         if !self.is_alone() {
             all.push(Body {
                 // With its sockets, that stick out.
-                min: Vec3::new(-7.0, 0.0, 0.0),
+                min: Vec3::new(self.left() - 7.0, 0.0, 0.0),
                 max: Vec3::new(BOARD.0, 20.0, BOARD.1),
             });
         }
@@ -1025,22 +1056,21 @@ fn fixed() -> Vec<(Thing, Body)> {
     ] {
         all.push((Thing::OtherPin(name), around(board(x, y), pin)));
     }
-    for name in board_pins() {
-        let foot = terminal(name).with_y(BOARD_TOP);
-        all.push((Thing::Pin(name), around(foot, pin)));
+    for (name, top) in board_pins(Board::default()) {
+        all.push((Thing::Pin(name), around(top.with_y(BOARD_TOP), pin)));
     }
     all
 }
 
-/// What there is to point at on a board that stands on the breadboard.
-fn seated(board: Board) -> Vec<(Thing, Body)> {
+/// What there is to point at on a board that is drawn from its folder.
+fn of_folder(board: Board) -> Vec<(Thing, Body)> {
     let package = board.package();
     let top = top_of(board);
     let mut all = Vec::new();
     #[allow(clippy::cast_possible_truncation)]
     let mils = |length: u16| f32::from(length) * 0.0254;
     let half = Vec3::new(mils(package.size[0]), 0.0, mils(package.size[1])) / 2.0;
-    if let Some(middle) = on_standing(board, [0.0; 3]) {
+    if let Some(middle) = on_drawn(board, [0.0; 3]) {
         all.push((
             Thing::Board,
             Body {
@@ -1060,10 +1090,13 @@ fn seated(board: Board) -> Vec<(Thing, Body)> {
             PieceKind::PowerLight => Thing::PowerLed,
             PieceKind::SendsLight => Thing::SerialLed { sends: true },
             PieceKind::HearsLight => Thing::SerialLed { sends: false },
+            PieceKind::PowerJack => Thing::PowerJack,
+            PieceKind::UsbChip => Thing::UsbChip,
+            PieceKind::Regulator => Thing::Regulator,
         };
         #[allow(clippy::cast_possible_truncation)]
         let room = Vec3::from(piece.room.map(|side| side as f32));
-        let foot = on_standing(board, piece.at);
+        let foot = on_drawn(board, piece.at);
         all.extend(foot.map(|foot| {
             let body = Body {
                 min: foot - room.with_y(0.0),
@@ -1072,18 +1105,34 @@ fn seated(board: Board) -> Vec<(Thing, Body)> {
             (thing, body)
         }));
     }
+    if !board.is_on_breadboard() {
+        let half = Vec3::new(1.27, 0.0, 1.27);
+        all.extend(package.pins.iter().map(|pin| {
+            let foot = beside(board, pin.at);
+            let body = Body {
+                min: foot - half,
+                max: (foot + half).with_y(HEADER_TOP),
+            };
+            (named(pin), body)
+        }));
+    }
     // The end of each pin, where it comes through.
     let eye = Vec3::new(1.1, 0.0, 1.1);
     for (pin, hole) in board.stands_in() {
-        let used = Terminal::parse(&pin.name).filter(|_| pin.is_used());
         let foot = terminal(hole) + Vec3::Y * top;
         let body = Body {
             min: foot - eye,
             max: foot + eye + Vec3::Y * 0.9,
         };
-        all.push((used.map_or(Thing::OtherPin(&pin.name), Thing::Pin), body));
+        all.push((named(pin), body));
     }
     all
+}
+
+/// A pin of a board, which a project can use or not.
+fn named(pin: &'static BoardPin) -> Thing {
+    let used = Terminal::parse(&pin.name).filter(|_| pin.is_used());
+    used.map_or(Thing::OtherPin(&pin.name), Thing::Pin)
 }
 
 /// The light of an LED, linear.
@@ -1379,6 +1428,42 @@ mod tests {
         let beside = Vec3::new(30.0, 0.0, 25.0);
         assert!(scene.pick(&down(beside)).is_none());
         assert!(scene.extent().min.x > 80.0);
+    }
+
+    #[test]
+    fn a_mega_is_beside_the_breadboard_and_wider_than_an_uno() {
+        let on = Board::named("mega").unwrap();
+        let project = Project::empty("Mega", "main.c").on(on);
+        let scene = Scene::new(&project);
+        let board = scene.body(Thing::Board).unwrap();
+        assert!((board.max.x - BOARD.0).abs() < 0.1, "{board:?}");
+        assert!((board.min.x + 33.0).abs() < 0.1, "{board:?}");
+        assert!((board.max.y - BOARD_TOP).abs() < 0.01);
+        assert!(crate::standing(on).is_none(), "nothing is under it");
+        // Each pin is where a wire goes to, and is the one that is seen there.
+        for pin in on.takes() {
+            let at = scene.place(*pin);
+            assert!((at.y - HEADER_TOP).abs() < 0.01, "{pin}");
+            let seen = scene.pick(&down(at)).map(|(thing, _)| thing);
+            assert_eq!(seen, Some(Thing::Pin(*pin)));
+        }
+        assert_eq!(scene.board_pins().count(), on.package().pins.len());
+        // What is over the board is over none of its pins, nor in another.
+        let small = scene.fixed.iter();
+        let small: Vec<_> = small
+            .filter(|(thing, _)| !matches!(thing, Thing::Board | Thing::Breadboard))
+            .collect();
+        for (n, (thing, body)) in small.iter().enumerate() {
+            for (other, and) in &small[n + 1..] {
+                let deep = body.max.min(and.max) - body.min.max(and.min);
+                assert!(deep.min_element() < 0.01, "{thing:?} {other:?}");
+            }
+        }
+        // It starts more to the left, and the view takes it in.
+        let uno = Scene::new(&Project::empty("Uno", "main.c"));
+        assert_eq!(uno.left(), 0.0);
+        let (near, far) = (uno.view(1.75), scene.view(1.75));
+        assert!(far.distance > near.distance && far.target.x < near.target.x);
     }
 
     #[test]

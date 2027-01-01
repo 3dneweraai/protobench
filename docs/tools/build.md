@@ -36,7 +36,14 @@ given are kept, so a circuit made by hand is changed without being laid again.
 `"board": "nano"` puts it on an Arduino Nano, which stands on the breadboard,
 across the gap, with each of its pins in a column. Pins are named as on the
 Uno, and what goes to one is wired to a hole of its column that is free. Left
-out, the board is the one the project has, or an Uno. With a `board` and no
+out, the board is the one the project has, or an Uno.
+
+`"board": "mega"` puts it on an Arduino Mega 2560, beside the breadboard, with
+pins D0 to D53 and A0 to A15. Its I²C is on D20 and D21 and its SPI on D50 to D53.
+It has another chip: a circuit that goes to it, or comes from it, needs its `code`
+in the same call, to be compiled for that one.
+
+With a `board` and no
 `parts`, the circuit in the file goes to that board as it is joined: every
 part is placed and every wire laid again.
 

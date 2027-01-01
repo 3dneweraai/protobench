@@ -6,6 +6,7 @@ use std::{collections::BTreeMap, sync::LazyLock};
 use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
 use glam::{Vec2, Vec3};
 use protobench_library::{
+    Board, OnDesk,
     drawing::{Drawing, Label, Mark, Rgb},
     our_boards, ours,
 };
@@ -343,11 +344,13 @@ const FREE: [[f32; 4]; 4] = [
 /// Between two of them: each is painted a little past its edges.
 pub(crate) const APART: f32 = 1.0;
 
-/// Each part of ours by its name, and each board that is drawn from its folder,
-/// with what they look like.
+/// Each part of ours by its name, and each board of ours that stands on the
+/// breadboard, with what they look like. What is printed on one that is beside
+/// it takes a sheet of its own: see `sheets`.
 fn drawings() -> impl Iterator<Item = (&'static String, &'static Drawing)> {
     let parts = ours().iter().map(|part| (&part.id, &part.drawing));
-    let boards = our_boards().iter();
+    let is_small = |board: &&Board| matches!(board.stands, OnDesk::Breadboard(_));
+    let boards = our_boards().iter().filter(is_small);
     parts.chain(boards.filter_map(|board| Some((&board.id, board.drawing.as_ref()?))))
 }
 
@@ -800,6 +803,25 @@ mod tests {
             }
         }
         assert!(all.len() > 20);
+    }
+
+    #[test]
+    fn what_is_printed_on_a_board_beside_the_breadboard_is_on_a_sheet() {
+        let drawn = our_boards().iter().filter(|board| board.drawing.is_some());
+        let (on_it, beside): (Vec<_>, Vec<_>) =
+            drawn.partition(|board| matches!(board.stands, OnDesk::Breadboard(_)));
+        assert!(!on_it.is_empty() && !beside.is_empty());
+        assert!(on_it.iter().all(|b| PLACES.contains_key(b.id.as_str())));
+        for board in beside {
+            assert!(!PLACES.contains_key(board.id.as_str()), "{}", board.id);
+            let labels = board
+                .drawing
+                .iter()
+                .flat_map(|drawing| drawing.labels.values());
+            for label in labels {
+                assert!(crate::sheets::label(label, 0.0).is_some(), "{}", board.id);
+            }
+        }
     }
 
     #[test]

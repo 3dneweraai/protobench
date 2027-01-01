@@ -9,7 +9,7 @@ use protobench_project::{Kind, LedColor, Terminal};
 use super::{sx::Sx, *};
 use crate::{
     Area, Flag, Sign, Symbol, What, look, size,
-    tests::{EXAMPLES, kinds, nonsense, on_a_nano},
+    tests::{EXAMPLES, kinds, nonsense, on_a_mega, on_a_nano},
 };
 
 /// A pin, by the reference of its symbol and its number.
@@ -227,6 +227,12 @@ fn joined(project: &Project) -> Nets {
             nets.insert(pins);
         }
     }
+    // With nothing on it, the 5 V of a Mega is still three pins that are one.
+    let five = parts::board_pins(project.board, Terminal::Five);
+    if five.len() > 1 && netlist.of_terminal(Terminal::Five).is_none() {
+        let pins = five.into_iter();
+        nets.insert(pins.map(|pin| ("A1".to_owned(), pin.to_owned())).collect());
+    }
     nets
 }
 
@@ -375,6 +381,7 @@ fn every_board_is_one_of_kicad_and_so_is_each_of_its_pins() {
     for (board, name, pins) in [
         ("uno", "Arduino_UNO_R3", 32),
         ("nano", "Arduino_Nano_v3.x", 30),
+        ("mega", "Arduino_Mega_2560_R3", 86),
     ] {
         let board = Board::named(board).unwrap();
         let entry = parts::board(board).unwrap();
@@ -390,7 +397,7 @@ fn every_board_is_one_of_kicad_and_so_is_each_of_its_pins() {
             let called = line.split('"').nth(1).unwrap();
             let word = match terminal {
                 Terminal::Ground | Terminal::GroundAlso(_) => "GND".to_owned(),
-                Terminal::Five => "+5V".to_owned(),
+                Terminal::Five | Terminal::FiveAlso(_) => "+5V".to_owned(),
                 other => other.to_string(),
             };
             let mut words = called.split('/');
@@ -410,6 +417,33 @@ fn a_circuit_on_a_nano_is_the_same_in_kicad() {
     let found = read(file(&export, ".kicad_sch"));
     let board = ["Arduino_Nano_v3.x", "Module:Arduino_Nano"].map(ToOwned::to_owned);
     assert_eq!(found.parts["A1"], board);
+}
+
+#[test]
+fn a_circuit_on_a_mega_is_the_same_in_kicad() {
+    for seed in 0..60 {
+        let project = nonsense(seed, 1 + usize::try_from(seed).unwrap() % 24);
+        is_sound(&format!("nonsense {seed} on a Mega"), &on_a_mega(project));
+    }
+    let export = export(&on_a_mega(nonsense(7, 5))).unwrap();
+    let found = read(file(&export, ".kicad_sch"));
+    let footprint = "Protobench:Arduino_Mega_2560_R3_Shield";
+    let board = ["Arduino_Mega_2560_R3", footprint].map(ToOwned::to_owned);
+    assert_eq!(found.parts["A1"], board);
+    // Each pad is under the pin of the board with its number.
+    let text = file(&export, "Arduino_Mega_2560_R3_Shield.kicad_mod");
+    for (terminal, number) in parts::numbers(Board::named("mega").unwrap()) {
+        let pin = Board::named("mega").unwrap();
+        let [x, y] = pin.package().pin(&terminal.to_string()).unwrap().at;
+        let mm = |mils: u16, from: f64| (f64::from(mils) - from) * 0.0254;
+        let (right, down) = (mm(x, 1100.0), -mm(y, 100.0));
+        let own = format!("(pad \"{number}\" ");
+        let pad = text.lines().find(|line| line.contains(&own)).unwrap();
+        let at = pad.split("(at ").nth(1).unwrap().split(')').next().unwrap();
+        let at: Vec<f64> = at.split(' ').map(|n| n.parse().unwrap()).collect();
+        let off = (at[0] - right).abs().max((at[1] - down).abs());
+        assert!(off < 0.01, "{terminal}: {pad}");
+    }
 }
 
 #[test]

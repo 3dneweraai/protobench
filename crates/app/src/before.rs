@@ -267,7 +267,7 @@ impl App {
     }
 
     /// Who changed something, and to what. The bench is right before that.
-    fn written(&self, name: &str, mark: &Mark) -> String {
+    fn written(&self, name: &str, mark: &Mark<u32>) -> String {
         let map = self.sim.debug.map.as_deref();
         let values = self.sim.chip().and_then(|chip| {
             let (from, _) = place_of(name, chip, map)?;
@@ -288,7 +288,7 @@ impl App {
 
     /// Where in the program an instruction is: the line and the function when
     /// the source is known.
-    fn whereabouts_of(&self, address: u16) -> String {
+    fn whereabouts_of(&self, address: u32) -> String {
         let place = self.sim.debug.map.as_ref().map(|map| map.place(address));
         let (line, function) = place.map_or((None, None), |place| (place.line, place.function));
         let said = match line {

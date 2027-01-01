@@ -103,12 +103,20 @@ impl Finding {
             is_one: pins.len() == 1,
             parts: listed(&names, pick),
             pins: listed(&pins, pick),
+            bus: project.board.two_wire().map(|at| at.to_string()),
             fighting: self.fighting(names, pins),
             generators: self.generators(project),
         };
         Words {
             what: about.what(),
-            why: fill(about.why(), &[("ends", &self.ends(pick))]),
+            why: fill(
+                about.why(),
+                &[
+                    ("ends", &self.ends(pick)),
+                    ("sda", &about.bus[0]),
+                    ("scl", &about.bus[1]),
+                ],
+            ),
             cure: about.cure(),
         }
     }
@@ -173,6 +181,8 @@ struct About {
     is_one: bool,
     parts: String,
     pins: String,
+    /// Where the board has its I²C.
+    bus: [String; 2],
     fighting: Vec<String>,
     generators: Vec<String>,
 }
@@ -188,7 +198,12 @@ impl About {
         portuguese: &'static str,
         more: &[(&str, &str)],
     ) -> String {
-        let mut all = vec![("part", self.parts.as_str()), ("pins", self.pins.as_str())];
+        let mut all = vec![
+            ("part", self.parts.as_str()),
+            ("pins", self.pins.as_str()),
+            ("sda", self.bus[0].as_str()),
+            ("scl", self.bus[1].as_str()),
+        ];
         all.extend_from_slice(more);
         fill((self.pick)(english, portuguese), &all)
     }
@@ -367,8 +382,8 @@ impl About {
                 "{part} está com SDA e SCL trocados.",
             ),
             Trouble::OffBus { is_swapped: false } => self.say(
-                "SDA and SCL of {part} are not on A4 and A5.",
-                "O SDA e o SCL de {part} não estão no A4 e no A5.",
+                "SDA and SCL of {part} are not on {sda} and {scl}.",
+                "O SDA e o SCL de {part} não estão no {sda} e no {scl}.",
             ),
             Trouble::UnfedRail { plus: true } => self.say(
                 "Nothing takes 5V to the red rail, and there is something on it: {part}.",
@@ -564,9 +579,10 @@ impl About {
                  chega: {ends}. A peça pode ter sido tirada, ou estar na fileira do lado.",
             ),
             Trouble::OffBus { .. } => (
-                "The board talks to a display like this by two pins only: A4 is SDA, and A5 is SCL.",
-                "A placa só conversa com um display desses por dois pinos: o A4 é o SDA, e o A5 é \
-                 o SCL.",
+                "The board talks to a display like this by two pins only: {sda} is SDA, \
+                 and {scl} is SCL.",
+                "A placa só conversa com um display desses por dois pinos: o {sda} é o SDA, \
+                 e o {scl} é o SCL.",
             ),
             Trouble::UnfedRail { .. } => (
                 "The holes of a rail are joined to each other and to nothing else, and the rails at \
@@ -710,8 +726,8 @@ impl About {
                  nada, o fio pode sair.",
             ),
             Trouble::OffBus { .. } => self.say(
-                "Take SDA to A4, and SCL to A5.",
-                "Leve o SDA pro A4, e o SCL pro A5.",
+                "Take SDA to {sda}, and SCL to {scl}.",
+                "Leve o SDA pro {sda}, e o SCL pro {scl}.",
             ),
             Trouble::UnfedRail { plus: true } => self.say(
                 "Take a wire from the 5V of the board to that rail.",
