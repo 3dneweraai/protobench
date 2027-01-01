@@ -11,7 +11,7 @@ use protobench_contracts::{
     TransistorModel, Volt,
 };
 use protobench_core::{Bench, BenchError, EngineId, NetId, PartId, ProbeId};
-use protobench_engine_avr::{Atmega328p, FlashError};
+use protobench_engine_avr::{AnyAvr, FlashError};
 use protobench_library::{Element as Is, How, OPEN};
 use protobench_parts::{
     Asked, Framing, Keys, Knob, Line, Load, Panel, Pixels, Screen, Tone, UsbSerial, Works,
@@ -138,12 +138,12 @@ impl Built {
     }
 
     /// The board's microcontroller, to look inside it.
-    pub fn avr(&self) -> Option<&Atmega328p> {
+    pub fn avr(&self) -> Option<&AnyAvr> {
         self.bench.engine(self.chip)
     }
 
     /// The same, to tell it where to stop.
-    pub fn avr_mut(&mut self) -> Option<&mut Atmega328p> {
+    pub fn avr_mut(&mut self) -> Option<&mut AnyAvr> {
         self.bench.engine_mut(self.chip)
     }
 
@@ -151,7 +151,7 @@ impl Built {
     /// interrupt that comes before it. One that sleeps is waited for, until
     /// it wakes or `most` is over. A stop where it is now is passed.
     pub fn step(&mut self, most: Span) -> Result<(), BenchError> {
-        let cycles = |built: &Self| built.avr().map(Atmega328p::cycles);
+        let cycles = |built: &Self| built.avr().map(AnyAvr::cycles);
         if let Some(chip) = self.avr_mut() {
             chip.pass_stop();
         }
@@ -667,7 +667,8 @@ fn assemble(mut bench: Bench, project: &Project, program: &[u16]) -> Result<Buil
     let on = |terminal: Terminal| nets[&strip(terminal)];
 
     let (volts, ohms) = board.supply();
-    let avr = Atmega328p::new(program, board.clock(), volts).map_err(Problem::Flash)?;
+    let avr = board.chip().with(program, board.clock(), volts);
+    let avr = avr.map_err(Problem::Flash)?;
     let port = avr.serial();
     let chip = bench.add(avr);
     let mut rail = |terminal: Terminal, volts| {

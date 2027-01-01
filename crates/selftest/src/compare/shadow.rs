@@ -1,7 +1,7 @@
 //! Putting `firmware/shadow.S` behind a person's program.
 
 use protobench_contracts::{Span, Time};
-use protobench_engine_avr::{Atmega328p, parse_hex, pb, pc, pd};
+use protobench_engine_avr::{AnyAvr, parse_hex, pb, pc, pd};
 use protobench_project::{Pick, Project, Reads, build};
 
 use crate::{
@@ -156,7 +156,7 @@ pub fn shadow(project: &Project, program: &[u16]) -> Result<Shadow, NoShadow> {
 /// What a program did with a pin, if anything. One it may have looked at with
 /// the rest of its port counts when something is wired to it. Those of a bus
 /// go up and down with every bit, and say nothing by their level.
-fn used(chip: &Atmega328p, number: u8, is_wired: bool) -> Option<Used> {
+fn used(chip: &AnyAvr, number: u8, is_wired: bool) -> Option<Used> {
     let pin = match number {
         0..8 => pd(number.into()),
         8..ANALOG => pb((number - 8).into()),

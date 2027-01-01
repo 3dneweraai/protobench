@@ -254,7 +254,7 @@ impl Analyzer {
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = vec2(5.0, 5.0);
                     let kind = bus.kind;
-                    for (at, (name, is_spare, _)) in bus.lines.iter_mut().zip(kind.lines()) {
+                    for (at, (name, is_spare)) in bus.lines.iter_mut().zip(kind.lines()) {
                         let on = at.and_then(|at| self.lines.iter().position(|l| *l == at));
                         let point = at.map_or("–".to_owned(), |at| name_of(at, sim));
                         let dot = on.map_or(t.ink_faint, |on| color(t, on));

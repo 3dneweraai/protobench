@@ -6,7 +6,7 @@
 
 use protobench_contracts::Time;
 use protobench_core::{BenchError, Moment};
-use protobench_engine_avr::{Atmega328p, Mark, Trail};
+use protobench_engine_avr::{AnyAvr, Mark, Trail};
 
 use super::{Built, Spot, Tape};
 use crate::Terminal;
@@ -20,7 +20,7 @@ const HIGH: f64 = 3.0;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Sought {
     /// Something the chip did.
-    Chip(Trail),
+    Chip(Trail<u32>),
     /// Any of these pins, or of any other points, that went high, went low, or
     /// was let go of.
     Pins(Vec<Terminal>),
@@ -30,7 +30,7 @@ pub enum Sought {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Found {
     /// The instruction. It is found as it begins, with nothing of it done.
-    Chip(Mark),
+    Chip(Mark<u32>),
     /// The change of a point. It is found as it is done.
     Pin {
         /// Which.
@@ -144,7 +144,7 @@ impl Built {
             Sought::Chip(trail) => {
                 self.look_for(Some(trail.clone()));
                 let played = self.play_on(tape, search.until);
-                let mark = self.avr().and_then(Atmega328p::last_mark);
+                let mark = self.avr().and_then(AnyAvr::last_mark);
                 self.look_for(None);
                 played?;
                 mark.map(Found::Chip)
@@ -178,7 +178,7 @@ impl Built {
         Ok(found)
     }
 
-    fn look_for(&mut self, trail: Option<Trail>) {
+    fn look_for(&mut self, trail: Option<Trail<u32>>) {
         if let Some(chip) = self.avr_mut() {
             chip.look_for(trail);
         }

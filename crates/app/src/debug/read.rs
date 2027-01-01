@@ -1,6 +1,6 @@
 //! A value of the program or of the chip, by the name a person gives it.
 
-use protobench_engine_avr::register_name;
+use protobench_engine_avr::Model;
 
 use super::{Held, Kind, Map, Space, Variable};
 
@@ -44,7 +44,7 @@ enum Of {
     Sp,
     Sreg,
     /// So many bytes from an address on.
-    Bytes(Memory, u16, u16),
+    Bytes(Memory, u32, u16),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,25 +55,20 @@ enum Memory {
 }
 
 /// A number, in the way C writes it: `0x100`, `0b1010` or `256`.
-fn number(text: &str) -> Option<u16> {
+fn number(text: &str) -> Option<u32> {
     let text = text.trim();
     let lower = text.to_ascii_lowercase();
     if let Some(hex) = lower.strip_prefix("0x") {
-        u16::from_str_radix(hex, 16).ok()
+        u32::from_str_radix(hex, 16).ok()
     } else if let Some(bits) = lower.strip_prefix("0b") {
-        u16::from_str_radix(bits, 2).ok()
+        u32::from_str_radix(bits, 2).ok()
     } else {
         text.parse().ok()
     }
 }
 
-/// The registers of the I/O, by address.
-fn registers() -> impl Iterator<Item = (u16, &'static str)> {
-    (0x20..0x100).filter_map(|at| Some((at, register_name(at)?)))
-}
-
 /// What of the chip has this name, if anything.
-fn of_chip(what: &str) -> Option<Of> {
+fn of_chip(model: Model, what: &str) -> Option<Of> {
     let upper = what.trim().to_ascii_uppercase();
     match upper.as_str() {
         "PC" => return Some(Of::Pc),
@@ -89,7 +84,7 @@ fn of_chip(what: &str) -> Option<Of> {
     {
         return Some(Of::Register(n));
     }
-    let named = |name: &str| registers().find(|(_, known)| *known == name);
+    let named = |name: &str| model.registers().find(|(_, known)| *known == name);
     if let Some((at, _)) = named(&upper) {
         return Some(Of::Io(at));
     }
@@ -108,7 +103,8 @@ fn of_chip(what: &str) -> Option<Of> {
         Some((at, count)) => (number(at)?, number(count)?),
         None => (number(rest)?, 1),
     };
-    Some(Of::Bytes(memory, at, count.clamp(1, BYTES)))
+    let count = u16::try_from(count).unwrap_or(BYTES).clamp(1, BYTES);
+    Some(Of::Bytes(memory, at, count))
 }
 
 /// A byte with its bits, for a register whose bits mean something each.
@@ -126,18 +122,19 @@ pub(crate) fn flags(sreg: u8) -> String {
 }
 
 /// A byte of one of the memories of the chip.
-fn byte(chip: &impl Held, memory: Memory, at: u16) -> Option<u8> {
+fn byte(chip: &impl Held, memory: Memory, at: u32) -> Option<u8> {
+    let near = u16::try_from(at);
     match memory {
-        Memory::Data => chip.data(at),
+        Memory::Data => chip.data(near.ok()?),
         Memory::Flash => chip.flash(at),
-        Memory::Eeprom => chip.eeprom(at),
+        Memory::Eeprom => chip.eeprom(near.ok()?),
     }
 }
 
 /// Bytes as a listing: sixteen to a line, with the address before them and
 /// their letters after.
-pub(crate) fn listing(bytes: &[(u16, u8)]) -> String {
-    let line = |row: &[(u16, u8)]| {
+pub(crate) fn listing(bytes: &[(u32, u8)]) -> String {
+    let line = |row: &[(u32, u8)]| {
         let numbers: Vec<String> = row.iter().map(|(_, b)| format!("{b:02x}")).collect();
         let letter = |b: u8| {
             if (b' '..=b'~').contains(&b) {
@@ -172,7 +169,7 @@ impl Of {
                     let at = at.checked_add(n)?;
                     Some((at, byte(chip, memory, at)?))
                 };
-                let bytes: Vec<(u16, u8)> = (0..count).map_while(read).collect();
+                let bytes: Vec<(u32, u8)> = (0..count.into()).map_while(read).collect();
                 match bytes[..] {
                     [] => return None,
                     [(_, one)] => format!("{one:#04x} ({one})"),
@@ -203,7 +200,7 @@ fn cut(what: &str) -> Option<(&str, Vec<Part<'_>>)> {
             rest = after;
         } else {
             let (place, after) = rest.strip_prefix('[')?.split_once(']')?;
-            parts.push(Part::Place(number(place)?));
+            parts.push(Part::Place(u16::try_from(number(place)?).ok()?));
             rest = after;
         }
     }
@@ -218,11 +215,14 @@ impl Variable {
 
     fn value_at(kind: &Kind, space: Space, chip: &impl Held) -> String {
         let ram = |at| chip.data(at);
-        let of = |memory: Memory, at: u16| kind.value(at, &|at| byte(chip, memory, at), &ram);
+        let of = |memory: Memory, at: u32| {
+            let read = |far: u16| byte(chip, memory, at + u32::from(far));
+            kind.value(0, &read, &ram)
+        };
         match space {
-            Space::Ram(at) => of(Memory::Data, at),
+            Space::Ram(at) => of(Memory::Data, at.into()),
             Space::Flash(at) => of(Memory::Flash, at),
-            Space::Eeprom(at) => of(Memory::Eeprom, at),
+            Space::Eeprom(at) => of(Memory::Eeprom, at.into()),
             Space::Constant(value) => {
                 let bytes = value.to_le_bytes();
                 let read = |at: u16| bytes.get(usize::from(at)).copied();
@@ -251,7 +251,7 @@ impl Variable {
         }
         let space = match self.space {
             Space::Ram(at) => Space::Ram(at.checked_add(far)?),
-            Space::Flash(at) => Space::Flash(at.checked_add(far)?),
+            Space::Flash(at) => Space::Flash(at.checked_add(far.into())?),
             Space::Eeprom(at) => Space::Eeprom(at.checked_add(far)?),
             Space::Constant(value) => Space::Constant(value),
         };
@@ -261,7 +261,7 @@ impl Variable {
 
 /// The variable of a name. Of those with the same one: that of the function
 /// asked for, or else of the one the program is in, or of none.
-fn named<'m>(map: &'m Map, of: Option<&str>, name: &str, pc: u16) -> Option<&'m Variable> {
+fn named<'m>(map: &'m Map, of: Option<&str>, name: &str, pc: u32) -> Option<&'m Variable> {
     let here = map.place(pc).function;
     let rank = |v: &&Variable| {
         let is_near = v.of.is_some() && v.of == here;
@@ -290,10 +290,10 @@ pub(crate) fn place_of(what: &str, chip: &impl Held, map: Option<&Map>) -> Optio
             _ => None,
         };
     }
-    match of_chip(what)? {
+    match of_chip(chip.model(), what)? {
         Of::Register(at) | Of::Io(at) => Some((at, 1)),
         Of::Pair(at) | Of::Wide(at) => Some((at, 2)),
-        Of::Bytes(Memory::Data, at, count) => Some((at, count)),
+        Of::Bytes(Memory::Data, at, count) => Some((u16::try_from(at).ok()?, count)),
         Of::Sreg => Some((0x5f, 1)),
         Of::Sp => Some((0x5d, 2)),
         Of::Pc | Of::Bytes(..) => None,
@@ -328,7 +328,7 @@ impl Reading {
                 }
             }
         }
-        let found = of_chip(what).ok_or(why)?;
+        let found = of_chip(chip.model(), what).ok_or(why)?;
         let value = found.read(chip).ok_or(Unread::NoPart)?;
         Ok(Self {
             name: what.to_owned(),
@@ -341,6 +341,10 @@ impl Reading {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn of_chip(what: &str) -> Option<Of> {
+        super::of_chip(Model::Atmega328p, what)
+    }
 
     #[test]
     fn a_name_is_found_among_what_the_chip_has() {
@@ -360,6 +364,17 @@ mod tests {
         );
         assert_eq!(of_chip("eeprom:3"), Some(Of::Bytes(Memory::Eeprom, 3, 1)));
         assert_eq!(of_chip("count"), None);
+        // The larger chip has more of them, and more flash than 16 bits reach.
+        let mega = |what: &str| super::of_chip(Model::Atmega2560, what);
+        assert_eq!(
+            [of_chip("PORTL"), mega("PORTL")],
+            [None, Some(Of::Io(0x10b))]
+        );
+        assert_eq!(mega("TCNT5"), Some(Of::Wide(0x124)));
+        assert_eq!(
+            mega("flash:0x20000:2"),
+            Some(Of::Bytes(Memory::Flash, 0x2_0000, 2))
+        );
     }
 
     #[test]
@@ -388,7 +403,7 @@ mod tests {
 
     #[test]
     fn bytes_are_listed_sixteen_to_a_line() {
-        let bytes: Vec<(u16, u8)> = (0x100..0x112).zip(b'A'..).collect();
+        let bytes: Vec<(u32, u8)> = (0x100..0x112).zip(b'A'..).collect();
         let told = listing(&bytes);
         let mut lines = told.lines();
         assert_eq!(
