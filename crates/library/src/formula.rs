@@ -42,6 +42,7 @@ enum Joins {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Function {
     Sqrt,
+    Log10,
     Exp,
     Pow,
     Min,
@@ -87,7 +88,29 @@ impl Formula {
     }
 }
 
+impl Formula {
+    /// The settings it is worked out from.
+    pub(crate) fn names(&self) -> impl Iterator<Item = &str> {
+        let mut names = Vec::new();
+        self.0.names(&mut names);
+        names.into_iter()
+    }
+}
+
 impl Term {
+    fn names<'a>(&'a self, all: &mut Vec<&'a str>) {
+        match self {
+            Self::Number(_) => {}
+            Self::Setting(name) => all.push(name),
+            Self::Minus(term) => term.names(all),
+            Self::Two(_, both) => {
+                both.0.names(all);
+                both.1.names(all);
+            }
+            Self::Call(_, given) => given.iter().for_each(|term| term.names(all)),
+        }
+    }
+
     fn with(&self, settings: &[Setting]) -> f64 {
         match self {
             Self::Number(number) => *number,
@@ -111,6 +134,7 @@ impl Term {
                 let of = |n: usize| given.get(n).map_or(f64::NAN, |term| term.with(settings));
                 match function {
                     Function::Sqrt => libm::sqrt(of(0)),
+                    Function::Log10 => libm::log10(of(0)),
                     Function::Exp => libm::exp(of(0)),
                     Function::Pow => libm::pow(of(0), of(1)),
                     Function::Min => libm::fmin(of(0), of(1)),
@@ -204,6 +228,7 @@ impl Reader<'_> {
         }
         let (function, takes) = match name.as_str() {
             "sqrt" => (Function::Sqrt, 1),
+            "log10" => (Function::Log10, 1),
             "exp" => (Function::Exp, 1),
             "pow" => (Function::Pow, 2),
             "min" => (Function::Min, 2),
@@ -251,6 +276,12 @@ impl Reader<'_> {
         self.left = left;
         read.map(Term::Number)
             .ok_or_else(|| format!("`{number}` is no number"))
+    }
+}
+
+impl From<f64> for Formula {
+    fn from(number: f64) -> Self {
+        Self(Term::Number(number))
     }
 }
 

@@ -2,17 +2,20 @@
 //! the left, the legs on the right, and between them the wires, with what has
 //! to be in line with them or across them.
 //!
-//! What goes where is said once, in [`scheme`], and one routine draws them
-//! all, so that they are read the same way.
+//! What goes where is said in the folder of each part, and one routine draws
+//! them all, so that they are read the same way.
 
 use eframe::egui::{
     self, Align2, Color32, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, TextureId, Ui,
     Vec2, pos2, vec2,
 };
-use protobench_project::Kind;
+use protobench_project::{
+    Kind,
+    guide::{Bit, Pin, Row, Way, Wiring},
+};
 
 use crate::{
-    guide::Words,
+    guide::{Words, words_of},
     panels::portrait,
     text::tr,
     theme::{self, Tokens},
@@ -31,397 +34,63 @@ const HEAD: f32 = 52.0;
 /// How far the coil of a motor needs over its wire, for the diode.
 const OVER: f32 = 14.0;
 
-/// Where a wire comes from on the Uno.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Pin {
-    Five,
-    Ground,
-    Digital(u8),
-    Pwm(u8),
-    Analog(u8),
-    Sda,
-    Scl,
-}
-
-impl Pin {
-    /// What is written beside it on the board.
-    fn label(self) -> String {
-        match self {
-            Self::Five => "5V".to_owned(),
-            Self::Ground => "GND".to_owned(),
-            Self::Digital(n) => n.to_string(),
-            Self::Pwm(n) => format!("~{n}"),
-            Self::Analog(n) => format!("A{n}"),
-            Self::Sda => "A4".to_owned(),
-            Self::Scl => "A5".to_owned(),
-        }
-    }
-
-    /// Which sort of pin it is, when that matters.
-    fn sort(self) -> &'static str {
-        match self {
-            Self::Five | Self::Ground => "",
-            Self::Digital(_) => "digital",
-            Self::Pwm(_) => "PWM",
-            Self::Analog(_) => tr("analog", "analógico"),
-            Self::Sda => "SDA",
-            Self::Scl => "SCL",
-        }
-    }
-
-    fn ink(self, t: Tokens) -> Color32 {
-        match self {
-            Self::Five => t.danger,
-            Self::Ground => t.ink_dim,
-            _ => t.accent,
-        }
+/// What is written beside a pin on the board.
+fn label(pin: Pin) -> String {
+    match pin {
+        Pin::Five => "5V".to_owned(),
+        Pin::Ground => "GND".to_owned(),
+        Pin::Digital(n) => n.to_string(),
+        Pin::Pwm(n) => format!("~{n}"),
+        Pin::Analog(n) => format!("A{n}"),
+        Pin::Sda => "A4".to_owned(),
+        Pin::Scl => "A5".to_owned(),
     }
 }
 
-/// What a wire goes through, or what joins two of them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Bit {
-    /// A resistor, and its value.
-    Resistor(&'static str),
-    /// A light, the current going to the left: to the board.
-    Led,
-    /// A motor with its diode around it, the band to the left.
-    Load,
-    /// A motor alone.
-    Motor,
-    /// A diode, the band up.
-    Diode,
-    /// Nothing: a wire.
-    Wire,
-}
-
-impl Bit {
-    /// The room it takes along the wire.
-    fn long(self) -> f32 {
-        match self {
-            Self::Resistor(_) => 26.0,
-            Self::Led | Self::Diode => 12.0,
-            Self::Load | Self::Motor => 20.0,
-            Self::Wire => 0.0,
-        }
-    }
-
-    fn told(self) -> String {
-        match self {
-            Self::Resistor(value) => format!("{} {value}", tr("resistor of", "resistor de")),
-            Self::Led => "LED".to_owned(),
-            Self::Load => tr("motor with a diode across it", "motor com um diodo junto").to_owned(),
-            Self::Motor => "motor".to_owned(),
-            Self::Diode => tr("diode", "diodo").to_owned(),
-            Self::Wire => tr("wire", "fio").to_owned(),
-        }
+/// Which sort of pin it is, when that matters.
+fn sort(pin: Pin) -> &'static str {
+    match pin {
+        Pin::Five | Pin::Ground => "",
+        Pin::Digital(_) => "digital",
+        Pin::Pwm(_) => "PWM",
+        Pin::Analog(_) => tr("analog", "analógico"),
+        Pin::Sda => "SDA",
+        Pin::Scl => "SCL",
     }
 }
 
-/// Which way a row goes from the board to the part.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Way {
-    /// From a pin to a leg.
-    Straight,
-    /// From the collector of a transistor to a leg.
-    Collector,
-    /// From a pin to the base of that transistor.
-    Base,
-    /// From its emitter back to the board.
-    Emitter,
-}
-
-/// One wire.
-#[derive(Debug, Clone, Copy)]
-struct Row {
-    way: Way,
-    pin: Option<Pin>,
-    through: &'static [Bit],
-    /// The legs it goes to. None when it only goes to what joins it to the
-    /// row by it.
-    legs: &'static [&'static str],
-}
-
-/// How a part is wired.
-#[derive(Debug, Clone)]
-struct Scheme {
-    rows: Vec<Row>,
-    /// What joins a row to the next one.
-    across: Vec<(usize, Bit)>,
-    note: Option<Words>,
-}
-
-fn row(pin: Pin, legs: &'static [&'static str]) -> Row {
-    through(pin, &[], legs)
-}
-
-fn through(pin: Pin, through: &'static [Bit], legs: &'static [&'static str]) -> Row {
-    Row {
-        way: Way::Straight,
-        pin: Some(pin),
-        through,
-        legs,
+fn ink(pin: Option<Pin>, t: Tokens) -> Color32 {
+    match pin {
+        Some(Pin::Five) => t.danger,
+        None | Some(Pin::Ground) => t.ink_dim,
+        Some(_) => t.accent,
     }
 }
 
-/// The three rows of a transistor that lets pin 3 turn on what is between
-/// 5 V and that leg.
-fn driven(leg: &'static [&'static str]) -> [Row; 3] {
-    let row = |way, pin, through, legs| Row {
-        way,
-        pin,
-        through,
-        legs,
-    };
-    [
-        row(Way::Collector, None, &[], leg),
-        row(
-            Way::Base,
-            Some(Pin::Digital(3)),
-            &[Bit::Resistor("1 kΩ")],
-            &[],
-        ),
-        row(Way::Emitter, Some(Pin::Ground), &[], &[]),
-    ]
+/// The room it takes along the wire.
+fn long(bit: &Bit) -> f32 {
+    match bit {
+        Bit::Resistor(_) => 26.0,
+        Bit::Led | Bit::Diode => 12.0,
+        Bit::Load | Bit::Motor => 20.0,
+        Bit::Wire => 0.0,
+    }
 }
 
-/// The two wires of power and the two of I²C.
-fn bus() -> Vec<Row> {
-    vec![
-        row(Pin::Five, &["VCC"]),
-        row(Pin::Ground, &["GND"]),
-        row(Pin::Sda, &["SDA"]),
-        row(Pin::Scl, &["SCL"]),
-    ]
+fn bit_told(bit: &Bit) -> String {
+    match bit {
+        Bit::Resistor(value) => format!("{} {value}", tr("resistor of", "resistor de")),
+        Bit::Led => "LED".to_owned(),
+        Bit::Load => tr("motor with a diode across it", "motor com um diodo junto").to_owned(),
+        Bit::Motor => "motor".to_owned(),
+        Bit::Diode => tr("diode", "diodo").to_owned(),
+        Bit::Wire => tr("wire", "fio").to_owned(),
+    }
 }
-
-/// A resistor in line with each of the colors, or of the bars.
-const EACH: &[Bit] = &[Bit::Resistor("220 Ω")];
 
 /// How each part is wired, for the sketch that `guide` has of it.
-fn scheme(kind: Kind) -> Scheme {
-    use Pin::{Analog, Digital, Five, Ground, Pwm};
-    let plain = |rows: Vec<Row>| Scheme {
-        rows,
-        across: Vec::new(),
-        note: None,
-    };
-    match kind {
-        Kind::Resistor { .. } => Scheme {
-            note: Some([
-                "In line with the LED: the current that goes through one goes through the other.",
-                "Em série com o LED: a corrente que passa num passa no outro.",
-            ]),
-            ..plain(vec![
-                row(Digital(8), &["1"]),
-                through(Ground, &[Bit::Led], &["2"]),
-            ])
-        },
-        Kind::Led { .. } => Scheme {
-            note: Some(["The longer leg is the +.", "A perna mais comprida é o +."]),
-            ..plain(vec![through(Digital(8), EACH, &["+"]), row(Ground, &["-"])])
-        },
-        Kind::Button | Kind::Switch { .. } => Scheme {
-            note: Some([
-                "With INPUT_PULLUP, the resistor it needs is inside the chip.",
-                "Com INPUT_PULLUP, o resistor necessário já está dentro do chip.",
-            ]),
-            ..plain(vec![row(Digital(2), &["1"]), row(Ground, &["2"])])
-        },
-        Kind::Potentiometer { .. } => plain(vec![
-            row(Five, &["2"]),
-            row(Analog(0), &["OUT"]),
-            row(Ground, &["1"]),
-        ]),
-        Kind::Capacitor { .. } => Scheme {
-            rows: vec![
-                through(Digital(8), &[Bit::Resistor("10 kΩ")], &["1"]),
-                row(Analog(0), &[]),
-                row(Ground, &["2"]),
-            ],
-            across: vec![(0, Bit::Wire)],
-            note: Some([
-                "To absorb noise, it goes from 5 V to GND, close to the chip, with no resistor.",
-                "Pra absorver ruído, vai do 5 V ao GND, perto do chip, sem resistor.",
-            ]),
-        },
-        Kind::Electrolytic { .. } => Scheme {
-            rows: vec![
-                through(Pwm(9), &[Bit::Resistor("10 kΩ")], &["+"]),
-                row(Analog(1), &[]),
-                row(Ground, &["-"]),
-            ],
-            across: vec![(0, Bit::Wire)],
-            note: Some([
-                "The stripe marks the −. To steady a supply, + goes to 5 V and − to GND.",
-                "A faixa marca o −. Pra firmar a alimentação, o + vai no 5 V e o − no GND.",
-            ]),
-        },
-        Kind::Diode => {
-            let [collector, base, emitter] = driven(&["+"]);
-            Scheme {
-                rows: vec![row(Five, &["-"]), collector, base, emitter],
-                across: vec![(0, Bit::Motor)],
-                note: Some([
-                    "Across the motor, with the band on the side of the 5 V.",
-                    "Junto do motor, com a faixa do lado do 5 V.",
-                ]),
-            }
-        }
-        Kind::Transistor => Scheme {
-            note: Some([
-                "What it controls goes between 5 V and C. Here, a motor with its diode.",
-                "O que ele controla vai entre o 5 V e o C. Aqui, um motor com o diodo dele.",
-            ]),
-            ..plain(vec![
-                through(Five, &[Bit::Load], &["C"]),
-                through(Digital(3), &[Bit::Resistor("1 kΩ")], &["B"]),
-                row(Ground, &["E"]),
-            ])
-        },
-        Kind::Motor => {
-            let [collector, base, emitter] = driven(&["2"]);
-            Scheme {
-                rows: vec![row(Five, &["1"]), collector, base, emitter],
-                across: vec![(0, Bit::Diode)],
-                note: Some([
-                    "The pin controls the transistor (NPN), and the transistor feeds the motor.",
-                    "O pino controla o transistor (NPN), e o transistor alimenta o motor.",
-                ]),
-            }
-        }
-        Kind::Relay => {
-            let [collector, base, emitter] = driven(&["S2"]);
-            Scheme {
-                rows: vec![
-                    row(Five, &["S1"]),
-                    collector,
-                    base,
-                    emitter,
-                    row(Five, &["COM"]),
-                    through(Ground, &[Bit::Resistor("220 Ω"), Bit::Led], &["NO"]),
-                ],
-                across: vec![(0, Bit::Diode)],
-                note: Some([
-                    "S1 and S2 are the coil. COM and NO are the circuit it turns on: here, an LED.",
-                    "S1 e S2 são a bobina. COM e NO são o circuito que ela liga: aqui, um LED.",
-                ]),
-            }
-        }
-        Kind::LightSensor { .. } | Kind::TemperatureSensor { .. } => Scheme {
-            rows: vec![row(Five, &["1"]), row(Analog(0), &["2"]), row(Ground, &[])],
-            across: vec![(1, Bit::Resistor("10 kΩ"))],
-            note: None,
-        },
-        Kind::DistanceSensor { .. } => plain(vec![
-            row(Five, &["VCC"]),
-            row(Digital(2), &["TRIG"]),
-            row(Digital(3), &["ECHO"]),
-            row(Ground, &["GND"]),
-        ]),
-        Kind::MotionSensor { .. } => plain(vec![
-            row(Five, &["VCC"]),
-            row(Digital(2), &["OUT"]),
-            row(Ground, &["GND"]),
-        ]),
-        Kind::Dht11 { .. } | Kind::Dht22 { .. } => Scheme {
-            rows: vec![
-                row(Five, &["VCC"]),
-                row(Digital(2), &["DATA"]),
-                row(Ground, &["GND"]),
-            ],
-            across: vec![(0, Bit::Resistor("10 kΩ"))],
-            note: Some([
-                "The resistor keeps DATA high while nobody talks: a pull-up.",
-                "O resistor segura o DATA em 5 V enquanto ninguém fala: é um pull-up.",
-            ]),
-        },
-        Kind::RgbLed => plain(vec![
-            through(Pwm(9), EACH, &["R"]),
-            through(Pwm(10), EACH, &["G"]),
-            through(Pwm(11), EACH, &["B"]),
-            row(Ground, &["-"]),
-        ]),
-        Kind::SevenSegment => plain(vec![
-            through(Digital(2), EACH, &["A"]),
-            through(Digital(3), EACH, &["B"]),
-            through(Digital(4), EACH, &["C"]),
-            through(Digital(5), EACH, &["D"]),
-            through(Digital(6), EACH, &["E"]),
-            through(Digital(7), EACH, &["F"]),
-            through(Digital(8), EACH, &["G"]),
-            row(Ground, &["-"]),
-        ]),
-        Kind::Lcd | Kind::Oled => Scheme {
-            note: Some([
-                "No resistors: the module has its own on SDA and SCL.",
-                "Sem resistores: o módulo já tem os dele no SDA e no SCL.",
-            ]),
-            ..plain(bus())
-        },
-        Kind::Ws2812 => plain(vec![
-            row(Five, &["VCC"]),
-            through(Digital(6), &[Bit::Resistor("470 Ω")], &["DIN"]),
-            row(Ground, &["GND"]),
-        ]),
-        Kind::Buzzer => plain(vec![row(Digital(4), &["+"]), row(Ground, &["-"])]),
-        Kind::PassiveBuzzer => plain(vec![
-            through(Digital(9), &[Bit::Resistor("100 Ω")], &["+"]),
-            row(Ground, &["-"]),
-        ]),
-        Kind::Servo => plain(vec![
-            row(Five, &["VCC"]),
-            row(Digital(9), &["SIG"]),
-            row(Ground, &["GND"]),
-        ]),
-        Kind::Encoder { .. } => Scheme {
-            note: Some([
-                "SW is the push button: set its pin as INPUT_PULLUP.",
-                "O SW é o botão de apertar: configure o pino dele como INPUT_PULLUP.",
-            ]),
-            ..plain(vec![
-                row(Five, &["+"]),
-                row(Digital(2), &["CLK"]),
-                row(Digital(3), &["DT"]),
-                row(Digital(4), &["SW"]),
-                row(Ground, &["GND"]),
-            ])
-        },
-        Kind::Keypad => Scheme {
-            note: Some([
-                "R are the rows and C the columns. No resistors: the pins have theirs.",
-                "R são as linhas e C as colunas. Sem resistores: os pinos têm os deles.",
-            ]),
-            ..plain(vec![
-                row(Digital(9), &["R1"]),
-                row(Digital(8), &["R2"]),
-                row(Digital(7), &["R3"]),
-                row(Digital(6), &["R4"]),
-                row(Digital(5), &["C1"]),
-                row(Digital(4), &["C2"]),
-                row(Digital(3), &["C3"]),
-                row(Digital(2), &["C4"]),
-            ])
-        },
-        Kind::ShiftRegister => Scheme {
-            note: Some([
-                "The last wire is eight: each output has an LED and a resistor of its own.",
-                "O último fio são oito: cada saída tem o seu LED e o seu resistor.",
-            ]),
-            ..plain(vec![
-                row(Digital(11), &["DS"]),
-                row(Digital(13), &["SHCP"]),
-                row(Digital(10), &["STCP"]),
-                row(Five, &["VCC", "MR"]),
-                row(Ground, &["GND", "OE"]),
-                through(
-                    Ground,
-                    &[Bit::Resistor("470 Ω"), Bit::Led],
-                    &["Q0", "Q1", "Q2", "Q3", "Q4", "Q5", "Q6", "Q7"],
-                ),
-            ])
-        },
-    }
+fn scheme(kind: Kind) -> &'static Wiring {
+    &kind.package().guide.wiring
 }
 
 /// A leg as it is written: a hyphen is a minus there.
@@ -430,7 +99,7 @@ fn leg(name: &str) -> &str {
 }
 
 /// The legs one wire goes to, in the room there is for them.
-fn legs(names: &[&str]) -> String {
+fn legs(names: &[String]) -> String {
     match names {
         [] => String::new(),
         [one] => leg(one).to_owned(),
@@ -441,8 +110,8 @@ fn legs(names: &[&str]) -> String {
 
 /// The legs that nothing goes to.
 pub(crate) fn free(kind: Kind) -> Vec<&'static str> {
-    let rows = scheme(kind).rows;
-    let used = |name: &str| rows.iter().any(|row| row.legs.contains(&name));
+    let rows = &scheme(kind).rows;
+    let used = |name: &str| rows.iter().flat_map(|row| &row.legs).any(|leg| leg == name);
     let mut free = Vec::new();
     for &name in kind.legs() {
         if !name.is_empty() && !used(name) && !free.contains(&name) {
@@ -454,35 +123,35 @@ pub(crate) fn free(kind: Kind) -> Vec<&'static str> {
 
 /// What there is to say of the drawing.
 pub(crate) fn note(kind: Kind) -> Option<Words> {
-    scheme(kind).note
+    scheme(kind).note.as_ref().map(words_of)
 }
 
 /// The whole drawing in words, for who does not see it.
 pub(crate) fn told(kind: Kind) -> String {
     let scheme = scheme(kind);
     let mut told = Vec::new();
-    for (n, row) in scheme.rows.iter().enumerate() {
+    for row in &scheme.rows {
         let from = match (row.way, row.pin) {
             (Way::Collector, _) => {
                 tr("collector of a transistor", "coletor de um transistor").to_owned()
             }
-            (_, Some(pin)) => pin.label(),
+            (_, Some(pin)) => label(pin),
             (_, None) => continue,
         };
         let mut line = vec![from];
-        line.extend(row.through.iter().copied().map(Bit::told));
+        line.extend(row.through.iter().map(bit_told));
         match row.way {
             Way::Base => line.push(tr("base of the transistor", "base do transistor").to_owned()),
             Way::Emitter => {
                 line.push(tr("emitter of the transistor", "emissor do transistor").to_owned());
             }
-            Way::Straight | Way::Collector if !row.legs.is_empty() => line.push(legs(row.legs)),
+            Way::Straight | Way::Collector if !row.legs.is_empty() => line.push(legs(&row.legs)),
             Way::Straight | Way::Collector => {}
         }
         let mut line = line.join(" → ");
-        for (_, bit) in scheme.across.iter().filter(|(at, _)| *at == n) {
+        if let Some(bit) = &row.to_next {
             let across = tr("and to the next one", "e ao próximo");
-            line = format!("{line}, {across}: {}", bit.told());
+            line = format!("{line}, {across}: {}", bit_told(bit));
         }
         told.push(line);
     }
@@ -534,7 +203,7 @@ fn value(painter: &egui::Painter, t: Tokens, at: Pos2, align: Align2, text: &str
 }
 
 /// Something in line with a wire.
-fn draw_in_line(painter: &egui::Painter, t: Tokens, middle: Pos2, bit: Bit, wire: Stroke) {
+fn draw_in_line(painter: &egui::Painter, t: Tokens, middle: Pos2, bit: &Bit, wire: Stroke) {
     let right = vec2(1.0, 0.0);
     match bit {
         Bit::Resistor(ohms) => {
@@ -562,10 +231,10 @@ fn draw_in_line(painter: &egui::Painter, t: Tokens, middle: Pos2, bit: Bit, wire
 }
 
 /// Something that joins a wire to the one under it.
-fn draw_across(painter: &egui::Painter, t: Tokens, (top, bottom): (Pos2, Pos2), bit: Bit) {
+fn draw_across(painter: &egui::Painter, t: Tokens, (top, bottom): (Pos2, Pos2), bit: &Bit) {
     let middle = top + (bottom - top) / 2.0;
     let down = vec2(0.0, 1.0);
-    let half = down * bit.long() / 2.0;
+    let half = down * long(bit) / 2.0;
     let wire = Stroke::new(1.5, t.ink_dim);
     painter.line_segment([top, middle - half], wire);
     painter.line_segment([middle + half, bottom], wire);
@@ -605,39 +274,35 @@ fn draw_transistor(painter: &egui::Painter, t: Tokens, middle: Pos2) -> f32 {
 }
 
 /// How far down each wire is, and how tall it all is.
-fn heights(scheme: &Scheme) -> (Vec<f32>, f32) {
+fn heights(scheme: &Wiring) -> (Vec<f32>, f32) {
     let mut at = HEAD;
     let mut all = Vec::new();
-    for (n, row) in scheme.rows.iter().enumerate() {
+    for row in &scheme.rows {
         if row.through.contains(&Bit::Load) {
             at += OVER;
         }
         all.push(at);
-        let joined = |(from, bit): &(usize, Bit)| *from == n && *bit != Bit::Wire;
-        at += if scheme.across.iter().any(joined) {
-            ACROSS
-        } else {
-            PITCH
-        };
+        let is_apart = row.to_next.as_ref().is_some_and(|bit| *bit != Bit::Wire);
+        at += if is_apart { ACROSS } else { PITCH };
     }
     (all, at - PITCH + 20.0)
 }
 
 /// The pin a wire leaves from, and the leg it goes to.
 fn draw_ends(painter: &egui::Painter, t: Tokens, (from, to): (Pos2, Pos2), row: &Row) {
-    let ink = row.pin.map_or(t.ink_dim, |pin| pin.ink(t));
+    let ink = ink(row.pin, t);
     let font = egui::FontId::monospace(11.0);
     if let Some(pin) = row.pin {
         let at = from - vec2(9.0, 0.0);
-        let label = painter.text(at, Align2::RIGHT_CENTER, pin.label(), font.clone(), t.ink);
-        let at = pos2(label.left() - 4.0, from.y);
+        let written = painter.text(at, Align2::RIGHT_CENTER, label(pin), font.clone(), t.ink);
+        let at = pos2(written.left() - 4.0, from.y);
         let small = theme::regular(8.5);
-        painter.text(at, Align2::RIGHT_CENTER, pin.sort(), small, t.ink_faint);
+        painter.text(at, Align2::RIGHT_CENTER, sort(pin), small, t.ink_faint);
         painter.circle_filled(from, 3.0, ink);
     }
     if !row.legs.is_empty() {
         let at = to + vec2(9.0, 0.0);
-        painter.text(at, Align2::LEFT_CENTER, legs(row.legs), font, t.ink);
+        painter.text(at, Align2::LEFT_CENTER, legs(&row.legs), font, t.ink);
         painter.circle_filled(to, 3.0, ink);
     }
 }
@@ -660,7 +325,7 @@ fn draw_blocks(painter: &egui::Painter, t: Tokens, [board, part]: [Rect; 2], pic
 pub(crate) fn draw(ui: &mut Ui, kind: Kind, picture: TextureId) -> Response {
     let t = theme::of(ui);
     let scheme = scheme(kind);
-    let (rows, tall) = heights(&scheme);
+    let (rows, tall) = heights(scheme);
     let size = vec2(ui.available_width().min(420.0), tall);
     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
     let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(rect));
@@ -675,7 +340,7 @@ pub(crate) fn draw(ui: &mut Ui, kind: Kind, picture: TextureId) -> Response {
     let (left, right) = (board.right(), part.left());
     let wide = right - left;
     // Where what goes across is: a resistor has its value beside it.
-    let across = |bit: Bit| match bit {
+    let across = |bit: &Bit| match bit {
         Bit::Resistor(_) => left + wide * 0.56,
         Bit::Wire => left + wide * 0.8,
         _ => right - 18.0,
@@ -689,10 +354,13 @@ pub(crate) fn draw(ui: &mut Ui, kind: Kind, picture: TextureId) -> Response {
 
     for (n, row) in scheme.rows.iter().enumerate() {
         let y = line(n);
-        let ink = row.pin.map_or(t.ink_dim, |pin| pin.ink(t));
+        let ink = ink(row.pin, t);
         let wire = Stroke::new(1.8, ink);
-        let joins = |(at, _): &&(usize, Bit)| *at == n || at + 1 == n;
-        let joined = scheme.across.iter().find(joins).map(|(_, bit)| *bit);
+        // What joins it to the one over it, or to the one under it.
+        let over = n
+            .checked_sub(1)
+            .and_then(|n| scheme.rows[n].to_next.as_ref());
+        let joined = over.or(row.to_next.as_ref());
         let turn = legs_of.unwrap_or(right);
         let (from, to) = match row.way {
             Way::Straight if row.legs.is_empty() => (left, joined.map_or(right, across)),
@@ -702,20 +370,20 @@ pub(crate) fn draw(ui: &mut Ui, kind: Kind, picture: TextureId) -> Response {
             Way::Emitter => (left, turn),
         };
         // The wire, but where something is in line with it.
-        let end = if joined == Some(Bit::Wire) && !row.through.is_empty() {
-            across(Bit::Wire)
+        let end = if joined == Some(&Bit::Wire) && !row.through.is_empty() {
+            across(&Bit::Wire)
         } else {
             to
         };
         let mut x = from;
         let mut place = 0.0;
-        for bit in row.through {
+        for bit in &row.through {
             place += 1.0;
             let many = f32::from(u8::try_from(row.through.len()).unwrap_or(u8::MAX));
             let middle = pos2(from + (end - from) * place / (many + 1.0), y);
-            painter.hline(x..=middle.x - bit.long() / 2.0, y, wire);
-            draw_in_line(&painter, t, middle, *bit, wire);
-            x = middle.x + bit.long() / 2.0;
+            painter.hline(x..=middle.x - long(bit) / 2.0, y, wire);
+            draw_in_line(&painter, t, middle, bit, wire);
+            x = middle.x + long(bit) / 2.0;
         }
         painter.hline(x..=to, y, wire);
         match (row.way, base) {
@@ -729,10 +397,11 @@ pub(crate) fn draw(ui: &mut Ui, kind: Kind, picture: TextureId) -> Response {
         }
         draw_ends(&painter, t, (pos2(left, y), pos2(right, y)), row);
     }
-    for (n, bit) in &scheme.across {
-        let x = across(*bit);
-        let ends = (pos2(x, line(*n)), pos2(x, line(n + 1)));
-        draw_across(&painter, t, ends, *bit);
+    for (n, row) in scheme.rows.iter().enumerate() {
+        let Some(bit) = &row.to_next else { continue };
+        let x = across(bit);
+        let ends = (pos2(x, line(n)), pos2(x, line(n + 1)));
+        draw_across(&painter, t, ends, bit);
         painter.circle_filled(ends.0, 2.6, t.ink_dim);
         painter.circle_filled(ends.1, 2.6, t.ink_dim);
     }
@@ -751,25 +420,27 @@ mod tests {
             let has = kind.legs();
             let scheme = scheme(kind);
             assert!(scheme.rows.len() > 1, "{kind:?}");
-            for name in scheme.rows.iter().flat_map(|row| row.legs) {
+            for name in scheme.rows.iter().flat_map(|row| &row.legs) {
                 // One with no name goes by its place.
                 let place = name.parse::<usize>().ok().and_then(|n| n.checked_sub(1));
                 let unnamed = place.and_then(|n| has.get(n)) == Some(&"");
-                assert!(has.contains(name) || unnamed, "{kind:?} has no {name}");
+                assert!(
+                    has.contains(&name.as_str()) || unnamed,
+                    "{kind:?} has no {name}"
+                );
             }
-            for (at, _) in &scheme.across {
-                assert!(at + 1 < scheme.rows.len(), "{kind:?}");
-            }
+            let last = scheme.rows.last().unwrap();
+            assert_eq!(last.to_next, None, "{kind:?}");
         }
     }
 
     #[test]
     fn the_only_legs_left_free_are_the_ones_that_may_be() {
         for kind in library::kinds() {
-            let expected: &[&str] = match kind {
-                Kind::Dht11 { .. } | Kind::Dht22 { .. } | Kind::Relay => &["NC"],
-                Kind::SevenSegment => &["DP"],
-                Kind::ShiftRegister => &["Q7S"],
+            let expected: &[&str] = match kind.package().id.as_str() {
+                "dht11" | "dht22" | "relay" => &["NC"],
+                "seven_segment" => &["DP"],
+                "shift_register" => &["Q7S"],
                 _ => &[],
             };
             assert_eq!(free(kind), expected, "{kind:?}");
@@ -798,7 +469,7 @@ mod tests {
             let code = guide::practice(kind).code;
             for pin in scheme(kind).rows.iter().filter_map(|row| row.pin) {
                 if let Pin::Analog(_) = pin {
-                    assert!(code.contains(&pin.label()), "{kind:?}");
+                    assert!(code.contains(&label(pin)), "{kind:?}");
                 }
             }
             assert!(told(kind).contains(" → "), "{kind:?}");

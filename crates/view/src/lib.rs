@@ -7,24 +7,23 @@
 //! person.
 
 mod board;
+mod cable;
 mod camera;
-mod chip;
 mod decal;
 mod desk;
-mod encoder;
+mod drawn;
 mod glass;
 mod harm;
 mod keypad;
 mod lcd;
 mod mesh;
 mod oled;
-mod parts;
 mod place;
 mod render;
 mod route;
 mod scene;
 mod snap;
-mod strip;
+mod standing;
 mod together;
 
 pub use camera::{Camera, Ray};
@@ -38,4 +37,5 @@ pub use render::{Frame, Look, Renderer, Snapshot};
 pub use render::{Gpu, gpu, headless, headless_suffering};
 pub use scene::{BAND_COLORS, Body, Ghost, Lamp, Scene, Thing, shown_color};
 pub use snap::{Blocked, End, Landing, Snap};
+pub use standing::standing;
 pub use together::{Shift, shift_along, shift_to, shifts};

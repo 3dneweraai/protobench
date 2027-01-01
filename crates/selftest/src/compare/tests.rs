@@ -163,7 +163,7 @@ fn a_program_that_cannot_be_told_of_says_why() {
     assert_eq!(shadow(&project, &[0xcfff]), Err(NoShadow::Odd));
     let mut project = project;
     project.add_wire(at("D1"), at("a28"));
-    project.add_part(Kind::Button, vec![at("b28"), at("b30")]);
+    project.add_part(Kind::ours("button"), vec![at("b28"), at("b30")]);
     assert_eq!(shadow(&project, &program), Err(NoShadow::Cable));
 }
 
@@ -350,8 +350,8 @@ fn a_sensor_in_other_air_makes_other_numbers() {
     );
     let mut there = project.clone();
     for part in &mut there.parts {
-        if let Kind::Dht11 { celsius, humidity } = &mut part.kind {
-            (*celsius, *humidity) = (27.0, 60.0);
+        if part.kind.is("dht11") {
+            part.kind = part.kind.with("celsius", 27.0).with("humidity", 60.0);
         }
     }
     let real = said(&there, &program, time);

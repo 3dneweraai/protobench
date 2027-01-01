@@ -4,6 +4,7 @@
 use protobench_contracts::Span;
 use protobench_project::{
     Did, Finding, Harm, Hurt, Keys, Kind, Knob, Part, Project, Suffers, Tally, Terminal, build,
+    guide::Now,
 };
 use serde_json::{Map, Value, json};
 use std::fmt::Write as _;
@@ -16,7 +17,7 @@ use super::tool::{Call, Done, Effect, Given, PATH_TOO, Takes, Tool};
 use super::watch::Watch;
 use crate::{
     Opened,
-    explain::LOUD,
+    explain::{outputs, turned_to},
     live::Act,
     sim::Sim,
     text::{quantity, tr},
@@ -183,7 +184,9 @@ pub(super) fn run(
             }
             Step::Hold(part, down) => sim.press(*part, *down),
             Step::Key(part, key, down) => sim.press_key(*part, *key, *down),
-            Step::Set(part, kind) => sim.set(*part, *kind),
+            Step::Set(part, kind) => {
+                sim.set(*part, *kind);
+            }
             Step::Type(line) => sim.type_line(line),
             Step::Look(look) => told += &inside::look(sim, source, look, until, &mut watch),
         }
@@ -330,7 +333,7 @@ fn step(
             let id = text("the id of a button")?;
             let part = find(project, id)?;
             let named = told.get("key");
-            if project.parts[part].kind == Kind::Keypad {
+            if sim.is_keypad(part) {
                 let key = named.and_then(Value::as_str).and_then(|name| {
                     let mut letters = name.chars();
                     let key = Keys::named(letters.next()?)?;
@@ -675,65 +678,98 @@ fn seen(sim: &Sim, part: usize, made: &Part, counted: &Counted) -> String {
         .collect();
     let mut line = format!("{} {}{}: ", made.id, tag(kind), set.concat());
     let amps = counted.amps;
-    let amp = |n: usize| quantity(amps.get(n).copied().unwrap_or(0.0), "A");
-    let moves = sim.built.moves(part);
     let all: f64 = amps.iter().take(kind.lights().max(1)).sum();
-    let more = match kind {
-        Kind::RgbLed => format!("R {}, G {}, B {}", amp(0), amp(1), amp(2)),
-        Kind::SevenSegment => {
-            // As it ends up: a digit that changed is not all it ever showed.
-            let lit = "ABCDEFG."
-                .chars()
-                .zip(counted.last)
-                .filter(|(_, amps)| **amps > 3e-4);
-            let lit: String = lit.map(|(segment, _)| segment).collect();
-            format!(
-                "segments lit at the end: {}",
-                if lit.is_empty() { "none" } else { &lit }
-            )
-        }
-        Kind::Transistor => format!(
-            "collector {}, base {}, {}",
-            amp(0),
-            amp(1),
-            quantity(counted.volts, "V")
-        ),
-        _ => {
-            let (all, volts) = crate::explain::metered(kind, all, counted.volts);
-            format!("{}, {}", quantity(all, "A"), quantity(volts, "V"))
-        }
-    };
-    line += &more;
-    let more = match kind {
-        Kind::Button if sim.is_held(part) => ", held".to_owned(),
-        Kind::Button => ", not held".to_owned(),
-        Kind::Encoder { position } => turned(sim, part, position),
-        Kind::Keypad => keyed(sim, part),
-        Kind::Servo => format!(", at {:.0}°", moves.angle),
-        Kind::Motor => format!(", turning at {:.0}% of its speed", moves.speed() * 100.0),
-        Kind::Relay if moves.is_pulled => ", pulled: COM is on NO".to_owned(),
-        Kind::Relay => ", not pulled: COM is on NC".to_owned(),
-        Kind::Led { .. } if counted.volts < -1.0 && all.abs() < 1e-5 => {
-            ", the wrong way around: its - is on the higher voltage, and nothing goes through it"
-                .to_owned()
-        }
-        Kind::Buzzer => sound(counted.windows),
-        Kind::PassiveBuzzer => match sim.voice(part) {
-            Some(voice) => format!(", sounding at {:.0} Hz", voice.hertz),
-            None => ", silent: it sounds while its voltage goes up and down".to_owned(),
-        },
-        Kind::ShiftRegister => shifted(sim, made),
-        Kind::Oled => shining(sim, part),
-        Kind::Ws2812 => colored(sim, part),
-        Kind::Dht11 { .. } | Kind::Dht22 { .. } => answered(sim, part),
-        _ => String::new(),
-    };
-    line += &more;
+    let reads = &kind.package().guide.now;
+    line += &measured(kind, all, counted);
+    for read in reads {
+        line += &did(sim, part, read, all, counted);
+    }
     // What fills a capacitor comes and goes with no pulse to speak of.
-    if matches!(kind, Kind::Capacitor { .. } | Kind::Electrolytic { .. }) {
+    if reads.contains(&Now::Stored) {
         return line;
     }
     line + &pulse(counted.did)
+}
+
+/// What went through a part and across it, as its guide has it told.
+fn measured(kind: Kind, all: f64, counted: &Counted) -> String {
+    let package = kind.package();
+    let amps = |n: usize| counted.amps.get(n).copied().unwrap_or(0.0);
+    let volts = counted.volts;
+    let mut each: Vec<(usize, &str)> = Vec::new();
+    let mut has_volts = false;
+    for read in &package.guide.now {
+        match read {
+            Now::Amps { branch, brief, .. } => each.push((branch - 1, brief)),
+            Now::Volts { .. } => has_volts = true,
+            Now::Segments => {
+                // As it ends up: a digit that changed is not all it ever showed.
+                let lights = package.ends.iter().take(package.lights).zip(counted.last);
+                let lit = lights.filter(|(_, amps)| **amps > 3e-4);
+                let lit: String = lit
+                    .map(|(ends, _)| segment(package.names[ends.0]))
+                    .collect();
+                let lit = if lit.is_empty() { "none" } else { &lit };
+                return format!("segments lit at the end: {lit}");
+            }
+            _ => {}
+        }
+    }
+    if each.is_empty() {
+        let (all, volts) = crate::explain::metered(kind, all, volts);
+        return format!("{}, {}", quantity(all, "A"), quantity(volts, "V"));
+    }
+    each.sort_unstable();
+    let each = each.iter();
+    let mut told: Vec<String> = each
+        .map(|(n, name)| format!("{name} {}", quantity(amps(*n), "A")))
+        .collect();
+    if has_volts {
+        told.push(quantity(volts, "V"));
+    }
+    told.join(", ")
+}
+
+/// A segment of a digit, by the name of its leg: that of the point is `DP`.
+fn segment(leg: &'static str) -> &'static str {
+    if leg == "DP" { "." } else { leg }
+}
+
+/// What a part did, in the words of one of the lines of its guide.
+fn did(sim: &Sim, part: usize, read: &Now, all: f64, counted: &Counted) -> String {
+    let moves = sim.built.moves(part);
+    match read {
+        Now::Pressed if sim.is_held(part) => ", held".to_owned(),
+        Now::Pressed => ", not held".to_owned(),
+        Now::Clicks => turned(sim, part),
+        Now::Keys => keyed(sim, part),
+        Now::Angle => format!(", at {:.0}°", moves.angle),
+        Now::Speed => format!(", turning at {:.0}% of its speed", moves.speed() * 100.0),
+        Now::Pull { brief, .. } => format!(", {}", brief[usize::from(moves.is_pulled)]),
+        Now::Lit if counted.volts < -1.0 && all.abs() < 1e-5 => {
+            ", the wrong way around: its - is on the higher voltage, and nothing goes through it"
+                .to_owned()
+        }
+        Now::Sounds => sound(counted.windows, sim.opened.project.parts[part].kind),
+        Now::Note => match sim.voice(part) {
+            Some(voice) => format!(", sounding at {:.0} Hz", voice.hertz),
+            None => ", silent: it sounds while its voltage goes up and down".to_owned(),
+        },
+        Now::Outputs { let_go_by } => match outputs(sim, part, let_go_by) {
+            Some(bits) => format!(", Q7 to Q0: {bits}"),
+            None => format!(", its outputs let go by {let_go_by}"),
+        },
+        Now::Dots => shining(sim, part),
+        Now::Pixels => colored(sim, part),
+        Now::Answers { after } => answered(sim, part, after),
+        Now::Lit
+        | Now::Set
+        | Now::Lines
+        | Now::Segments
+        | Now::Stored
+        | Now::Amps { .. }
+        | Now::Volts { .. } => String::new(),
+    }
 }
 
 /// What each light of a strip shows, and what reached it that was no bit.
@@ -799,9 +835,10 @@ fn keyed(sim: &Sim, part: usize) -> String {
 
 /// Where the knob of an encoder is, whether a hand is still turning it, and
 /// whether its button is held.
-fn turned(sim: &Sim, part: usize, position: i32) -> String {
+fn turned(sim: &Sim, part: usize) -> String {
+    let position = turned_to(sim.opened.project.parts[part].kind);
     let knob = sim.built.knob(part);
-    let at = knob.map_or(i64::from(position), Knob::click);
+    let at = knob.map_or(position, Knob::click);
     let mut told = if knob.is_some_and(Knob::is_turning) {
         format!(", at click {at} on its way to {position}: a click takes 16 ms")
     } else {
@@ -816,8 +853,9 @@ fn turned(sim: &Sim, part: usize, position: i32) -> String {
 }
 
 /// How a sensor that is asked got on, since power came: how often it
-/// answered, and how often it was asked in a way it does not answer to.
-fn answered(sim: &Sim, part: usize) -> String {
+/// answered, and how often it was asked in a way it does not answer to. `needs`
+/// is the shortest question it hears.
+fn answered(sim: &Sim, part: usize, needs: &str) -> String {
     let Some(asked) = sim.built.asked(part) else {
         return String::new();
     };
@@ -838,11 +876,6 @@ fn answered(sim: &Sim, part: usize) -> String {
         );
     }
     if asked.too_short() > 0 {
-        let needs = if matches!(sim.opened.project.parts[part].kind, Kind::Dht11 { .. }) {
-            "18 ms"
-        } else {
-            "0.8 ms"
-        };
         let _ = write!(
             told,
             "; DATA was held low {} for less than the {needs} it takes as a question",
@@ -871,8 +904,9 @@ fn shining(sim: &Sim, part: usize) -> String {
 }
 
 /// Whether a buzzer is heard: while enough goes through it, as in the window.
-fn sound(windows: &[Window]) -> String {
-    let is_loud = |window: &Window| window.mean.abs() > LOUD;
+fn sound(windows: &[Window], kind: Kind) -> String {
+    let least = kind.package().sounds_from().unwrap_or(f64::INFINITY);
+    let is_loud = |window: &Window| window.mean.abs() > least;
     let all: u64 = windows.iter().map(|window| window.ms).sum();
     let loud = windows.iter().filter(|window| is_loud(window));
     let loud: u64 = loud.map(|window| window.ms).sum();
@@ -886,29 +920,6 @@ fn sound(windows: &[Window]) -> String {
     } else {
         format!(", sounded for {loud} ms, {ends} at the end")
     }
-}
-
-/// What a shift register has on its outputs, as the window tells it.
-fn shifted(sim: &Sim, made: &Part) -> String {
-    let volts = |name: &str| {
-        let leg = made.kind.legs().iter().position(|leg| *leg == name)?;
-        let net = sim.built.net(*made.legs.get(leg)?)?;
-        Some(sim.built.bench.voltage(net)?.0)
-    };
-    let at = |name: &str| volts(name).unwrap_or(0.0);
-    let half = f64::midpoint(at("GND"), at("VCC"));
-    if at("OE") > half {
-        return ", its outputs let go by OE".to_owned();
-    }
-    let bit = |n: u8| {
-        if at(&format!("Q{n}")) > half {
-            '1'
-        } else {
-            '0'
-        }
-    };
-    let bits = |from: u8, to: u8| (from..=to).rev().map(bit).collect::<String>();
-    format!(", Q7 to Q0: {} {}", bits(4, 7), bits(0, 3))
 }
 
 /// So many seconds in milliseconds, as a run is asked for.
@@ -970,14 +981,13 @@ pub(super) fn pulse(did: &Tally) -> String {
 
 /// The voltage at each pin of the board something is plugged into.
 fn pins(sim: &Sim) -> Vec<String> {
-    let project = &sim.opened.project;
-    let ends = project.wires.iter().flat_map(|wire| [wire.from, wire.to]);
-    let legs = project
-        .parts
-        .iter()
-        .flat_map(|part| part.legs.iter().copied());
     let is_pin = |end: &Terminal| matches!(end, Terminal::Digital(_) | Terminal::Analog(_));
-    let mut all: Vec<Terminal> = ends.chain(legs).filter(is_pin).collect();
+    let netlist = protobench_project::Netlist::of(&sim.opened.project, &sim.paths);
+    let pins = netlist
+        .nets()
+        .iter()
+        .flat_map(|net| net.pins.iter().copied());
+    let mut all: Vec<Terminal> = pins.filter(is_pin).collect();
     all.sort_unstable();
     all.dedup();
     let volts = |pin: Terminal| {
@@ -1005,7 +1015,7 @@ mod tests {
     /// What the first project says of a run with that for its resistor.
     fn with(ohms: f64, ms: u64) -> String {
         let mut opened = Opened::blink().unwrap();
-        opened.project.parts[0].kind = Kind::Resistor { ohms };
+        opened.project.parts[0].kind = Kind::ours("resistor").with("ohms", ohms);
         let mut sim = Sim::new(opened).unwrap();
         let steps = [json!({"ms": ms})];
         let source = Source::default();

@@ -18,6 +18,7 @@ mod heed;
 mod kind;
 mod lately;
 mod merge;
+mod named;
 mod needs;
 mod netlist;
 mod note;
@@ -47,6 +48,7 @@ pub use findings::{Finding, Pick, Severity, Trouble, Words, fill, findings, nomi
 pub use generators::Generator;
 pub use harm::{Harm, Hurt, Suffers};
 pub use heed::{CHIP_LIMIT, Did, PIN_LIMIT, PartDid, PinDid, SUPPLY_LIMIT};
+pub use kind::Kind;
 pub use merge::{Changes, Last, Merged};
 pub use needs::{Deed, Need, Talk};
 pub use netlist::{Net, NetKind, Netlist};
@@ -55,6 +57,9 @@ pub use paths::{Along, Link, Paths, Route};
 pub use protobench_core::Tally;
 pub use protobench_engine_avr::{PinUse, Reads};
 pub use protobench_instruments::Wave;
+pub use protobench_library::{
+    Choice, Hand, Note as Advice, Range, Reversed, Shows, Side as Pole, Unit, guide,
+};
 pub use protobench_parts::{Asked, Framing, Keys, Knob, Line, Panel, Pixels, Screen, Tone};
 pub use record::{Facts, Record};
 pub use recording::Recording;
@@ -235,121 +240,6 @@ impl Part {
     }
 }
 
-/// What a part is.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum Kind {
-    /// A resistor.
-    Resistor {
-        /// Its resistance.
-        ohms: f64,
-    },
-    /// An LED.
-    Led {
-        /// Its color, which also sets its voltage.
-        color: LedColor,
-    },
-    /// A push button.
-    Button,
-    /// Lets current through one way only, from its first leg to its second.
-    Diode,
-    /// Stays as it was left.
-    Switch {
-        /// Whether its two sides are joined.
-        closed: bool,
-    },
-    /// Resists less the more light falls on it.
-    LightSensor {
-        /// From 0, darkness, to 1, full sun.
-        light: f64,
-    },
-    /// Sounds while it has power.
-    Buzzer,
-    /// A resistor with a third leg that slides along it.
-    Potentiometer {
-        /// From end to end.
-        ohms: f64,
-        /// Where it is turned to, from 0, at its first leg, to 1.
-        turn: f64,
-    },
-    /// A ceramic capacitor, with no sides.
-    Capacitor {
-        /// Its capacitance.
-        farads: f64,
-    },
-    /// An electrolytic capacitor: larger, and its first leg is the positive.
-    Electrolytic {
-        /// Its capacitance.
-        farads: f64,
-    },
-    /// An NPN transistor, a 2N2222.
-    Transistor,
-    /// Resists less the warmer it is: an NTC of 10 kΩ.
-    TemperatureSensor {
-        /// How warm it is.
-        celsius: f64,
-    },
-    /// An ultrasonic distance sensor, an HC-SR04.
-    DistanceSensor {
-        /// How far the thing in front of it is, in centimeters.
-        cm: f64,
-    },
-    /// A motion sensor, an HC-SR501.
-    MotionSensor {
-        /// Whether something moves in front of it.
-        moving: bool,
-    },
-    /// Three LEDs in one, with the negative in common.
-    RgbLed,
-    /// A digit of seven segments and a point, with the negative in common.
-    SevenSegment,
-    /// A small servo motor.
-    Servo,
-    /// A small DC motor with a propeller.
-    Motor,
-    /// A relay with a coil of 5 V.
-    Relay,
-    /// A display of two lines of sixteen characters, with the I²C adapter on
-    /// its back, at address 0x27.
-    Lcd,
-    /// A shift register, a 74HC595: eight outputs from three pins.
-    ShiftRegister,
-    /// A display of 128 by 64 dots that shine by themselves, an SSD1306 on
-    /// I²C at address 0x3C.
-    Oled,
-    /// A sensor of temperature and humidity that talks on one wire, a DHT11:
-    /// whole degrees from 0 to 50, and whole percents from 20 to 90.
-    Dht11 {
-        /// How warm the air is.
-        celsius: f64,
-        /// How damp it is, in percent.
-        humidity: f64,
-    },
-    /// The finer one, a DHT22: tenths, from -40 to 80 degrees and from 0 to
-    /// 100 percent.
-    Dht22 {
-        /// How warm the air is.
-        celsius: f64,
-        /// How damp it is, in percent.
-        humidity: f64,
-    },
-    /// A knob that turns forever and clicks into place 20 times a turn, with
-    /// a button under it: a rotary encoder on its module, a KY-040.
-    Encoder {
-        /// The click it is turned to, counted clockwise from where it began.
-        position: i32,
-    },
-    /// A membrane keypad of four rows of four keys, with a wire for each row
-    /// and one for each column.
-    Keypad,
-    /// A strip of eight lights of any color, each with its chip, a WS2812B:
-    /// one wire tells all of them what to show.
-    Ws2812,
-    /// A buzzer with no oscillator of its own, a coil of 16 Ω and a plate:
-    /// it sounds the note it is given, a voltage that goes up and down.
-    PassiveBuzzer,
-}
-
 /// The color of an LED.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -364,6 +254,19 @@ pub enum LedColor {
     Blue,
     /// White.
     White,
+}
+
+impl LedColor {
+    /// Its name, as a project has it.
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Red => "red",
+            Self::Yellow => "yellow",
+            Self::Green => "green",
+            Self::Blue => "blue",
+            Self::White => "white",
+        }
+    }
 }
 
 /// A jumper wire.

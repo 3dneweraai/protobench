@@ -19,7 +19,8 @@ pub(crate) fn follow(before: &Project, netlist: &Netlist, after: &mut Project) {
         // The very leg it was on, or another of the same net.
         let own = net.legs.iter().find(|one| leg(before, **one) == Some(at));
         let to = own.or(net.legs.first()).and_then(|one| leg(after, *one));
-        to.or(net.pins.first().copied())
+        // A pin of a board that stands is reached by a hole beside it.
+        to.or_else(|| after.plug(*net.pins.first()?))
     };
     let mut clips = after.generators.clone();
     for clip in clips.iter_mut().flat_map(|one| &mut one.to) {
@@ -51,4 +52,4 @@ pub(crate) fn held(project: &Project, netlist: &Netlist) -> Vec<Option<Held>> {
 }
 
 /// The pins and the legs of a net.
-type Held = (Vec<Terminal>, Vec<(usize, usize)>);
+pub(crate) type Held = (Vec<Terminal>, Vec<(usize, usize)>);

@@ -15,6 +15,7 @@ use crate::{
         MADE_WITH, PREVIEW, PROJECT, SCHEMATIC, Shows, TOPIC, Work, description, lists,
         readme_after, with_cost,
     },
+    gallery::GALLERY,
     history::{checked, short},
     http::{Body, FILES, Method, Request, Response, Step, encoded, seconds},
 };
@@ -557,8 +558,9 @@ impl Publish {
 }
 
 /// Lets a project go: its repository stays on GitHub as it is, every file
-/// and every commit, and only stops carrying the topic that lists it among
-/// the projects of Protobench. Nothing is deleted, here or ever.
+/// and every commit, and only stops carrying the topics that list it among
+/// the projects of Protobench and in the public gallery. Nothing is deleted,
+/// here or ever.
 #[derive(Debug)]
 pub struct Release {
     token: String,
@@ -607,11 +609,12 @@ impl Release {
         let names = value.get("names").and_then(Value::as_array);
         let names = names.ok_or_else(|| unexpected(response))?;
         let names: Vec<&str> = names.iter().filter_map(Value::as_str).collect();
-        if !names.contains(&TOPIC) {
+        let is_ours = |name: &&str| [TOPIC, GALLERY].contains(name);
+        if !names.iter().any(is_ours) {
             return done();
         }
         // The others are its owner's, and stay.
-        let kept: Vec<&str> = names.into_iter().filter(|name| *name != TOPIC).collect();
+        let kept: Vec<&str> = names.into_iter().filter(|name| !is_ours(name)).collect();
         self.asked = false;
         let path = format!("/repos/{}/topics", self.repository);
         let body = json!({ "names": kept });
@@ -1079,7 +1082,7 @@ mod tests {
         let hole = |text: &str| Terminal::parse(text).unwrap();
         work.project.parts.push(Part {
             id: "R9".to_owned(),
-            kind: Kind::Resistor { ohms: 330.0 },
+            kind: Kind::ours("resistor").with("ohms", 330.0),
             legs: vec![hole("a20"), hole("a24")],
             stand: None,
             turn: 0,
@@ -1612,7 +1615,10 @@ mod tests {
         let mut work = blink();
         work.picture = Some(picture(1));
         publish(&mut github, &ada, &work).unwrap();
+        // Publishing it did not put it in the gallery: its author did.
+        assert_eq!(github.topics("ada/blink"), ["protobench"]);
         github.tag("ada/blink", "arduino");
+        github.tag("ada/blink", GALLERY);
         let files = github.files("ada/blink").unwrap().clone();
         let history = github.history("ada/blink").to_vec();
         let about = github.about("ada/blink").map(|(about, _)| about.to_owned());

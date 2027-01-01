@@ -58,7 +58,7 @@ fn a_run_that_was_saved_is_opened_in_another_window_and_gone_back_in() {
     diagram.folder = Some(folder.clone());
     first.run_steps(60);
     let mut parts = first.state().sim.opened.project.parts.iter();
-    let button = parts.position(|part| part.kind == protobench_project::Kind::Button);
+    let button = parts.position(|part| part.kind == protobench_project::Kind::ours("button"));
     first.state_mut().sim.press(button.unwrap(), true);
     first.run_steps(30);
     first.state_mut().save_run();

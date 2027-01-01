@@ -8,7 +8,7 @@ use protobench_project::{
     Board, COLUMNS, Kind, License, Net, NetKind, Netlist, Note, Part, Project, Refusal, Terminal,
     WIRE_COLORS, Wire,
 };
-use protobench_view::{Body, Camera, Ghost, Scene, fit, fit_across, legs, place};
+use protobench_view::{Body, Camera, Ghost, Scene, fit, fit_across, legs, place, standing};
 use serde_json::{Map, Value, json};
 
 use crate::{
@@ -93,9 +93,7 @@ pub(crate) fn kind_of(id: &str, told: &Map<String, Value>) -> Result<Kind, Strin
     whole.insert("kind".to_owned(), json!(name));
     let kind: Kind =
         serde_json::from_value(Value::Object(whole)).map_err(|e| format!("{id}: a {name}: {e}"))?;
-    within(kind)
-        .and_then(|()| kind.check())
-        .map_err(|e| format!("{id}: {e}"))?;
+    kind.check_strictly().map_err(|e| format!("{id}: {e}"))?;
     Ok(kind)
 }
 
@@ -128,56 +126,10 @@ pub(crate) fn settings_of(has: &Map<String, Value>) -> String {
         .join(", ")
 }
 
-/// What each setting that is a number is held to, by its kind and its name:
-/// the least and the most. What has no most is anything above the least.
-const RANGES: [(&str, &str, f64, f64); 13] = [
-    ("resistor", "ohms", 0.0, f64::INFINITY),
-    ("potentiometer", "ohms", 0.0, f64::INFINITY),
-    ("potentiometer", "turn", 0.0, 1.0),
-    ("capacitor", "farads", 0.0, f64::INFINITY),
-    ("electrolytic", "farads", 0.0, f64::INFINITY),
-    ("light_sensor", "light", 0.0, 1.0),
-    ("temperature_sensor", "celsius", -55.0, 150.0),
-    ("distance_sensor", "cm", 2.0, 400.0),
-    // Fifty turns either way: more than a hand does, and a run is short.
-    ("encoder", "position", -1_000.0, 1_000.0),
-    ("dht11", "celsius", 0.0, 50.0),
-    ("dht11", "humidity", 20.0, 90.0),
-    ("dht22", "celsius", -40.0, 80.0),
-    ("dht22", "humidity", 0.0, 100.0),
-];
-
 /// What a setting takes, in words: `from 0 to 1`, `above 0`.
-pub(crate) fn range(kind: &str, key: &str) -> Option<String> {
-    let range = RANGES.iter().find(|row| (row.0, row.1) == (kind, key));
-    range.map(|(.., low, high)| {
-        if high.is_finite() {
-            format!("from {low} to {high}")
-        } else {
-            format!("above {low}")
-        }
-    })
-}
-
-/// Whether each setting is within what the bench takes, and what it takes
-/// when one is not.
-fn within(kind: Kind) -> Result<(), String> {
-    let (name, set) = (tag(kind), settings(kind));
-    for (_, key, low, high) in RANGES.iter().filter(|row| row.0 == name) {
-        let Some(value) = set.get(*key).and_then(Value::as_f64) else {
-            continue;
-        };
-        let is_within = if high.is_finite() {
-            (*low..=*high).contains(&value)
-        } else {
-            value.is_finite() && value > *low
-        };
-        if !is_within {
-            let takes = range(&name, key).unwrap_or_default();
-            return Err(format!("`{key}` is {takes}, not {value}"));
-        }
-    }
-    Ok(())
+pub(crate) fn range(kind: Kind, key: &str) -> Option<String> {
+    let mut all = kind.package().settings.iter();
+    all.find(|range| range.name == key)?.told()
 }
 
 /// The leg of a kind that goes by a name, or by its place counted from 1. A
@@ -250,11 +202,35 @@ struct Laying {
     joined: HashMap<Terminal, Terminal>,
     /// What was asked to be joined, and no more.
     nets: Vec<Vec<End>>,
-    /// The room each part takes on the breadboard.
+    /// The room each part takes on the breadboard, and after them the board's,
+    /// where it stands on it.
     bodies: Vec<Option<Body>>,
 }
 
 impl Laying {
+    /// With the parts of a project where they are, and nothing joined but what
+    /// the board joins.
+    fn new(project: Project) -> Self {
+        let mut bodies = vec![None; project.parts.len()];
+        bodies.push(standing(project.board));
+        let mut laying = Self {
+            project,
+            joined: HashMap::new(),
+            nets: Vec::new(),
+            bodies,
+        };
+        for (pin, hole) in laying.project.board.seats() {
+            laying.join(*pin, *hole);
+        }
+        laying
+    }
+
+    /// Where a terminal is from left to right: the board is on the left of the
+    /// breadboard, or on it, and what lies on the desk is in front.
+    fn column_of(&self, end: Terminal) -> u8 {
+        column_of(self.project.board.seat(end).unwrap_or(end))
+    }
+
     fn root(&self, terminal: Terminal) -> Terminal {
         let mut at = terminal.strip();
         while let Some(next) = self.joined.get(&at).filter(|next| **next != at) {
@@ -290,7 +266,8 @@ impl Laying {
     }
 
     /// The nets with something already at the point a terminal is. `None`
-    /// among them is something that belongs to no net.
+    /// among them is something that belongs to no net, as is a pin of the board
+    /// that was not told.
     fn tenants(&self, terminal: Terminal, moving: usize) -> Vec<Option<usize>> {
         let root = self.root(terminal);
         let parts = self.project.parts.iter().enumerate();
@@ -301,6 +278,9 @@ impl Laying {
         let ends = legs.chain(fixed.filter(|end| matches!(end, End::At(_))));
         let here = ends.filter(|end| self.at(*end).is_some_and(|at| self.root(at) == root));
         let mut nets: Vec<_> = here.map(|end| self.net_of(end)).collect();
+        if nets.is_empty() && self.project.board.pin_by(terminal).is_some() {
+            nets.push(None);
+        }
         nets.dedup();
         nets
     }
@@ -446,6 +426,13 @@ impl Laying {
     /// column when there is a choice.
     fn port(&self, of: Terminal, toward: u8) -> Option<Terminal> {
         let free = |end: &Terminal| self.project.allows(&[*end], None).is_ok();
+        // A pin that stands in a hole is any other one of its column.
+        let seats = self.project.board.seats().iter();
+        if self.project.board.seat(of).is_some() {
+            return seats
+                .filter(|(pin, _)| pin.is_joined_to(of))
+                .find_map(|(_, hole)| self.port(*hole, toward));
+        }
         match of {
             Terminal::Hole { row, column } => {
                 // From the edge inward: a wire is not in the way of a part.
@@ -478,7 +465,7 @@ impl Laying {
     /// A free place on any of the terminals of a group.
     fn port_of(&self, group: &[Terminal], toward: u8) -> Option<Terminal> {
         let mut near = group.to_vec();
-        near.sort_by_key(|end| column_of(*end).abs_diff(toward));
+        near.sort_by_key(|end| self.column_of(*end).abs_diff(toward));
         near.into_iter().find_map(|end| self.port(end, toward))
     }
 
@@ -486,9 +473,11 @@ impl Laying {
     fn wire(&mut self, a: &[Terminal], b: &[Terminal], color: &str) -> Result<(), String> {
         let name = |group: &[Terminal]| group.first().map(ToString::to_string).unwrap_or_default();
         let full = |group: &[Terminal]| format!("nothing free to put a wire in at {}", name(group));
-        let middle = |group: &[Terminal]| group.first().map_or(0, |end| column_of(*end));
+        let middle = |group: &[Terminal]| group.first().map_or(0, |end| self.column_of(*end));
         let from = self.port_of(a, middle(b)).ok_or_else(|| full(a))?;
-        let to = self.port_of(b, column_of(from)).ok_or_else(|| full(b))?;
+        let to = self
+            .port_of(b, self.column_of(from))
+            .ok_or_else(|| full(b))?;
         self.project.wires.push(Wire {
             from,
             to,
@@ -547,10 +536,14 @@ impl Laying {
             }
             groups = self.groups(&ends);
         }
-        // What is left goes from one to the next. A pin of the board takes one
-        // wire, so pins are at the ends.
-        let one_wire = |group: &Vec<Terminal>| group.iter().all(|end| is_pin(*end));
-        groups.sort_by_key(|group| group.iter().map(|end| column_of(*end)).min());
+        // What is left goes from one to the next. A pin of a board beside the
+        // breadboard takes one wire, so pins are at the ends.
+        let board = self.project.board;
+        let one_wire = |group: &Vec<Terminal>| {
+            let mut ends = group.iter();
+            ends.all(|end| is_pin(*end) && board.seat(*end).is_none())
+        };
+        groups.sort_by_key(|group| group.iter().map(|end| self.column_of(*end)).min());
         let last = groups.iter().rposition(one_wire).filter(|last| *last > 0);
         if let Some(last) = last {
             let pin = groups.remove(last);
@@ -585,6 +578,9 @@ impl Laying {
 /// The pin, the hole or the leg a name is of.
 fn end(project: &Project, name: &str) -> Result<End, String> {
     if let Some(at) = Terminal::parse(name) {
+        if is_pin(at) && !project.board.has(at) {
+            return Err(no_end(project.board, name));
+        }
         return Ok(End::At(at));
     }
     let parts = &project.parts;
@@ -593,7 +589,7 @@ fn end(project: &Project, name: &str) -> Result<End, String> {
     let leg = name.rsplit_once('.');
     let leg = leg.filter(|(id, _)| !id.is_empty() && id.parse::<f64>().is_err());
     let Some((id, leg)) = leg else {
-        return Err(no_end(name));
+        return Err(no_end(project.board, name));
     };
     let Some(part) = parts.iter().position(|part| part.id == id) else {
         return Err(format!("{name:?}: {}", no_part(project, id)));
@@ -630,19 +626,38 @@ pub(crate) fn no_part(project: &Project, id: &str) -> String {
 
 /// What is said of an end that is nothing on the bench, with what there is
 /// and, where it can be told, what was meant.
-fn no_end(name: &str) -> String {
-    let meant = meant(name).map(|meant| format!(" ({meant})"));
+fn no_end(board: Board, name: &str) -> String {
+    let meant = meant(board, name).map(|meant| format!(" ({meant})"));
     format!(
-        "{name:?} is no pin, hole or leg: the pins are D0 to D13, A0 to A5, 5V and GND{}; a hole \
-         is a row a to j and a column 1 to 30, as c10; a leg is a part and its leg, as R1.1",
+        "{name:?} is no pin, hole or leg: the pins are {}{}; a hole is a row a to j and a column \
+         1 to 30, as c10; a leg is a part and its leg, as R1.1",
+        pins_of(board),
         meant.unwrap_or_default()
     )
 }
 
+/// The pins of a board that something can be joined to, in words: `D0 to D13,
+/// A0 to A5, 5V and GND`.
+pub(crate) fn pins_of(board: Board) -> String {
+    let row = |of: fn(u8) -> Terminal| {
+        let has = |n: &u8| board.has(of(*n));
+        let last = (0..u8::MAX).take_while(has).last()?;
+        Some(format!("{} to {}", of(0), of(last)))
+    };
+    let rows = [row(Terminal::Digital), row(Terminal::Analog)];
+    let low = board.has(Terminal::Three).then(|| "3V3".to_owned());
+    let mut told: Vec<String> = rows.into_iter().flatten().chain(low).collect();
+    told.push("5V and GND".to_owned());
+    told.join(", ")
+}
+
 /// What a name that is no pin here is called on this board, for the names
 /// other boards, the chip and its buses give the same pins.
-fn meant(name: &str) -> Option<String> {
+fn meant(board: Board, name: &str) -> Option<String> {
     let upper = name.trim().to_ascii_uppercase();
+    if board.has(Terminal::Three) && matches!(&*upper, "3V3" | "3.3V" | "3V") {
+        return Some(format!("{name} is 3V3 here"));
+    }
     let is = |pin: String| Some(format!("{name} is {pin} here"));
     let number = |digits: &str| digits.parse::<u8>().ok();
     let plain = upper
@@ -687,7 +702,6 @@ fn meant(name: &str) -> Option<String> {
         return is(format!("D{pin}"));
     }
     // Upper case is a pin: lower case is a row of the breadboard.
-    let board = Board::default();
     let is_pin = |text: &str| Terminal::parse(text).is_some_and(|at| board.has(at));
     [plain, &*upper]
         .into_iter()
@@ -750,8 +764,7 @@ fn is_pin(end: Terminal) -> bool {
     !is_hole(end) && !matches!(end, Terminal::Loose(_))
 }
 
-/// Where a terminal is from left to right: the board is on the left of the
-/// breadboard, and what lies on the desk is in front.
+/// Where a terminal is from left to right, by itself.
 fn column_of(end: Terminal) -> u8 {
     match end {
         Terminal::Hole { column, .. } | Terminal::Rail { column, .. } => column,
@@ -805,8 +818,24 @@ pub(crate) fn kept(told: &Value, mut project: Project) -> Result<Project, String
             ));
         }
     }
+    if !told["board"].is_null() && board_of(told)? != project.board {
+        return Err(format!(
+            "the circuit in the file is on the {}, and its wires go to the pins of that board: \
+             tell `board` with `parts` and `nets`, to have it laid again on another",
+            project.board.package().name[0]
+        ));
+    }
     sign(&mut project, told)?;
     Ok(project)
+}
+
+/// The board that was told, or the usual one.
+fn board_of(told: &Value) -> Result<Board, String> {
+    let board = told.get("board").filter(|board| !board.is_null()).cloned();
+    let board = board.map(serde_json::from_value).transpose();
+    Ok(board
+        .map_err(|e| format!("`board`: {e}"))?
+        .unwrap_or_default())
 }
 
 /// What to say of the holes that were named and that nothing else uses, when a
@@ -820,11 +849,13 @@ pub(crate) fn mistaken(board: Board, told: &Value) -> String {
     let read = |name: &Value| Terminal::parse(name.as_str()?);
     let mut named: Vec<Terminal> = parts.chain(ends).flatten().filter_map(read).collect();
     // The legs of a button that nobody has to name.
-    let buttons = lists("parts").filter(|part| part["kind"] == "button");
-    let legs = buttons.filter_map(|part| part["legs"].as_array());
-    named.extend(legs.flat_map(|legs| {
+    let known = lists("parts").filter_map(|part| {
+        let kind = Kind::new(part["kind"].as_str()?)?;
+        Some((kind, part["legs"].as_array()?))
+    });
+    named.extend(known.flat_map(|(kind, legs)| {
         let legs: Vec<Terminal> = legs.iter().filter_map(read).collect();
-        Kind::Button.twins(&legs).into_iter().flatten()
+        kind.twins(&legs).into_iter().flatten()
     }));
     named.sort_unstable();
     named.dedup();
@@ -859,12 +890,15 @@ pub(crate) fn keep(told: &Value, was: &Project, laid: &mut Project) -> Result<()
     laid.parts = circuit.parts;
     laid.wires = circuit.wires;
     laid.refit_generators(was);
+    if laid.board != was.board {
+        laid.unclip();
+    }
     sign(laid, told)
 }
 
 /// The project of what was told: parts in their holes and every wire.
 pub(crate) fn lay(told: &Value, name: &str, firmware: &str) -> Result<Project, String> {
-    let mut project = Project::empty(name, firmware);
+    let mut project = Project::empty(name, firmware).on(board_of(told)?);
     sign(&mut project, told)?;
     let is_loose = match text(told, "layout") {
         None | Some("breadboard") => false,
@@ -937,12 +971,7 @@ pub(crate) fn lay(told: &Value, name: &str, firmware: &str) -> Result<Project, S
             notes: notes.unwrap_or_default(),
         });
     }
-    let mut laying = Laying {
-        bodies: vec![None; project.parts.len()],
-        project,
-        joined: HashMap::new(),
-        nets: Vec::new(),
-    };
+    let mut laying = Laying::new(project);
     for (part, placed) in placed.iter().enumerate() {
         let made = &laying.project.parts[part];
         if !placed {
@@ -972,6 +1001,15 @@ pub(crate) fn lay(told: &Value, name: &str, firmware: &str) -> Result<Project, S
             _ => None,
         });
         let (from, to, color) = ends.ok_or("a wire is [\"D9\", \"a10\"], two pins or holes")?;
+        // To a pin that stands in a hole it goes in another one of its column.
+        let hole = |end: Terminal| {
+            laying.project.plug(end).ok_or_else(|| {
+                format!(
+                    "the wire from {from} to {to} cannot go there: no hole joined to {end} is free"
+                )
+            })
+        };
+        let (from, to) = (hole(from)?, hole(to)?);
         if let Err(refusal) = laying.project.allows(&[from, to], None) {
             let why = why(refusal);
             return Err(format!(
@@ -1088,6 +1126,9 @@ fn pin(project: &mut Project) {
 /// knew it: what is told as it was there is no change of it.
 pub(super) fn held(told: &Value, was: &Project, known: Option<&Project>) -> Value {
     let mut told = told.clone();
+    if told["board"].is_null() {
+        told["board"] = json!(was.board);
+    }
     // The notes of the bench as they were known: what was written since stays.
     if known.is_some_and(|known| told["notes"] == json!(known.notes)) {
         told["notes"] = json!(was.notes);
@@ -1188,6 +1229,9 @@ pub(crate) fn told(project: &Project) -> Value {
     if let Some(author) = &project.author {
         all["author"] = json!(author);
     }
+    if !project.board.is_usual() {
+        all["board"] = json!(project.board);
+    }
     if !project.notes.is_empty() {
         all["notes"] = json!(project.notes);
     }
@@ -1197,12 +1241,7 @@ pub(crate) fn told(project: &Project) -> Value {
 /// The legs and pins of a project by the points they are, each with every
 /// name at it.
 pub(crate) fn points(project: &Project) -> Vec<Vec<String>> {
-    let mut laying = Laying {
-        project: project.clone(),
-        joined: HashMap::new(),
-        nets: Vec::new(),
-        bodies: Vec::new(),
-    };
+    let mut laying = Laying::new(project.clone());
     for wire in &project.wires {
         laying.join(wire.from, wire.to);
     }
@@ -1223,7 +1262,8 @@ pub(crate) fn points(project: &Project) -> Vec<Vec<String>> {
         .parts
         .iter()
         .flat_map(|part| part.legs.iter().copied());
-    for pin in ends.chain(legs).filter(|end| is_pin(*end)) {
+    let seats = project.seats_in_use().map(|(pin, _)| pin);
+    for pin in ends.chain(legs).chain(seats).filter(|end| is_pin(*end)) {
         put(pin, pin.strip().to_string());
     }
     for part in &project.parts {
@@ -1255,7 +1295,7 @@ pub(crate) fn joined(project: &Project) -> String {
                 ", and its other two legs in {with_one}, joined to {one}, and {with_other}, \
                  joined to {other}"
             ),
-            ([one, other], None) if part.kind == Kind::Button && is_facing(*one, *other) => {
+            ([one, other], None) if part.kind.has_four_legs() && is_facing(*one, *other) => {
                 ", a button with two legs: on one with four these are always joined, so use \
                  opposite corners, two columns apart"
                     .to_owned()

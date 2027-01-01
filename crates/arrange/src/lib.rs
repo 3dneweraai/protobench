@@ -32,6 +32,7 @@ use measure::hidden;
 pub use measure::{Measure, measure};
 
 use board::{Board, Piece, Strand};
+use clips::Held;
 use desk::Table;
 use nets::{Joint, Stuck, is_plugged, joints};
 use place::{Area, HOLES, Point, rail, terminal};
@@ -82,6 +83,13 @@ pub enum Why {
         /// The pins.
         pins: Vec<Terminal>,
     },
+    /// Without a breadboard there is nowhere for the board to stand.
+    Stands,
+    /// Something is joined to a pin that the board it goes to has not.
+    NoPin {
+        /// The pin.
+        pin: Terminal,
+    },
     /// What came out was not the same circuit. It is a fault of this crate,
     /// and nobody gets the result.
     NotTheSame,
@@ -110,12 +118,13 @@ const COVERS: usize = 4;
 /// Puts a circuit in order, or tells why not. The project is as good as it was
 /// in either case: what is new is a copy.
 pub fn arrange(project: &Project, way: Way) -> Result<Arranged, Why> {
-    let mut arranging = Arranging::new(project.clone(), way);
-    loop {
-        if let Some(done) = arranging.step() {
-            return done;
-        }
-    }
+    Arranging::new(project.clone(), way).finished()
+}
+
+/// The same circuit on another board, each net at the pin of that one with the
+/// same name.
+pub fn change_board(project: &Project, board: protobench_project::Board) -> Result<Arranged, Why> {
+    Arranging::onto(project.clone(), board).finished()
 }
 
 /// A circuit that is being put in order, a little at a time: for a window that
@@ -127,6 +136,9 @@ pub fn arrange(project: &Project, way: Way) -> Result<Arranged, Why> {
 #[derive(Debug)]
 pub struct Arranging {
     project: Project,
+    /// The board it goes on, which is the one it is on but when that is what
+    /// changes.
+    board: protobench_project::Board,
     way: Way,
     /// How many times it was looked for.
     looks: u32,
@@ -159,6 +171,7 @@ impl Arranging {
     /// Starts, and does nothing yet.
     pub fn new(project: Project, way: Way) -> Self {
         Self {
+            board: project.board,
             project,
             way,
             looks: 0,
@@ -167,6 +180,25 @@ impl Arranging {
             waiting: Vec::new(),
             before: None,
             best: None,
+        }
+    }
+
+    /// Starts to put a circuit on another board: on the breadboard if it is on
+    /// it, or if that is where the board stands.
+    pub fn onto(project: Project, board: protobench_project::Board) -> Self {
+        let is_on = board.is_on_breadboard() || project.uses_breadboard();
+        let way = if is_on { Way::Breadboard } else { Way::Direct };
+        Self {
+            board,
+            ..Self::new(project, way)
+        }
+    }
+
+    fn finished(mut self) -> Result<Arranged, Why> {
+        loop {
+            if let Some(done) = self.step() {
+                return done;
+            }
         }
     }
 
@@ -187,7 +219,18 @@ impl Arranging {
             let (_, project) = self.best.take()?;
             return Some(self.finish(project));
         }
+        if self.project.parts.is_empty() && self.project.wires.is_empty() {
+            // Any board goes on a bench with nothing on it.
+            if self.board != self.project.board {
+                let mut project = self.project.clone().on(self.board);
+                project.unclip();
+                return Some(Ok(Arranged { project, steps: 0 }));
+            }
+        }
         match self.look() {
+            Ok(found) if found.is_empty() && self.best.is_none() => {
+                Some(Err(Why::NoRoom { part: None }))
+            }
             Ok(mut found) => {
                 self.looks += 1;
                 found.reverse();
@@ -208,10 +251,23 @@ impl Arranging {
     fn look(&mut self) -> Result<Vec<(i64, Project)>, Why> {
         let project = &self.project;
         if self.looks == 0 {
-            if project.parts.is_empty() {
+            // A bench with nothing on it can be on any board.
+            if project.parts.is_empty() && self.board == project.board {
                 return Err(Why::Empty);
             }
+            // What is joined to what is only known of a sound one.
             project.check().map_err(Why::Broken)?;
+        }
+        let netlist = Netlist::new(project);
+        if self.looks == 0 {
+            if self.way == Way::Direct && self.board.is_on_breadboard() {
+                return Err(Why::Stands);
+            }
+            let pins = netlist.nets().iter().flat_map(|net| &net.pins);
+            let has = |pin: &&Terminal| self.board.has(pin.strip());
+            if let Some(pin) = pins.copied().find(|pin| !has(&pin)) {
+                return Err(Why::NoPin { pin });
+            }
             if let Some(part) = one_too_many(project, self.way) {
                 return Err(Why::NoRoom { part: Some(part) });
             }
@@ -219,8 +275,9 @@ impl Arranging {
         let scene = without_wires(project);
         let job = Job {
             project,
+            board: self.board,
             scene: &scene,
-            netlist: Netlist::new(project),
+            netlist,
             way: self.way,
             look: self.looks,
             steps: Cell::new(0),
@@ -228,6 +285,9 @@ impl Arranging {
         let mut found = job.run()?;
         for (_, after) in &mut found {
             clips::follow(project, &job.netlist, after);
+            if self.board != project.board {
+                after.unclip();
+            }
         }
         self.steps += job.steps.get();
         Ok(found)
@@ -262,7 +322,13 @@ impl Arranging {
     /// Nobody gets one that is another circuit.
     fn finish(&self, after: Project) -> Result<Arranged, Why> {
         let project = &self.project;
-        if !is_same_circuit(project, &after) {
+        let is_same = if self.board == project.board {
+            is_same_circuit(project, &after)
+        } else {
+            let on_it = project.clone().on(self.board);
+            is_same_but_nets(&on_it, &after) && nets(project) == nets(&after)
+        };
+        if !is_same {
             return Err(Why::NotTheSame);
         }
         let (scene, seen) = (without_wires(project), without_wires(&after));
@@ -305,6 +371,34 @@ fn one_too_many(project: &Project, way: Way) -> Option<usize> {
 /// names and values, joined the same, and everything that is not on the desk
 /// as it was. Wires that joined nothing do not count.
 pub fn is_same_circuit(one: &Project, other: &Project) -> bool {
+    let clips = |project: &Project| clips::held(project, &Netlist::new(project));
+    is_same_but_nets(one, other) && nets(one) == nets(other) && clips(one) == clips(other)
+}
+
+/// What each net joins, in an order that goes by nothing else.
+fn nets(project: &Project) -> Vec<Held> {
+    let netlist = Netlist::new(project);
+    let nets = netlist.nets().iter();
+    let joined = nets.filter(|net| !net.legs.is_empty() || net.pins.len() > 1);
+    let mut nets: Vec<_> = joined
+        .map(|net| (net.pins.clone(), net.legs.clone()))
+        .collect();
+    for (pins, legs) in &mut nets {
+        // Two that are one inside the board are told as that one.
+        for pin in pins.iter_mut() {
+            *pin = pin.strip();
+        }
+        pins.sort_unstable();
+        pins.dedup();
+        legs.sort_unstable();
+    }
+    nets.sort_unstable();
+    nets
+}
+
+/// Whether two projects are the same but for where things are and for what is
+/// joined.
+fn is_same_but_nets(one: &Project, other: &Project) -> bool {
     let bare = |project: &Project| {
         let mut bare = project.clone();
         bare.breadboard = true;
@@ -324,21 +418,7 @@ pub fn is_same_circuit(one: &Project, other: &Project) -> bool {
         }
         bare
     };
-    let nets = |project: &Project| {
-        let netlist = Netlist::new(project);
-        let nets = netlist.nets().iter();
-        let joined = nets.filter(|net| !net.legs.is_empty() || net.pins.len() > 1);
-        let mut nets: Vec<_> = joined
-            .map(|net| (net.pins.clone(), net.legs.clone()))
-            .collect();
-        for (pins, legs) in &mut nets {
-            pins.sort_unstable();
-            legs.sort_unstable();
-        }
-        nets.sort_unstable();
-        (nets, clips::held(project, &netlist))
-    };
-    bare(one) == bare(other) && nets(one) == nets(other)
+    bare(one) == bare(other)
 }
 
 /// A locked part that is not where it was.
@@ -376,6 +456,8 @@ enum Stopped {
 
 struct Job<'a> {
     project: &'a Project,
+    /// The board it goes on.
+    board: protobench_project::Board,
     scene: &'a Scene,
     netlist: Netlist,
     way: Way,
@@ -397,8 +479,17 @@ impl Job<'_> {
                 return Err(Why::Held { part });
             }
         }
+        let is_new = self.board != self.project.board;
+        if is_new {
+            // Where the other board goes, or in a pin of the one that leaves.
+            let is_lost = |leg: &Terminal| leg.is_on_board() || self.board.is_over(*leg);
+            let is_lost = |part: &Part| part.locked && part.holes().iter().any(is_lost);
+            if let Some(part) = parts.iter().position(is_lost) {
+                return Err(Why::Held { part });
+            }
+        }
         let mut stays: Vec<bool> = (0..parts.len())
-            .map(|n| parts[n].locked || is_plugged(self.project, n))
+            .map(|n| parts[n].locked || !is_new && is_plugged(self.project, n))
             .collect();
         loop {
             match self.lay(&stays, effort) {
@@ -442,9 +533,9 @@ impl Job<'_> {
     /// The project with every part that does not stay somewhere better, a few
     /// times, with what each costs.
     fn lay(&self, stays: &[bool], effort: Effort) -> Result<Vec<(i64, Project)>, Stopped> {
-        let joints = joints(self.project, &self.netlist, self.scene, stays);
+        let joints = joints(self.project, self.board, &self.netlist, self.scene, stays);
         let joints = joints.map_err(Stopped::Stuck)?;
-        let mut project = self.project.clone();
+        let mut project = self.project.clone().on(self.board);
         project.wires.clear();
         for (n, part) in project.parts.iter_mut().enumerate() {
             if !stays[n] {
@@ -470,7 +561,7 @@ impl Job<'_> {
         effort: Effort,
     ) -> Result<Vec<(i64, Project)>, Stopped> {
         project.breadboard = true;
-        let mut board = Board::new(self.pieces(&joints, stays), joints);
+        let mut board = Board::new(self.pieces(&joints, stays), joints, self.board);
         for piece in (0..stays.len()).filter(|n| stays[*n]) {
             board.hold(piece);
         }
@@ -518,11 +609,10 @@ impl Job<'_> {
                 let body = body.unwrap_or_default();
                 vec![shapes::stays(part.kind, &part.legs, body)]
             } else {
-                // Only the size of an electrolytic capacitor goes by its value.
+                // The size of a few goes by their value.
                 let is_known = |(kind, _): &&(Kind, Vec<Choice>)| {
                     *kind == part.kind
-                        || is_alike(*kind, part.kind)
-                            && !matches!(part.kind, Kind::Electrolytic { .. })
+                        || is_alike(*kind, part.kind) && !part.kind.package().stands.grows
                 };
                 let all = if let Some((_, all)) = known.iter().find(is_known) {
                     all.clone()

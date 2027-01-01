@@ -5,6 +5,8 @@ use serde_json::{Value, json};
 
 use super::*;
 
+/// A circuit on another board than an Uno.
+mod boards;
 /// What is wrong with a circuit is told as data, and cured by its name.
 mod problems;
 /// What is of a person is not lost, and what is wrong is said.
@@ -247,7 +249,7 @@ fn every_kind_is_told_with_a_note() {
             .lines()
             .find(|line| line.starts_with(&format!("  {name}: ")));
         let line = line.unwrap_or_else(|| panic!("{name} is not told"));
-        assert!(line.contains(" — "), "{name} has no note in NOTES");
+        assert!(line.contains(" — "), "{name} has no note in its guide.json");
         assert!(line.contains(&circuit::legs_of(kind)), "{line}");
     }
     for example in &EXAMPLES {

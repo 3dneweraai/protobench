@@ -25,6 +25,7 @@ pub mod device;
 #[cfg(any(test, feature = "fake"))]
 pub mod fake;
 mod files;
+mod gallery;
 mod github;
 mod hex;
 mod history;
@@ -32,6 +33,7 @@ mod http;
 mod names;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod native;
+mod newest;
 mod problem;
 mod saves;
 mod scenarios;
@@ -40,6 +42,7 @@ mod shop;
 pub use account::Account;
 pub use address::{PAGE, Repository, slug};
 pub use files::{File, LARGEST_PICTURE, PREVIEW, PROJECT, SCHEMATIC, TOPIC, Work};
+pub use gallery::{GALLERY, InGallery};
 pub use github::{
     Fetch, Fetched, Found, Listing, PER_PAGE, Publish, Published, Release, Rename, Search, Sheet,
     explore, preview, read_found, read_preview, read_sheet, read_who, sheet, who,
@@ -48,6 +51,7 @@ pub use hex::write_hex;
 pub use history::{History, Leaf, Restore, VERSIONS, Version, read_versions, versions};
 pub use http::{Body, Method, Request, Response, Step, VERSION, answers_again};
 pub use names::{LONGEST_NAME, Named, Naming, names, read_names, tidy};
+pub use newest::{RELEASES, is_after, newest, read_newest};
 pub use problem::Problem;
 pub use saves::{Drawer, Limits, Memory, Put, Saved, Saves};
 pub use scenarios::Scenarios;

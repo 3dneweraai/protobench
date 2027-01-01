@@ -744,6 +744,7 @@ impl App {
             ui.close();
             self.browse_versions();
         }
+        self.gallery_question(ui);
 
         theme::rule(ui);
         let browse = tr("Browse projects", "Ver os projetos");
@@ -1092,7 +1093,7 @@ pub(crate) mod tests {
 
         // Playing with it is still only looking.
         let sensor = visited.parts.iter().position(|part| part.id == "R6");
-        let dark = protobench_project::Kind::LightSensor { light: 0.1 };
+        let dark = protobench_project::Kind::ours("light_sensor").with("light", 0.1);
         harness.state_mut().set(sensor.unwrap(), dark);
         harness.run_steps(2);
         assert!(harness.state().visit.here);
@@ -1521,6 +1522,11 @@ pub(crate) mod tests {
                     "Copiar o código para incorporar",
                 ),
                 tr("Unlink from Protobench", "Desvincular do Protobench"),
+                tr(
+                    "Show it in the public gallery",
+                    "Mostrar na galeria pública",
+                ),
+                tr("See the public gallery", "Ver a galeria pública"),
             ] {
                 let rect = harness.get_by_label(label).rect();
                 assert!(screen.contains_rect(rect), "{tag} {label}: {rect:?}");

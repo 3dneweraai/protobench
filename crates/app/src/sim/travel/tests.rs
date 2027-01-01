@@ -1,4 +1,4 @@
-use protobench_project::{Project, Trouble};
+use protobench_project::{Kind, Project, Trouble};
 
 use super::*;
 use crate::Opened;
@@ -85,7 +85,12 @@ fn all_of_the_window_goes_back_to_an_instant_and_forward_again() {
     assert!(sim.lamps[lamp] > 0.9);
     run(&mut sim, 1);
     let (ohms, turn) = (10_000.0, 0.8);
-    sim.set(knob, Kind::Potentiometer { ohms, turn });
+    sim.set(
+        knob,
+        Kind::ours("potentiometer")
+            .with("ohms", ohms)
+            .with("turn", turn),
+    );
     run(&mut sim, 12);
     sim.type_line("off");
     run(&mut sim, 12);
@@ -106,7 +111,12 @@ fn all_of_the_window_goes_back_to_an_instant_and_forward_again() {
     run(&mut other, 9);
     other.type_line("on");
     run(&mut other, 9);
-    other.set(knob, Kind::Potentiometer { ohms, turn });
+    other.set(
+        knob,
+        Kind::ours("potentiometer")
+            .with("ohms", ohms)
+            .with("turn", turn),
+    );
     run(&mut other, 12);
     other.type_line("off");
     run(&mut other, 12);
@@ -264,8 +274,8 @@ fn every_example_is_the_same_after_a_look_at_an_earlier_instant() {
 fn a_part_that_burned_is_whole_before_it_did_and_burnt_again_after() {
     let mut opened = Opened::blink().unwrap();
     let mut parts = opened.project.parts.iter_mut();
-    let resistor = parts.find(|part| matches!(part.kind, Kind::Resistor { .. }));
-    resistor.unwrap().kind = Kind::Resistor { ohms: 1.0 };
+    let resistor = parts.find(|part| part.kind.is("resistor"));
+    resistor.unwrap().kind = Kind::ours("resistor").with("ohms", 1.0);
     let mut sim = Sim::new(opened).unwrap();
     sim.let_burn(true);
     sim.remember(MOST);
@@ -292,10 +302,15 @@ fn what_a_scenario_took_note_of_is_left_when_the_run_goes_another_way() {
     sim.remember(MOST);
     sim.recorder = Some(protobench_scenario::Recorder::default());
     let knob = part(&sim, "R1");
-    let Kind::Potentiometer { ohms, .. } = sim.opened.project.parts[knob].kind else {
-        panic!("a knob");
+    let ohms = sim.opened.project.parts[knob]
+        .kind
+        .at("ohms")
+        .expect("a knob");
+    let turned = |turn| {
+        Kind::ours("potentiometer")
+            .with("ohms", ohms)
+            .with("turn", turn)
     };
-    let turned = |turn| Kind::Potentiometer { ohms, turn };
     run(&mut sim, 10);
     sim.set(knob, turned(0.9));
     run(&mut sim, 10);
@@ -320,9 +335,8 @@ fn what_a_scenario_took_note_of_is_left_when_the_run_goes_another_way() {
 fn hungry() -> Sim {
     let mut opened = Opened::blink().unwrap();
     let parts = &mut opened.project.parts;
-    let is_resistor =
-        |part: &&mut protobench_project::Part| matches!(part.kind, Kind::Resistor { .. });
-    parts.iter_mut().find(is_resistor).unwrap().kind = Kind::Resistor { ohms: 10.0 };
+    let is_resistor = |part: &&mut protobench_project::Part| part.kind.is("resistor");
+    parts.iter_mut().find(is_resistor).unwrap().kind = Kind::ours("resistor").with("ohms", 10.0);
     Sim::new(opened).unwrap()
 }
 
