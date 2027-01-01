@@ -15,7 +15,8 @@ struct Globals {
     right: vec4<f32>,
     up: vec4<f32>,
     // x: how many lamps are in use; y: 1 when what is not in focus fades;
-    // z: from which thing on there is an edge around each, or 0 for none.
+    // z: from which thing on there is an edge around each, or 0 for none;
+    // w: 1 when the breadboard is alone, with the board on it.
     count: vec4<f32>,
     // xyz: middle; w: reach.
     lamp_at: array<vec4<f32>, 64>,
@@ -356,7 +357,7 @@ fn fs_desk(in: Desk) -> @location(0) vec4<f32> {
     let color = mix(g.desk.rgb, g.above.rgb, lines);
 
     // Darker where things stand close to it.
-    let near_board = max(abs(in.world.x - 34.3) - 34.3, abs(in.world.z - 26.6) - 26.6);
+    let near_board = max(abs(in.world.x - 34.3) - 34.3, abs(in.world.z - 26.6) - 26.6) + g.count.w * 1000.0;
     // Only a thing drawn by itself has no desk, and this does not run for it.
     let near_bread = max(abs(in.world.x - 125.75) - 41.75, abs(in.world.z - 26.65) - 27.25);
     let contact = min(smoothstep(-3.0, 9.0, near_board) * 0.35 + 0.65, smoothstep(-1.0, 8.0, near_bread) * 0.5 + 0.5);

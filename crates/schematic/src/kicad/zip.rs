@@ -17,52 +17,65 @@ impl Export {
     /// format holds.
     #[must_use]
     pub fn zip(&self) -> Option<Vec<u8>> {
-        let mut out = Vec::new();
-        let mut list = Vec::new();
-        for file in &self.files {
-            let name = format!("{}/{}", self.folder(), file.name);
-            let bytes = file.text.as_bytes();
-            let at = u32::try_from(out.len()).ok()?;
-            let size = u32::try_from(bytes.len()).ok()?.to_le_bytes();
-            // What is told of a file is told where it is and in the list.
-            let mut told = Vec::new();
-            for number in [NEEDS, UTF8, 0, 0, DAY] {
-                told.extend(number.to_le_bytes());
-            }
-            told.extend(sum(bytes).to_le_bytes());
-            told.extend(size);
-            told.extend(size);
-            told.extend(u16::try_from(name.len()).ok()?.to_le_bytes());
-            told.extend([0; 2]);
-
-            out.extend(b"PK\x03\x04");
-            out.extend(&told);
-            out.extend(name.as_bytes());
-            out.extend(bytes);
-
-            list.extend(b"PK\x01\x02");
-            list.extend(NEEDS.to_le_bytes());
-            list.extend(&told);
-            // No comment, on the first disk, and nothing said of what it is.
-            list.extend([0; 10]);
-            list.extend(at.to_le_bytes());
-            list.extend(name.as_bytes());
-        }
-        let count = u16::try_from(self.files.len()).ok()?.to_le_bytes();
-        let at = u32::try_from(out.len()).ok()?.to_le_bytes();
-        let size = u32::try_from(list.len()).ok()?.to_le_bytes();
-        out.extend(list);
-        out.extend(b"PK\x05\x06");
-        out.extend([0; 4]);
-        out.extend(count);
-        out.extend(count);
-        out.extend(size);
-        out.extend(at);
-        out.extend([0; 2]);
-        Some(out)
+        let folder = self.folder();
+        let names = self
+            .files
+            .iter()
+            .map(|file| format!("{folder}/{}", file.name));
+        let names: Vec<String> = names.collect();
+        let files = names.iter().zip(&self.files);
+        let files: Vec<(&str, &[u8])> = files
+            .map(|(name, file)| (&name[..], file.text.as_bytes()))
+            .collect();
+        zip(&files)
     }
 }
 
+/// Files with their names, as a ZIP. `None` for more than the format holds.
+#[must_use]
+pub fn zip(files: &[(&str, &[u8])]) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    let mut list = Vec::new();
+    for (name, bytes) in files {
+        let at = u32::try_from(out.len()).ok()?;
+        let size = u32::try_from(bytes.len()).ok()?.to_le_bytes();
+        // What is told of a file is told where it is and in the list.
+        let mut told = Vec::new();
+        for number in [NEEDS, UTF8, 0, 0, DAY] {
+            told.extend(number.to_le_bytes());
+        }
+        told.extend(sum(bytes).to_le_bytes());
+        told.extend(size);
+        told.extend(size);
+        told.extend(u16::try_from(name.len()).ok()?.to_le_bytes());
+        told.extend([0; 2]);
+
+        out.extend(b"PK\x03\x04");
+        out.extend(&told);
+        out.extend(name.as_bytes());
+        out.extend(*bytes);
+
+        list.extend(b"PK\x01\x02");
+        list.extend(NEEDS.to_le_bytes());
+        list.extend(&told);
+        // No comment, on the first disk, and nothing said of what it is.
+        list.extend([0; 10]);
+        list.extend(at.to_le_bytes());
+        list.extend(name.as_bytes());
+    }
+    let count = u16::try_from(files.len()).ok()?.to_le_bytes();
+    let at = u32::try_from(out.len()).ok()?.to_le_bytes();
+    let size = u32::try_from(list.len()).ok()?.to_le_bytes();
+    out.extend(list);
+    out.extend(b"PK\x05\x06");
+    out.extend([0; 4]);
+    out.extend(count);
+    out.extend(count);
+    out.extend(size);
+    out.extend(at);
+    out.extend([0; 2]);
+    Some(out)
+}
 /// The CRC-32 of a file, by which whoever opens it knows it is whole.
 fn sum(bytes: &[u8]) -> u32 {
     !bytes.iter().fold(!0, |sum, byte| {

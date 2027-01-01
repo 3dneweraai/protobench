@@ -3,6 +3,7 @@
 use eframe::egui::{self, Ui};
 
 use crate::{
+    App,
     bars::{Bar, Menu, OnBar},
     feature::{Action, Feature, Section, Sign},
     text::{self, Language, tr},
@@ -17,10 +18,7 @@ pub(crate) const FEATURE: Feature =
             .called(|_| tr("Language", "Idioma"))
             .signed(|_| Sign::Word(code()))
             .menu(Menu::new(8, |app, ui, _, _| {
-                choices(ui, |ui| {
-                    app.offers.choice(ui);
-                    app.which_this_is(ui);
-                });
+                choices(ui, |ui| app.under_the_languages(ui));
             }))]);
 
 const ACTIONS: &[Action] = &[
@@ -47,6 +45,16 @@ const ACTIONS: &[Action] = &[
 ];
 
 const LANGUAGE: &str = "language idioma lingua translate traduzir";
+
+impl App {
+    /// What is under the languages wherever they are picked, with an account
+    /// or with none: what is asked and told of this computer is in it, and can
+    /// be turned off before anything else.
+    pub(crate) fn under_the_languages(&mut self, ui: &mut Ui) {
+        self.offers.choice(ui);
+        self.which_this_is(ui);
+    }
+}
 
 /// The language being spoken, as its button says it.
 fn code() -> &'static str {
@@ -89,7 +97,6 @@ mod tests {
 
     use super::*;
     use crate::{
-        App,
         app::tests::{picture, window},
         store,
     };

@@ -472,7 +472,11 @@ impl App {
         }
         let taken = room.width() + 2.0 * EDGE;
         let aspect = (whole.width() - taken) / whole.height().max(1.0);
-        let mut camera = Camera::whole(aspect).holding(&self.sim.scene.extent(), aspect);
+        let mut camera = self
+            .sim
+            .scene
+            .view(aspect)
+            .holding(&self.sim.scene.extent(), aspect);
         camera.pan(glam::Vec2::new(-taken / 2.0, 0.0), whole.height());
         let here = self.camera.unwrap_or_else(|| self.view_of_all(whole));
         self.history.since.before = Some(self.flight.unwrap_or(here));

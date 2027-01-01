@@ -13,6 +13,7 @@ use protobench_project::{COLUMNS, Kind, Project, Refusal, Terminal};
 use crate::{
     Ghost, Ray, Scene, Thing, legs, pins,
     place::{BREADBOARD_TOP, HEADER_TOP, PITCH, terminal},
+    standing,
 };
 
 /// How far from where a part is held it may land, in holes.
@@ -96,6 +97,9 @@ impl Snap<'_> {
             self.land(kind, over, find, moving)
         });
         on_top.or_else(|| {
+            if self.project.board.is_on_breadboard() {
+                return None;
+            }
             let over = at_height(ray, HEADER_TOP)?;
             let find = |by: Vec3| pins(kind, over + by, turn);
             self.land(kind, over, find, moving)
@@ -173,7 +177,9 @@ impl Snap<'_> {
         let others = parts.filter(|(n, part)| {
             Some(*n) != moving && !part.kind.stands_apart() && !part.is_loose()
         });
+        let board = standing(self.project.board);
         let others = others.filter_map(|(n, _)| self.scene.bodies.get(n));
+        let others = others.chain(&board);
         let ghost = Ghost::new(kind, legs, true, &[]);
         ghost.is_inside(others).then_some(Blocked::InTheWay)
     }
@@ -200,6 +206,10 @@ impl Snap<'_> {
     /// it when a leg, or another wire, is in that one.
     #[must_use]
     pub fn room(&self, at: Terminal) -> Terminal {
+        if self.project.board.seat(at).is_some() {
+            // It stands in a hole: what goes to it goes in one beside that.
+            return self.project.plug(at).unwrap_or(at);
+        }
         let is_taken = self.project.allows(&[at], None).is_err();
         if self.is_free || !is_taken {
             return at;
@@ -493,5 +503,34 @@ mod tests {
         assert_eq!(snap.room(at("c12")), at("b12"));
         assert_eq!(snap.room(at("a20")), at("a20"));
         assert_eq!(end(&project, false, &held("c12"), "b12"), None);
+    }
+
+    #[test]
+    fn what_goes_to_a_pin_of_a_nano_goes_in_a_free_hole_of_its_column() {
+        let nano = protobench_project::Board::named("nano").unwrap();
+        let project = Project::empty("Nano", "main.c").on(nano);
+        let pin = |name: &str| on(terminal(nano.seat(at(name)).unwrap()));
+        // The nearest one that is not under the board.
+        assert_eq!(end(&project, false, &pin("D5"), "a20"), Some(lands("h8")));
+        assert_eq!(end(&project, false, &pin("A0"), "a20"), Some(lands("b4")));
+        // A part held over the board lands beside it, or not at all.
+        let (legs, blocked) = landing(&project, false, *RESISTOR, &over(&["b5", "b9"]), None);
+        assert_eq!((legs[0].as_str(), blocked), ("b5", None));
+        // Not where A6 is, which does nothing here and still is in its hole.
+        let (legs, _) = landing(&project, false, *RESISTOR, &over(&["b6", "b10"]), None);
+        assert_eq!(legs, ["b5", "b9"]);
+        let (_, blocked) = landing(&project, true, *RESISTOR, &over(&["d6", "d10"]), None);
+        assert!(matches!(
+            blocked,
+            Some(Blocked::Refused(Refusal::UnderBoard(_)))
+        ));
+        // And there are no headers to go in where an Uno would be.
+        let scene = Scene::new(&project);
+        let snap = Snap {
+            project: &project,
+            scene: &scene,
+            is_free: false,
+        };
+        assert_eq!(snap.part(*LED, &over(&["D9", "D8"]), 0, None), None);
     }
 }

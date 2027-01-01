@@ -35,6 +35,8 @@ struct Seat {
     /// The hole each of its pins is in, but for those that do nothing on the
     /// bench.
     pins: Vec<(Terminal, Terminal)>,
+    /// The hole of every pin, in the order of the board.
+    all: Vec<Terminal>,
     /// The holes nothing can go in, a bit for each column, row by row: those it
     /// is over, and those joined to a pin of it that does nothing here and
     /// would do something on a table.
@@ -111,6 +113,7 @@ fn seat(board: &protobench_library::Board, front: char) -> Result<Seat, String> 
     let rows = 0..ROWS;
     let mut seat = Seat {
         pins: Vec::new(),
+        all: Vec::new(),
         over: [0; ROWS as usize],
     };
     // Where each hole is on the board, which can be off its edges.
@@ -139,6 +142,7 @@ fn seat(board: &protobench_library::Board, front: char) -> Result<Seat, String> 
         if seat.pins.iter().any(|(_, other)| other.is_joined_to(hole)) {
             return Err(format!("{} is joined to another pin", pin.name));
         }
+        seat.all.push(hole);
         if pin.is_used() {
             let at = Terminal::parse(&pin.name).ok_or_else(nowhere)?;
             seat.pins.push((at, hole));
@@ -187,6 +191,16 @@ impl Board {
         &our_boards()[self.0]
     }
 
+    /// What it is called, in English and in Portuguese.
+    pub fn called(self) -> [&'static str; 2] {
+        self.package().name.each_ref().map(String::as_str)
+    }
+
+    /// How many bytes of program it takes, beside its bootloader.
+    pub fn flash(self) -> usize {
+        self.package().program.flash
+    }
+
     /// Whether it is the one a project is on when it says none.
     #[allow(clippy::trivially_copy_pass_by_ref)] // `serde` asks for it so.
     pub fn is_usual(&self) -> bool {
@@ -219,6 +233,15 @@ impl Board {
     /// the breadboard.
     pub fn seats(self) -> &'static [(Terminal, Terminal)] {
         self.known().seat.as_ref().map_or(&[], |seat| &seat.pins)
+    }
+
+    /// Every pin of it with the hole it is in, those that do nothing on the
+    /// bench too, in the order of the board.
+    pub fn stands_in(
+        self,
+    ) -> impl ExactSizeIterator<Item = (&'static protobench_library::BoardPin, Terminal)> {
+        let all: &[Terminal] = self.known().seat.as_ref().map_or(&[], |seat| &seat.all);
+        self.package().pins.iter().zip(all.iter().copied())
     }
 
     /// The hole a pin of it is in.
@@ -417,6 +440,7 @@ mod tests {
             "light": {"pin": "D0", "color": "red", "ohms": 1},
             "usb": {"hears": "D0", "tells": "D0"},
             "size": [900, 100], "stands": "beside",
+            "program": {"flash": 1, "ram": 1, "fqbn": "a:b:c", "define": "A", "variant": "a"},
             "headers": [{"at": [0, 0], "pins": [
                 {"name": "D0", "chip": "PD0"}, {"name": "D1", "chip": "PD1"},
                 {"name": "GND", "gives": "ground"}, {"name": "5V", "gives": "supply"}
