@@ -6,16 +6,31 @@
 //! holds this system to a browser.
 
 use protobench_air::{AccessPoint, Air, Network, NetworkSettings, Page, PointSettings};
-use protobench_contracts::{Drive, Engine as _, Input, Output, Span, Time, Volt};
-use protobench_engine_esp::Esp32c3;
+use protobench_contracts::{Drive, Input, Output, Span, Time, Volt};
+use protobench_engine_esp::{Chip, Esp32, Esp32c3};
 
-/// Each program, and how many milliseconds of it.
-const PROGRAMS: [(&str, &[u8], u64); 3] = [
+/// Each program of a chip, and how many milliseconds of it.
+type Programs = [(&'static str, &'static [u8], u64); 3];
+
+const OF_C3: Programs = [
     ("blink", include_bytes!("../programs/blink.bin"), 1_500),
     ("parts", include_bytes!("../programs/parts.bin"), 200),
     (
         "connected",
         include_bytes!("../programs/connected.bin"),
+        3_000,
+    ),
+];
+const OF_ESP32: Programs = [
+    (
+        "blink",
+        include_bytes!("../programs/esp32/blink.bin"),
+        1_500,
+    ),
+    ("parts", include_bytes!("../programs/esp32/parts.bin"), 200),
+    (
+        "connected",
+        include_bytes!("../programs/esp32/connected.bin"),
         3_000,
     ),
 ];
@@ -53,7 +68,7 @@ fn air() -> Air {
 }
 
 /// Runs to `end` with each pin on nothing but itself.
-fn run(chip: &mut Esp32c3, end: Time) {
+fn run(chip: &mut impl Chip, end: Time) {
     let mut out = Vec::new();
     while chip.now() < end {
         chip.advance(end, &mut out).expect("it is all simulated");
@@ -71,16 +86,22 @@ fn run(chip: &mut Esp32c3, end: Time) {
     }
 }
 
-fn main() {
-    for (name, program, lasts) in PROGRAMS {
-        let mut chip = Esp32c3::new(Esp32c3::ROM, program, Volt(3.3)).expect("it fits");
+fn digests<C: Chip>(programs: Programs) {
+    for (name, program, lasts) in programs {
+        let mut chip = C::new(C::ROM, program, Volt(3.3)).expect("it fits");
+        let kind = chip.descriptor().name.clone();
         chip.set_air(air());
         let mut state = Vec::new();
         for ms in (1..=lasts / EVERY).map(|n| n * EVERY) {
             run(&mut chip, Time::ZERO + Span::from_ms(ms));
             state.clear();
             chip.snapshot(&mut state).expect("it says what it is at");
-            say(&format!("{name} {ms} ms: {:016x}", digest(&state)));
+            say(&format!("{kind} {name} {ms} ms: {:016x}", digest(&state)));
         }
     }
+}
+
+fn main() {
+    digests::<Esp32c3>(OF_C3);
+    digests::<Esp32>(OF_ESP32);
 }

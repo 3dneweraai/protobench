@@ -46,6 +46,8 @@ pub(crate) struct Uart {
     kept: Kept,
     /// Ticks of the clock of the peripherals.
     bus: u64,
+    /// Bits of the whole part of its divider.
+    whole: u32,
     flags: Flags,
     to_send: VecDeque<u8>,
     heard: VecDeque<u8>,
@@ -60,7 +62,7 @@ pub(crate) struct Uart {
 
 state!(struct Uart {
     kept, bus, flags, to_send, heard, sending, hearing, out, line, silent,
-} leaves {});
+} leaves { whole });
 
 /// Bits a tick is divided in, for the length of a bit on the wire.
 const PARTS: u32 = 12;
@@ -93,6 +95,7 @@ impl Uart {
                 ],
             ),
             bus,
+            whole: 12,
             flags: Flags {
                 raw: EMPTY,
                 let_through: 0,
@@ -105,6 +108,12 @@ impl Uart {
             line: true,
             silent: NEVER,
         }
+    }
+
+    /// Its divider goes up to 20 bits, and not 12.
+    pub(crate) const fn with_whole_dividers(mut self) -> Self {
+        self.whole = 20;
+        self
     }
 
     pub(crate) fn clocked(&mut self, bus: u64, now: u64) {
@@ -171,7 +180,7 @@ impl Uart {
             _ => CRYSTAL << PARTS,
         };
         let divider = self.kept.get(DIVIDER);
-        let sixteenths = u64::from(bits(divider, 0, 12) * 16 + bits(divider, 20, 4));
+        let sixteenths = u64::from(bits(divider, 0, self.whole) * 16 + bits(divider, 20, 4));
         let (a, b) = (u64::from(bits(clock, 6, 6)), u64::from(bits(clock, 0, 6)));
         let whole = source * (u64::from(bits(clock, 12, 8)) + 1);
         let more = (source * b).checked_div(a).unwrap_or(0);
@@ -380,7 +389,10 @@ impl Block for Uart {
                 if bit(value, 18) {
                     self.to_send.clear();
                 }
+                // The wire is what it was, and turned round may be another.
+                let wire = self.line != bit(self.kept.get(at), 19);
                 self.kept.set(at, value);
+                self.hears(wire, now);
                 self.weigh();
             }
             // To tell the other end when to wait.

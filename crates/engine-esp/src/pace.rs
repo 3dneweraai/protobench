@@ -62,6 +62,12 @@ impl Pace {
         self.tick + (cycle - self.cycle) * self.each
     }
 
+    /// When a cycle begins that may have been before the last change: then it
+    /// is that of the change.
+    pub(crate) const fn tick_from(self, cycle: u64) -> u64 {
+        self.tick + cycle.saturating_sub(self.cycle) * self.each
+    }
+
     /// The first cycle that begins at `tick` or after it.
     pub(crate) const fn cycle(self, tick: u64) -> u64 {
         self.cycle + tick.saturating_sub(self.tick).div_ceil(self.each)
