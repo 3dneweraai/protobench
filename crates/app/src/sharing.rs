@@ -744,6 +744,7 @@ impl App {
             ui.close();
             self.browse_versions();
         }
+        self.gallery_question(ui);
 
         theme::rule(ui);
         let browse = tr("Browse projects", "Ver os projetos");
@@ -1521,6 +1522,11 @@ pub(crate) mod tests {
                     "Copiar o código para incorporar",
                 ),
                 tr("Unlink from Protobench", "Desvincular do Protobench"),
+                tr(
+                    "Show it in the public gallery",
+                    "Mostrar na galeria pública",
+                ),
+                tr("See the public gallery", "Ver a galeria pública"),
             ] {
                 let rect = harness.get_by_label(label).rect();
                 assert!(screen.contains_rect(rect), "{tag} {label}: {rect:?}");

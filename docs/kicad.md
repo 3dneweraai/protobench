@@ -14,6 +14,7 @@ gets the same files as text, from the tool
 | `<name>.kicad_sch` | The schematic, laid out as Protobench draws it |
 | `<name>.net` | The same connections as a netlist, for other programs |
 | `<name>-bom.csv` | What to buy for the board, from the same list as the [shopping list](shopping-list.md) |
+| `fp-lib-table`, `protobench.pretty/` | The footprints of what KiCad has none for: the Arduino Uno as a shield stands on it, and some modules, when there is one in the project |
 | `sym-lib-table`, `protobench.kicad_sym` | The symbols of the modules KiCad has none for, when there is one in the project |
 
 Every part is a symbol of KiCad's own libraries, where it has one, with a
@@ -24,8 +25,8 @@ tells by name is a label, and so is each pin of the Arduino.
 ## What is not exported
 
 - The breadboard and the jumper wires: the tracks of the board take their place.
-- The program. The board has a whole Arduino on it, the Uno or the Nano of the
-  project, which runs the same one.
+- The program. The board stands on a whole Arduino Uno, or has the whole Nano of
+  the project on it, which runs the same one.
 - What a part is set to on the bench, such as how far a knob is turned.
 
 ## What to do next in KiCad

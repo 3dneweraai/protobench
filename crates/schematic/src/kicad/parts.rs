@@ -1,6 +1,8 @@
 //! What each part is in KiCad: its symbol, its footprint, and which pin of
 //! them each of its legs is.
 
+use std::sync::LazyLock;
+
 use protobench_project::{Board, Kind, Terminal};
 
 /// What KiCad has for one of our parts.
@@ -29,16 +31,49 @@ pub(crate) const OWN: &str = "Protobench";
 /// What KiCad has for a board, when it has any.
 pub(crate) fn board(board: Board) -> Option<Entry> {
     let own = board.package().kicad.as_ref()?;
-    Some(Entry {
-        library: &own.library,
-        name: &own.name,
-        footprint: &own.footprint,
+    Some(as_it_is(&own.library, &own.name, &own.footprint))
+}
+
+/// One that is drawn as KiCad has it, with no pin of ours told.
+fn as_it_is(library: &'static str, name: &'static str, footprint: &'static str) -> Entry {
+    Entry {
+        library,
+        name,
+        footprint,
         pins: &[],
         is_backwards: false,
         is_upright: false,
         lead: 0,
-    })
+    }
 }
+
+/// Where a supply of their own comes in, for motors and all that takes much.
+pub(crate) fn supply() -> Entry {
+    Entry {
+        pins: &IN_ORDER,
+        ..as_it_is(
+            OWN,
+            "Supply_5V",
+            "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-1,5-2_1x02_P5.00mm_Horizontal",
+        )
+    }
+}
+
+/// What feeds them from the board instead, while it is on.
+pub(crate) fn jumper() -> Entry {
+    Entry {
+        pins: &IN_ORDER,
+        ..as_it_is(
+            "Jumper",
+            "Jumper_2_Open",
+            "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical",
+        )
+    }
+}
+
+/// Two pins, the first leg on the first.
+static IN_ORDER: LazyLock<Vec<Vec<String>>> =
+    LazyLock::new(|| ["1", "2"].map(|pin| vec![pin.to_owned()]).to_vec());
 
 /// The pins of the symbol of a board that a pin of ours is, with the number of
 /// each. KiCad has every `GND` of it, and ours is all of them, `GND` the first.
