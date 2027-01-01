@@ -22,7 +22,11 @@ gets the same files as text, from the tool
 
 Every part is a symbol of KiCad's own libraries, where it has one, with a
 footprint, its value and the reference it has here: `R1` is still `R1`. The
-name a person gave a part goes in a field called `Name`. A wire that Protobench
+name a person gave a part goes in a field called `Name`. A part that is neither
+there nor among ours, such as most of those in a [library](your-own-parts.md) of
+somebody, gets a symbol that is the one of the schematic here, and a footprint
+with its holes where its legs go in a breadboard, or a row of pins when it stands
+beside it. A wire that Protobench
 tells by name is a label, and so is each pin of the Arduino.
 
 ## What is not exported
@@ -62,6 +66,9 @@ not even a warning, but for those of the five symbols above.
 The ZIP is saved from the page by a real Chrome in every pull request
 (`scripts/saves-test.mjs`), and opened by another program.
 
-The table of parts is in `crates/schematic/src/kicad/parts.rs`. The symbols
+What is made for a part that has none is in `crates/schematic/src/kicad/made.rs`.
+The tests take every part of ours as if it had none, and ask the same of it.
+
+What a part is in KiCad is told by its `symbol.json`. The symbols
 come from the libraries of KiCad, under
 [their own license](../crates/schematic/src/kicad/README.md).

@@ -640,6 +640,8 @@ fn the_circuits_of_the_examples_are_as_in_ngspice() {
     // Ours moves a capacitor by 20 mV a step at least, and takes one that is
     // 2 mV from where it is going to be there. The one of the fan charges
     // through a tenth of an ohm: its last steps are as long as its time
-    // constant, and 2 mV are a current of 20 mA.
-    keep("examples", cases, &[("fan, currents", 95)]);
+    // constant, and 2 mV are a current of 20 mA. That of the conveyor, beside
+    // its supply, through a hundredth: they are 200 mA there.
+    let known = [("conveyor, currents", 95), ("fan, currents", 95)];
+    keep("examples", cases, &known);
 }

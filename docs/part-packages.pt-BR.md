@@ -394,7 +394,9 @@ lê é a crate `library`. Em cada pasta de lá:
 - `part.json`: os ajustes e como a mão alcança cada um, as pernas, o que há entre
   elas e quanto isso aguenta, como a peça fica na mesa, o que ela precisa ter para
   fazer o que faz, o que o guia de montagem avisa, e como se chama na lista de
-  compras.
+  compras. O que brilha vem primeiro no que há entre as pernas. Um módulo tem ali o
+  `supply`, e as luzes dele logo depois: elas brilham na bancada, e a peça
+  continua não sendo uma lâmpada pro verificador.
 - `guide.json` e `practice.ino`: tudo o que se conta dela a quem monta, como se
   liga para o primeiro sketch, esse sketch, o que se lê dela com tudo andando, e
   com que peças ela combina.

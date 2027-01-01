@@ -485,7 +485,7 @@ impl About {
     }
 
     /// Which legs are joined to nothing, by their names when they have any.
-    fn loose(&self, legs: u16) -> String {
+    fn loose(&self, legs: u64) -> String {
         let names = self.kind.map_or(&[][..], Kind::legs).iter().enumerate();
         let loose = names.filter(|(leg, _)| legs >> leg & 1 == 1);
         let mut names: Vec<String> = loose.map(|(_, name)| (*name).to_owned()).collect();

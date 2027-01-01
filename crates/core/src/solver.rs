@@ -829,7 +829,10 @@ impl Resistive {
                 Element::Coil { series, .. } => series.0,
                 _ => 1.0,
             };
-            self.goals[capacitor] = (volts(a) - volts(b)) / series;
+            self.goals[capacitor] = match rest {
+                Some(_) => (volts(a) - volts(b)) / series,
+                None => f64::INFINITY,
+            };
         }
         // All of it has to be there: a capacitor may only be passing by.
         let is_there = |e: &usize| (self.junctions[*e][1] - self.held[*e]).abs() < ARRIVED;
@@ -940,7 +943,9 @@ impl Resistive {
                 }
                 _ => continue,
             };
-            let left = self.goals[c] - self.held[c];
+            // With nowhere to rest, it is counted from nothing.
+            let goal = self.goals[c];
+            let left = if goal.is_finite() { goal } else { 0.0 } - self.held[c];
             away += each * left * left;
             speed += each * moves * moves;
         }
@@ -957,7 +962,12 @@ impl Resistive {
                 return None;
             };
             let speed = self.currents[c].0.abs() / capacitance.0;
-            let step = (SHARE * (self.goals[c] - self.held[c]).abs()).max(STEP);
+            let way = (self.goals[c] - self.held[c]).abs();
+            let step = if way.is_finite() {
+                (SHARE * way).max(STEP)
+            } else {
+                ASTRAY
+            };
             (speed > SLOW).then_some(step / speed)
         });
         let legs = self.pieces[index].slow.iter();
