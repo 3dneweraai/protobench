@@ -3,11 +3,10 @@
 use std::sync::LazyLock;
 
 use protobench_contracts::{Hertz, Ohm, PinId, Volt};
-use protobench_engine_avr::Model;
 use protobench_library::{Gives, OUR_BOARDS, OnDesk, our_boards};
 use serde::{Deserialize, Serialize, de};
 
-use crate::{COLUMNS, LedColor, Terminal};
+use crate::{COLUMNS, Chip, LedColor, Terminal};
 
 /// A board a project can be on. The usual one is the Uno.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -16,7 +15,7 @@ pub struct Board(usize);
 /// What the program asks of a board all the time, found once.
 #[derive(Debug)]
 struct Known {
-    chip: Model,
+    chip: Chip,
     /// The pins that are pins of the chip, `D0` first, and which each is.
     pins: Vec<(Terminal, PinId)>,
     light: (Terminal, LedColor),
@@ -60,7 +59,7 @@ static KNOWN: LazyLock<Vec<Known>> = LazyLock::new(|| {
 
 /// Reads what is said in names.
 fn known(board: &protobench_library::Board) -> Result<Known, String> {
-    let chip = Model::named(&board.chip)
+    let chip = Chip::named(&board.chip)
         .ok_or_else(|| format!("the program has no chip called `{}`", board.chip))?;
     let terminal =
         |name: &str| Terminal::parse(name).ok_or_else(|| format!("no terminal is called `{name}`"));
@@ -86,19 +85,15 @@ fn known(board: &protobench_library::Board) -> Result<Known, String> {
     let color = &board.light.color;
     let color = serde_json::from_value(color.as_str().into());
     let color: LedColor = color.map_err(|_| format!("no light is `{}`", board.light.color))?;
-    let on = |bus: &[PinId]| -> Result<Vec<Terminal>, String> {
-        let pins = bus.iter().map(|pin| {
-            let here = pins.iter().find(|(_, its)| its == pin);
-            here.map(|(at, _)| *at)
-        });
-        let pins: Option<Vec<Terminal>> = pins.collect();
-        pins.ok_or_else(|| "a pin of a bus of its chip is at no pin of it".into())
-    };
-    let (two_wire, spi) = (on(&chip.two_wire())?, on(&chip.spi())?);
+    let (two_wire, spi) = buses(board, chip, &pins)?;
+    let has_three = others.iter().any(|(at, _)| *at == Terminal::Three);
+    if board.light.low && board.supply.chip.is_some() && !has_three {
+        return Err("no pin gives what feeds its chip, and its light is lit from there".into());
+    }
     Ok(Known {
         chip,
-        two_wire: [two_wire[0], two_wire[1]],
-        spi: [spi[0], spi[1], spi[2], spi[3]],
+        two_wire,
+        spi,
         pins,
         light: (terminal(&board.light.pin)?, color),
         hears: terminal(&board.usb.hears)?,
@@ -110,6 +105,34 @@ fn known(board: &protobench_library::Board) -> Result<Known, String> {
             OnDesk::Breadboard(row) => Some(seat(board, row)?),
         },
     })
+}
+
+/// Where the I²C and the SPI of a board are: where its chip has them, or where
+/// its folder says programs have them.
+fn buses(
+    board: &protobench_library::Board,
+    chip: Chip,
+    pins: &[(Terminal, PinId)],
+) -> Result<([Terminal; 2], [Terminal; 4]), String> {
+    let named = |name: &String| {
+        Terminal::parse(name).ok_or_else(|| format!("no terminal is called `{name}`"))
+    };
+    let all = |names: &[String]| names.iter().map(named).collect::<Result<Vec<_>, _>>();
+    let on = |bus: &[PinId]| -> Result<Vec<Terminal>, String> {
+        let pins = bus.iter().map(|pin| {
+            let here = pins.iter().find(|(_, its)| its == pin);
+            here.map(|(at, _)| *at)
+        });
+        let pins: Option<Vec<Terminal>> = pins.collect();
+        pins.ok_or_else(|| "a pin of a bus of its chip is at no pin of it".into())
+    };
+    let (two_wire, spi) = match (chip.buses(), &board.buses) {
+        (Some((two_wire, spi)), None) => (on(&two_wire)?, on(&spi)?),
+        (None, Some(buses)) => (all(&buses.two_wire)?, all(&buses.spi)?),
+        (Some(_), Some(_)) => return Err("`buses` is for a chip that has them on any pin".into()),
+        (None, None) => return Err("its chip has its buses on any pin: `buses` says which".into()),
+    };
+    Ok(([two_wire[0], two_wire[1]], [spi[0], spi[1], spi[2], spi[3]]))
 }
 
 /// How far a row is from `a`, in tenths of an inch: the gap in the middle is as
@@ -173,15 +196,21 @@ fn seat(board: &protobench_library::Board, front: char) -> Result<Seat, String> 
     Ok(seat)
 }
 
+/// Those that are on the bench and nobody is offered yet, for something of
+/// them is missing elsewhere: how a program gets to each, what the checker has
+/// to know of it, and how it is assembled and drawn as a schematic.
+const COMING: [&str; 1] = ["esp32c3_supermini"];
+
 impl Board {
     /// The board with this name, such as `uno`.
     pub fn named(id: &str) -> Option<Self> {
         OUR_BOARDS.iter().position(|one| *one == id).map(Self)
     }
 
-    /// Every board there is.
+    /// Every board a project can be made for.
     pub fn all() -> impl Iterator<Item = Self> {
-        (0..OUR_BOARDS.len()).map(Self)
+        let all = (0..OUR_BOARDS.len()).map(Self);
+        all.filter(|board| !COMING.contains(&board.id()))
     }
 
     /// Its name in a project, such as `uno`.
@@ -279,7 +308,7 @@ impl Board {
     }
 
     /// The chip it has.
-    pub fn chip(self) -> Model {
+    pub fn chip(self) -> Chip {
         self.known().chip
     }
 
@@ -304,6 +333,25 @@ impl Board {
     /// The pin that turns on the light soldered to it.
     pub fn light(self) -> Terminal {
         self.known().light.0
+    }
+
+    /// Whether that light is lit while its pin is low.
+    pub fn lights_low(self) -> bool {
+        self.package().light.low
+    }
+
+    /// Whether its USB cable goes to its chip, and what the program prints by
+    /// it is on no pin.
+    pub fn is_usb_inside(self) -> bool {
+        self.package().usb.inside
+    }
+
+    /// Whether the voltage of a pin of it can be measured.
+    pub fn measures(self, pin: Terminal) -> bool {
+        matches!(pin, Terminal::Analog(_)) && self.has(pin)
+            || self
+                .chip_pin(pin)
+                .is_some_and(|pin| self.chip().measures(pin))
     }
 
     /// The color of that light, and the resistor before it.
@@ -345,6 +393,22 @@ impl Board {
         Hertz(clock.unwrap_or(std::num::NonZeroU64::MIN))
     }
 
+    /// The pin its chip is fed from, which is another than that of the supply
+    /// when a regulator makes it.
+    pub(crate) fn feeds_chip(self) -> Terminal {
+        if self.package().supply.chip.is_some() {
+            Terminal::Three
+        } else {
+            Terminal::Five
+        }
+    }
+
+    /// What its chip runs at, and a pin of it that is high gives.
+    pub fn logic(self) -> Volt {
+        let supply = self.package().supply;
+        Volt(supply.chip.unwrap_or(supply.volts))
+    }
+
     /// The voltage it feeds what is joined to it with, and what is between that
     /// and a pin of the headers.
     pub(crate) fn supply(self) -> (Volt, Ohm) {
@@ -372,7 +436,7 @@ impl<'de> Deserialize<'de> for Board {
 
 #[cfg(test)]
 mod tests {
-    use protobench_engine_avr::{pb, pc, pd};
+    use protobench_engine_avr::{Model, pb, pc, pd};
 
     use super::*;
 
@@ -442,6 +506,11 @@ mod tests {
         let last = |id| Board::named(id).unwrap().last_analog();
         assert_eq!([last("uno"), last("nano")], ["A5", "A7"].map(at));
         assert_eq!(Board::named("due"), None);
+        // One that is coming is found by its name, and is offered to nobody.
+        for id in COMING {
+            let board = Board::named(id).unwrap();
+            assert!(Board::all().all(|offered| offered != board), "{id}");
+        }
         assert_eq!(Board::default().id(), "uno");
     }
 
@@ -463,7 +532,7 @@ mod tests {
         for at in ["GND", "5V", "a1", "T+1", "~1"] {
             assert_eq!(uno.chip_pin(Terminal::parse(at).unwrap()), None);
         }
-        assert_eq!(uno.chip(), Model::Atmega328p);
+        assert_eq!(uno.chip(), Chip::Avr(Model::Atmega328p));
         assert_eq!(uno.at(pc(5)), Some(Terminal::Analog(5)));
         assert_eq!(uno.at(pc(6)), None, "the reset is on no pin of the bench");
         assert_eq!(uno.light(), Terminal::Digital(13));
@@ -477,7 +546,10 @@ mod tests {
     #[test]
     fn a_mega_has_each_of_its_pins() {
         let mega = Board::named("mega").unwrap();
-        assert_eq!((mega.chip(), mega.flash()), (Model::Atmega2560, 253_952));
+        assert_eq!(
+            (mega.chip(), mega.flash()),
+            (Chip::Avr(Model::Atmega2560), 253_952)
+        );
         assert_eq!(mega.pins().len(), 54 + 16);
         for (name, port, bit) in [
             ("D0", 'E', 0),
@@ -489,7 +561,7 @@ mod tests {
             ("A7", 'F', 7),
             ("A15", 'K', 7),
         ] {
-            let pin = mega.chip().pin(port, bit).unwrap();
+            let pin = Model::Atmega2560.pin(port, bit).unwrap();
             assert_eq!(mega.chip_pin(at(name)), Some(pin), "{name}");
             assert_eq!(mega.at(pin), Some(at(name)), "{name}");
         }

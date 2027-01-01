@@ -304,9 +304,18 @@ mod tests {
             let mut table = Table::with(on, "turntable", &stepped("8, 9, 10, 11", 10));
             let motor = table.part("M1");
             table.wait(1_000);
+            let steps = table.built.steps(motor).unwrap();
+            assert!(
+                steps.is_clashing && steps.lost.abs() > 100.0,
+                "{}",
+                steps.lost
+            );
+            // Half of its steps are to the other side, as near one way as the
+            // other, and the pin that is written first tips it. It is alone for
+            // 4 µs on an Uno, where the motor stays, and for 6 on a Mega, which
+            // is enough for it to swing over and go on.
             let angle = table.built.moves(motor).angle;
-            assert!(table.built.steps(motor).unwrap().is_clashing);
-            assert!(angle.abs() < 5.0, "{angle}°");
+            assert!(on.id() != "uno" || angle.abs() < 5.0, "{angle}°");
         });
     }
 

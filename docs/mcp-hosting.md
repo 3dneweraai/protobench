@@ -444,6 +444,7 @@ person with a link somebody gave them.
 | Fill the disk. | 16 projects and 2 MB a session, 64 sessions: 128 MB at the very most. |
 | Take every session. | 8 at once an address, and 5 minutes for one that built nothing. |
 | Hold connections open with slow requests. | A time for the head, the body and the answer of each, and 64 at once. |
+| Have the code of a part of their own run here. | No library is fetched: `parts` and `build` refuse one, and a project that names one does not run. |
 | Send something huge. | 8 kB of headers and 256 kB of body, refused before they are read. |
 | Have a page in the browser call a server on your own computer. | `Origin`, `Host` and `Content-Type`, as told above. |
 | Use a server that is meant for a few. | The token, compared whole in the same time whatever is wrong with it. |

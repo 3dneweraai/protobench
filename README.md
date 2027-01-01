@@ -143,6 +143,8 @@ Each thing Protobench does has a page in [docs](docs/). To begin with:
   or on GitHub.
 - [Parts of your own](docs/your-own-parts.md), or anybody's, from a repository on
   GitHub.
+- [Programs that run on real boards](docs/real-programs.md), by other people, run
+  here with no change: how many, and which do not.
 - [Ask for anything](docs/palette.md): one field, with Ctrl+K, for all the rest.
 
 Protobench tells its makers nothing unless you say yes:
