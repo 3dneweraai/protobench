@@ -1082,6 +1082,26 @@ fn a_session_keeps_only_so_many_bytes() {
     assert!(told.contains("6000 is the most"), "{told}");
 }
 
+/// What comes from a stranger's repository is code. This server brings none,
+/// not even when there is one to be had, and not for a project that names it.
+#[test]
+fn no_library_of_a_stranger_is_brought_to_who_is_not_at_this_computer() {
+    let server = start(|_| ());
+    let session = server.begin();
+    let refusal = "only the parts that come with Protobench";
+    let (told, wrong) = server.call(&session, "parts", &json!({"library": "ivy/lamps"}));
+    assert!(wrong && told.contains(refusal), "{told}");
+    let asked = json!({
+        "path": "lent.json",
+        "parts": [{"id": "E1", "kind": "ivy/lamps:lamp"}],
+        "nets": [["5V", "E1.1"], ["GND", "E1.2"]],
+    });
+    let (told, wrong) = server.call(&session, "build", &asked);
+    assert!(wrong && told.contains(refusal), "{told}");
+    let (told, wrong) = server.call(&session, "read", &json!({"path": "lent.json"}));
+    assert!(wrong, "nothing was written: {told}");
+}
+
 #[test]
 fn runs_wait_for_their_turn_and_not_for_long() {
     let server = start(|options| {

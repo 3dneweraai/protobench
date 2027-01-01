@@ -407,7 +407,7 @@ fn changed(project: &Project, part: usize, step: &Map<String, Value>) -> Result<
         whole.insert(key.clone(), value.clone());
     }
     whole.insert("kind".to_owned(), json!(tag(made.kind)));
-    let kind = kind_of(&made.id, &whole)?;
+    let kind = kind_of(&made.id, &whole, &project.lent())?;
     let mut with = project.clone();
     with.parts[part].kind = kind;
     build(&with, &[0xCFFF]).map_err(|e| e.to_string())?;
