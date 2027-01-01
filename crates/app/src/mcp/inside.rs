@@ -5,7 +5,7 @@
 use std::{collections::BTreeSet, fmt::Write as _, sync::Arc, time::Instant};
 
 use protobench_contracts::Span;
-use protobench_engine_avr::{Atmega328p, Counts, Wave};
+use protobench_engine_avr::{AnyAvr, Counts, Wave};
 use serde_json::Value;
 
 use super::{circuit::whole_of, hosted::Place, watch::Watch};
@@ -42,7 +42,7 @@ const GROUPS: [&str; 7] = [
 pub(super) struct Until {
     /// What it is, for who reads.
     pub(super) what: String,
-    stops: Vec<u16>,
+    stops: Vec<u32>,
 }
 
 /// How a program is stepped through.
@@ -233,8 +233,11 @@ fn until(sim: &Sim, source: &Source, told: &Value) -> Result<Until, String> {
         _ => String::new(),
     };
     if let Some(at) = text.strip_prefix("0x") {
-        let at = u16::from_str_radix(at, 16).ok().filter(|at| *at < 0x8000);
-        let at = at.ok_or("an address is of an instruction, in bytes, below 0x8000")?;
+        let end = sim.opened.project.board.chip().flash();
+        let at = u32::from_str_radix(at, 16).ok().filter(|at| *at < end);
+        let at = at.ok_or_else(|| {
+            format!("an address is of an instruction, in bytes, below {end:#06x}")
+        })?;
         return Ok(Until {
             what: format!("{at:#06x}"),
             stops: vec![at & !1],
@@ -511,8 +514,8 @@ pub(super) fn read(sim: &Sim, name: &str) -> String {
         "variables" => return variables(sim, avr),
         "registers" => return registers(avr),
         "stack" => return stack(sim, avr),
-        "pins" => return pins(avr),
-        "timers" => return timers(avr),
+        "pins" => return pins(sim, avr),
+        "timers" => return timers(sim, avr),
         "peripherals" => return peripherals(sim, avr),
         "program" => return program(sim, avr),
         _ => {}
@@ -530,7 +533,7 @@ pub(super) fn read(sim: &Sim, name: &str) -> String {
     }
 }
 
-fn variables(sim: &Sim, avr: &Atmega328p) -> String {
+fn variables(sim: &Sim, avr: &AnyAvr) -> String {
     let mut told = String::new();
     let Some(map) = sim.debug.map.as_deref() else {
         return "  no variables are known without the source\n".to_owned();
@@ -563,7 +566,7 @@ fn variables(sim: &Sim, avr: &Atmega328p) -> String {
     told
 }
 
-fn registers(avr: &Atmega328p) -> String {
+fn registers(avr: &AnyAvr) -> String {
     let data = |at| Held::data(avr, at).unwrap_or(0);
     let mut told = format!(
         "  PC {:#06x}, SP {:#06x}, SREG {} (ITHSVNZC), {} cycles since power-on\n",
@@ -589,20 +592,21 @@ fn registers(avr: &Atmega328p) -> String {
     told
 }
 
-fn stack(sim: &Sim, avr: &Atmega328p) -> String {
+fn stack(sim: &Sim, avr: &AnyAvr) -> String {
     let (now, most) = (
-        chip::stack(avr.stack_pointer()),
-        chip::stack(avr.deepest_stack()),
+        chip::stack(avr.model(), avr.stack_pointer()),
+        chip::stack(avr.model(), avr.deepest_stack()),
     );
     let mut told = format!("  the stack holds {now} bytes, and {most} at most since power-on");
     if let Some(map) = sim.debug.map.as_deref() {
         let end = map.variables_end;
-        let taken = end.saturating_sub(0x100);
+        let first = avr.model().ram().start;
+        let taken = end.saturating_sub(first);
         // Down to the first byte of the variables, the program is broken.
         if avr.deepest_stack() < end {
             let _ = write!(
                 told,
-                "; IT WENT INTO THE VARIABLES, which take the {taken} bytes from 0x0100: the RAM \
+                "; IT WENT INTO THE VARIABLES, which take the {taken} bytes from {first:#06x}: the RAM \
                  is over"
             );
         } else {
@@ -616,9 +620,9 @@ fn stack(sim: &Sim, avr: &Atmega328p) -> String {
     }
     told.push('\n');
     let deep = avr.stack_pointer().saturating_add(1);
-    let bytes = (deep..0x900).take(32);
-    let bytes: Vec<(u16, u8)> = bytes
-        .filter_map(|at| Some((at, Held::data(avr, at)?)))
+    let bytes = (deep..avr.model().ram().end).take(32);
+    let bytes: Vec<(u32, u8)> = bytes
+        .filter_map(|at| Some((at.into(), Held::data(avr, at)?)))
         .collect();
     if !bytes.is_empty() {
         let listing = debug::listing(&bytes).replace('\n', "\n    ");
@@ -627,23 +631,19 @@ fn stack(sim: &Sim, avr: &Atmega328p) -> String {
     told
 }
 
-fn pins(avr: &Atmega328p) -> String {
+fn pins(sim: &Sim, avr: &AnyAvr) -> String {
     let mut told = String::new();
     let (mut out, mut pulled, mut plain) = (Vec::new(), Vec::new(), Vec::new());
-    for n in [2_u16, 0, 1] {
-        let [pin, ddr, port] = chip::port(avr, n);
-        for bit in 0..8 {
-            let name = chip::PINS[usize::from(n)][bit];
-            if name.is_empty() || name == "RST" {
-                continue;
-            }
+    let board = sim.opened.project.board;
+    let ports = chip::ports(board);
+    // In the order of the board: `D0` first.
+    for (name, at) in board.pins() {
+        let place = avr.model().place(*at);
+        let port = place.and_then(|(letter, _)| ports.iter().find(|one| one.letter == letter));
+        if let Some(((_, bit), port)) = place.zip(port) {
+            let [pin, ddr, port] = port.read(avr);
             let is = |register: u8| register >> bit & 1 != 0;
             let level = if is(pin) { "high" } else { "low" };
-            let name = if n == 1 {
-                name.to_owned()
-            } else {
-                format!("D{name}")
-            };
             match (is(ddr), is(port)) {
                 // What it drives, and what is really there when it is not that.
                 (true, high) if high == is(pin) => out.push(format!("{name} {level}")),
@@ -665,8 +665,9 @@ fn pins(avr: &Atmega328p) -> String {
             let _ = writeln!(told, "  {what}: {}", which.join(", "));
         }
     }
-    for (n, letter) in (0_u16..).zip(chip::PORTS) {
-        let [pin, ddr, port] = chip::port(avr, n);
+    for its in &ports {
+        let letter = its.letter;
+        let [pin, ddr, port] = its.read(avr);
         let _ = writeln!(
             told,
             "  DDR{letter} {ddr:#04x}, PORT{letter} {port:#04x}, PIN{letter} {pin:#04x}"
@@ -675,7 +676,7 @@ fn pins(avr: &Atmega328p) -> String {
     told
 }
 
-fn timers(avr: &Atmega328p) -> String {
+fn timers(sim: &Sim, avr: &AnyAvr) -> String {
     let mut told = String::new();
     for (n, look) in avr.timers().iter().enumerate() {
         let number = look.number;
@@ -706,9 +707,12 @@ fn timers(avr: &Atmega328p) -> String {
         if let Some(rounds) = look.rounds {
             let _ = write!(told, ", around {rounds:.2} times a second");
         }
-        for (output, name) in ['A', 'B'].into_iter().enumerate() {
-            let made = &look.outputs[output];
-            let pin = chip::OUTPUTS[n][output];
+        let pins = avr.model().outputs(n);
+        for (name, (made, pin)) in ['A', 'B', 'C']
+            .into_iter()
+            .zip(look.outputs.iter().zip(pins))
+        {
+            let pin = chip::number(sim.opened.project.board, pin);
             let _ = write!(told, "; OCR{number}{name} {}", made.compare);
             if let Some((hertz, duty)) = made.pulses {
                 let _ = write!(
@@ -723,6 +727,7 @@ fn timers(avr: &Atmega328p) -> String {
             (1, "overflow"),
             (2, "match A"),
             (4, "match B"),
+            (8, "match C"),
             (32, "capture"),
         ]
         .into_iter()
@@ -737,7 +742,7 @@ fn timers(avr: &Atmega328p) -> String {
     told
 }
 
-fn peripherals(sim: &Sim, avr: &Atmega328p) -> String {
+fn peripherals(sim: &Sim, avr: &AnyAvr) -> String {
     let look = avr.converter();
     let mut told = if look.on {
         format!(
@@ -770,20 +775,20 @@ fn peripherals(sim: &Sim, avr: &Atmega328p) -> String {
     told
 }
 
-fn program(sim: &Sim, avr: &Atmega328p) -> String {
+fn program(sim: &Sim, avr: &AnyAvr) -> String {
     let mut told = String::new();
     // After its end there is nothing, unless it went there.
-    let size = u16::try_from(sim.opened.program.len() * 2).unwrap_or(u16::MAX);
+    let size = u32::try_from(sim.opened.program.len() * 2).unwrap_or(u32::MAX);
     let end = if avr.program_counter() < size {
         size
     } else {
-        0x8000
+        avr.model().flash()
     };
     let mut at = avr.program_counter();
     for _ in 0..12 {
         let (text, size) = avr.instruction(at);
         let _ = writeln!(told, "  {at:#06x} {text}");
-        at = at.wrapping_add(size);
+        at += u32::from(size);
         if at >= end {
             break;
         }

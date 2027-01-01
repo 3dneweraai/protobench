@@ -162,7 +162,7 @@ impl App {
         let Some(bus) = self.scope.bus else {
             return Vec::new();
         };
-        let names = bus.protocol.lines();
+        let names = bus.protocol.names();
         let first = match bus.protocol {
             super::Protocol::I2c => return vec![(0, "")],
             super::Protocol::Uart => 0,
@@ -171,7 +171,7 @@ impl App {
         let has = |lane: &usize| bus.lines[first + lane].is_some();
         (0..2)
             .filter(has)
-            .map(|lane| (lane, names[first + lane].0))
+            .map(|lane| (lane, names[first + lane]))
             .collect()
     }
 

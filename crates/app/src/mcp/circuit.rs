@@ -660,7 +660,6 @@ fn meant(board: Board, name: &str) -> Option<String> {
         return Some(format!("{name} is 3V3 here"));
     }
     let is = |pin: String| Some(format!("{name} is {pin} here"));
-    let number = |digits: &str| digits.parse::<u8>().ok();
     let plain = upper
         .trim_start_matches("PIN")
         .trim_start_matches(['_', ' ', '~']);
@@ -670,37 +669,29 @@ fn meant(board: Board, name: &str) -> Option<String> {
     ) {
         return Some(format!("there is no {name} on this bench"));
     }
+    let [sda, scl] = board.two_wire();
+    let [sck, mosi, miso, ss] = board.spi();
     let bus = match &*upper {
-        "SDA" => Some("A4"),
-        "SCL" => Some("A5"),
-        "SS" => Some("D10"),
-        "MOSI" => Some("D11"),
-        "MISO" => Some("D12"),
-        "SCK" | "LED" | "LED_BUILTIN" => Some("D13"),
-        "RX" | "RXD" => Some("D0"),
-        "TX" | "TXD" => Some("D1"),
-        "VCC" | "VDD" | "+5V" | "5V0" | "+5" => Some("5V"),
-        "GROUND" | "VSS" | "0V" | "-" => Some("GND"),
-        _ => None,
+        "SDA" => Some(sda),
+        "SCL" => Some(scl),
+        "SS" => Some(ss),
+        "MOSI" => Some(mosi),
+        "MISO" => Some(miso),
+        "SCK" => Some(sck),
+        "LED" | "LED_BUILTIN" => Some(board.light()),
+        "RX" | "RXD" => Some(board.listens()),
+        "TX" | "TXD" => Some(board.prints()),
+        "VCC" | "VDD" | "+5V" | "5V0" | "+5" => Some(Terminal::Five),
+        "GROUND" | "VSS" | "0V" | "-" => Some(Terminal::Ground),
+        // A pin of the chip, by its name in the datasheet.
+        name => board.chip().pin_named(name).and_then(|pin| board.at(pin)),
     };
     if let Some(pin) = bus {
-        return is(pin.to_owned());
+        return is(pin.to_string());
     }
-    // The ports of the chip: D is D0 to D7, B is D8 to D13, C is A0 to A5.
-    let port = upper.strip_prefix('P').and_then(|rest| {
-        let bit = number(rest.get(1..)?)?;
-        match rest.as_bytes().first()? {
-            b'D' if bit < 8 => Some(format!("D{bit}")),
-            b'B' if bit < 6 => Some(format!("D{}", bit + 8)),
-            b'C' if bit < 6 => Some(format!("A{bit}")),
-            _ => None,
-        }
-    });
-    if let Some(pin) = port {
-        return is(pin);
-    }
-    if let Some(pin) = number(plain).filter(|pin| *pin < 14) {
-        return is(format!("D{pin}"));
+    let digital = plain.parse().ok().map(Terminal::Digital);
+    if let Some(pin) = digital.filter(|pin| board.has(*pin)) {
+        return is(pin.to_string());
     }
     // Upper case is a pin: lower case is a row of the breadboard.
     let is_pin = |text: &str| Terminal::parse(text).is_some_and(|at| board.has(at));

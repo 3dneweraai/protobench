@@ -1,20 +1,18 @@
 //! What a chip holds, as it is now or as it was the last time the program
 //! stopped.
 
-use protobench_engine_avr::{Atmega328p, ConverterLook, TimerLook};
-
-/// Where the registers, the I/O and the RAM end.
-pub(crate) const DATA: u16 = 0x900;
-const FLASH: u16 = 0x8000;
+use protobench_engine_avr::{AnyAvr, ConverterLook, Model, OutputLook, TimerLook};
 
 /// Something with the memories of a chip.
 pub(crate) trait Held {
+    /// Which chip it is.
+    fn model(&self) -> Model;
     /// A byte of the space the registers, the I/O and the RAM share.
     fn data(&self, at: u16) -> Option<u8>;
-    fn flash(&self, at: u16) -> Option<u8>;
+    fn flash(&self, at: u32) -> Option<u8>;
     fn eeprom(&self, at: u16) -> Option<u8>;
     /// The instruction that is next.
-    fn pc(&self) -> u16;
+    fn pc(&self) -> u32;
 
     /// Two bytes of the data, the low one first.
     fn word(&self, at: u16) -> u16 {
@@ -23,20 +21,24 @@ pub(crate) trait Held {
     }
 }
 
-impl Held for Atmega328p {
+impl Held for AnyAvr {
+    fn model(&self) -> Model {
+        self.model()
+    }
+
     fn data(&self, at: u16) -> Option<u8> {
         self.data(at)
     }
 
-    fn flash(&self, at: u16) -> Option<u8> {
-        (at < FLASH).then(|| self.flash(at))
+    fn flash(&self, at: u32) -> Option<u8> {
+        (at < self.model().flash()).then(|| self.flash(at))
     }
 
     fn eeprom(&self, at: u16) -> Option<u8> {
         self.eeprom().get(usize::from(at)).copied()
     }
 
-    fn pc(&self) -> u16 {
+    fn pc(&self) -> u32 {
         self.program_counter()
     }
 }
@@ -44,20 +46,23 @@ impl Held for Atmega328p {
 /// A chip as it was when the program stopped.
 #[derive(Debug, Clone)]
 pub(crate) struct Image {
+    model: Model,
     data: Vec<Option<u8>>,
     flash: Vec<u8>,
     eeprom: Vec<u8>,
-    pc: u16,
+    pc: u32,
     pub(crate) cycles: u64,
-    pub(crate) timers: [TimerLook; 3],
+    pub(crate) timers: Vec<TimerLook<Vec<OutputLook>>>,
     pub(crate) converter: ConverterLook,
 }
 
 impl Image {
-    pub(crate) fn of(chip: &Atmega328p) -> Self {
+    pub(crate) fn of(chip: &AnyAvr) -> Self {
+        let model = chip.model();
         Self {
-            data: (0..DATA).map(|at| chip.data(at)).collect(),
-            flash: (0..FLASH).map(|at| chip.flash(at)).collect(),
+            model,
+            data: (0..model.ram().end).map(|at| chip.data(at)).collect(),
+            flash: (0..model.flash()).map(|at| chip.flash(at)).collect(),
             eeprom: chip.eeprom().to_vec(),
             pc: chip.program_counter(),
             cycles: chip.cycles(),
@@ -79,19 +84,23 @@ impl Image {
 }
 
 impl Held for Image {
+    fn model(&self) -> Model {
+        self.model
+    }
+
     fn data(&self, at: u16) -> Option<u8> {
         self.data.get(usize::from(at)).copied().flatten()
     }
 
-    fn flash(&self, at: u16) -> Option<u8> {
-        self.flash.get(usize::from(at)).copied()
+    fn flash(&self, at: u32) -> Option<u8> {
+        self.flash.get(usize::try_from(at).ok()?).copied()
     }
 
     fn eeprom(&self, at: u16) -> Option<u8> {
         self.eeprom.get(usize::from(at)).copied()
     }
 
-    fn pc(&self) -> u16 {
+    fn pc(&self) -> u32 {
         self.pc
     }
 }
