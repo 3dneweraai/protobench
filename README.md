@@ -19,7 +19,8 @@ Rust, running on your machine, and
 > current measured. What you build is kept in a public repository on your
 > GitHub, by itself. The window shows the program in C or as a sketch and
 > builds what you change in it: on a desktop with avr-gcc or Docker, and in a
-> browser with nothing installed. All of it runs on an emulated ATmega328P. An assistant
+> browser with nothing installed. All of it runs on an emulated ATmega328P,
+> or on the ATmega2560 of a Mega. An assistant
 > builds, programs and tests a project through `protobench mcp`; there is no
 > assistant inside the window yet.
 
@@ -122,7 +123,7 @@ authors said yes to it: [docs/gallery.md](docs/gallery.md).
 Each thing Protobench does has a page in [docs](docs/). To begin with:
 
 - [The parts](docs/parts.md) that are there, and all of them work.
-- [The board](docs/boards.md) of a project: an Arduino Uno or a Nano.
+- [The board](docs/boards.md) of a project: an Arduino Uno, a Nano or a Mega 2560.
 - [The files and the code](docs/code.md), in C or as an Arduino sketch, written
   and built in the page too, [with nothing installed](docs/compiling-in-the-page.md).
 - [What is wrong with a circuit](docs/problems.md), and what to do about it.
@@ -135,7 +136,7 @@ Each thing Protobench does has a page in [docs](docs/). To begin with:
   wire to its hole, from [what there is to buy](docs/shopping-list.md) on.
 - [The kit in one click](docs/buy-the-kit.md): a store opens with the parts of
   the project in the cart, in the right quantities, where the store allows it.
-- [On a real Uno or Nano](docs/real-board.md), by its USB cable.
+- [On a real Uno, Nano or Mega](docs/real-board.md), by its USB cable.
 - [A board of your own](docs/circuit-board.md) to order from a factory, with nobody
   drawing it, or [from KiCad](docs/kicad.md).
 - [Try a project by itself](docs/scenarios.md), in the window, from a terminal

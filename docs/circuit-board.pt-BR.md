@@ -63,7 +63,7 @@ cobre desenhado, para terminar à mão.
 ## O que ela ainda não faz
 
 - Uma placa com um chip próprio no lugar do Arduino.
-- Uma placa para um projeto com Arduino Nano. Esta fica em cima de um Uno.
+- Uma placa para um projeto com Arduino Nano ou com um Mega. Esta fica em cima de um Uno.
 - Peças soldadas na superfície ou pela fábrica: todas atravessam a placa.
 - Um plano de cobre para o terra e o que sinais rápidos ou rádio pedem.
 - Um tamanho, um formato ou um lugar para uma peça que você escolha: isso se faz

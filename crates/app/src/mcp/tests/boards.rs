@@ -183,6 +183,30 @@ fn an_assistant_puts_a_circuit_on_another_board_and_back() {
 }
 
 #[test]
+fn a_program_does_not_go_to_another_chip_as_it_is() {
+    let path = light("chip");
+    let to = |board: &str| call("build", &json!({"path": path, "board": board}));
+    // One that does nothing is the same on any.
+    let (told, wrong) = to("mega");
+    assert!(!wrong, "{told}");
+    assert!(!to("uno").1);
+
+    let blink = EXAMPLES.iter().find(|one| one.firmware == "blink.hex");
+    let firmware = path.with_file_name(on_file(&path).firmware);
+    std::fs::write(&firmware, blink.unwrap().hex).unwrap();
+    let before = on_file(&path);
+    let (told, wrong) = to("mega");
+    assert!(
+        wrong && told.contains("the Arduino Mega 2560 has another chip"),
+        "{told}"
+    );
+    assert!(told.contains("give `code` too"), "{told}");
+    assert_eq!(on_file(&path), before, "nothing was written");
+    // A Nano has the chip of an Uno.
+    assert!(!to("nano").1);
+}
+
+#[test]
 fn every_board_there_is_can_be_asked_for() {
     let tools = ask("tools/list", &Value::Null);
     let mut tools = tools["result"]["tools"].as_array().unwrap().iter();
