@@ -8,15 +8,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - run: rustup toolchain install
+      - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with: { save-if: false }
       - run: cargo test --locked -p protobench-core -p protobench-library -p protobench-project -p protobench-parts --no-fail-fast 2>&1 | grep -vE "Compiling|\.\.\. ok$|Download" | cut -c1-700
   benches:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
-      - run: rustup toolchain install
+      - uses: dtolnay/rust-toolchain@stable
       - run: |
           cp .github/benches-dump.rs /tmp/dump.rs
           for b in origin/main origin/claude/field-effect origin/claude/steered origin/claude/part-watts; do
