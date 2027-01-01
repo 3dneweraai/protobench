@@ -23,6 +23,9 @@ O primeiro faz uma biblioteca que funciona, com o sensor de toque dentro. O
 segundo abre a janela com o sensor numa protoboard. Clique no sensor, ponha o
 dedo nele pelo painel, e a luz da placa acende.
 
+Na primeira vez, a janela pede o seu GitHub, como faz para montar qualquer coisa. O
+projeto de teste fica no seu computador: nada dele é publicado.
+
 O que há na pasta:
 
 | | |
