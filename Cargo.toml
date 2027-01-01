@@ -24,6 +24,7 @@ protobench-flash = { path = "crates/flash" }
 protobench-instruments = { path = "crates/instruments" }
 protobench-library = { path = "crates/library" }
 protobench-parts = { path = "crates/parts" }
+protobench-pcb = { path = "crates/pcb" }
 protobench-project = { path = "crates/project" }
 protobench-publish = { path = "crates/publish" }
 protobench-report = { path = "crates/report" }
@@ -45,7 +46,7 @@ png = "0.18.1"
 pollster = "1.0"
 saphyr-parser = "0.5.0"
 serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.151"
+serde_json = { version = "1.0.151", features = ["float_roundtrip"] }
 sys-locale = { version = "0.3", features = ["js"] }
 web-time = "1.1"
 wgpu = "30.0.2"
@@ -81,6 +82,10 @@ opt-level = 2
 [profile.dev.package.protobench-core]
 opt-level = 2
 [profile.dev.package.protobench-engine-avr]
+opt-level = 2
+[profile.dev.package.protobench-engine-esp]
+opt-level = 2
+[profile.dev.package.protobench-pcb]
 opt-level = 2
 [profile.dev.package.protobench-schematic]
 opt-level = 2

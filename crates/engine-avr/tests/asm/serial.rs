@@ -52,17 +52,28 @@ pub(crate) fn add(d: u16, r: u16) -> u16 {
 /// Sets the port up, from cycle 3 to 18: twice the rate or not, the frames,
 /// the divisor, whose low byte is written at 15, and what is turned on.
 pub(crate) fn open(divisor: u16, double: bool, format: Format, control: u16) -> Vec<u16> {
+    open_at(UCSR0A, divisor, double, format, control)
+}
+
+/// The same with the port whose registers begin at `at`.
+pub(crate) fn open_at(
+    at: u16,
+    divisor: u16,
+    double: bool,
+    format: Format,
+    control: u16,
+) -> Vec<u16> {
     words![
         ldi(16, if double { U2X } else { 0 }),
-        sts(UCSR0A, 16),
+        sts(at, 16),
         ldi(16, format.ucsr0c()),
-        sts(UCSR0C, 16),
+        sts(at + (UCSR0C - UCSR0A), 16),
         ldi(16, divisor >> 8),
-        sts(UBRR0H, 16),
+        sts(at + (UBRR0H - UCSR0A), 16),
         ldi(16, divisor & 0xff),
-        sts(UBRR0L, 16),
+        sts(at + (UBRR0L - UCSR0A), 16),
         ldi(16, control | format.ucsr0b()),
-        sts(UCSR0B, 16),
+        sts(at + (UCSR0B - UCSR0A), 16),
     ]
 }
 

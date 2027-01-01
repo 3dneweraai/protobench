@@ -13,7 +13,6 @@ use wgpu::util::DeviceExt;
 use crate::{
     Scene, Thing,
     mesh::{Mesh, Paint},
-    place::terminal,
     render::{Solids, item},
 };
 
@@ -145,7 +144,7 @@ impl Shown {
                 };
                 (Thing::Wire(wire), path[path.len() / 2])
             }
-            Suffers::Pin(pin) => (Thing::Pin(pin), terminal(pin)),
+            Suffers::Pin(pin) => (Thing::Pin(pin), scene.place(pin)),
         };
         let number = item(thing, scene.bodies.len());
         if calm {
@@ -315,7 +314,7 @@ impl Drawn {
 
 #[cfg(test)]
 mod tests {
-    use protobench_project::{Kind, LedColor, Project, Terminal};
+    use protobench_project::{Kind, Project, Terminal};
 
     use super::*;
 
@@ -325,9 +324,7 @@ mod tests {
         let mut project = Project::read(text).unwrap();
         for _ in 0..more {
             let mut part = project.parts[0].clone();
-            part.kind = Kind::Led {
-                color: LedColor::Red,
-            };
+            part.kind = Kind::ours("led").with_chosen("color", "red");
             project.parts.push(part);
         }
         Scene::new(&project)

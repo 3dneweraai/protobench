@@ -11,6 +11,8 @@
 //! A button with both legs in one column is one with two legs, as all of them
 //! were before: it is read, and works, as it always did.
 
+use protobench_library::RealLegs;
+
 use crate::{Kind, Part, Project, Refusal, Terminal};
 
 /// How many columns are from one contact to the other: 5 mm.
@@ -19,11 +21,20 @@ const APART: u8 = 2;
 const BESIDE_THE_GAP: [u8; 2] = [4, 5];
 
 impl Kind {
+    /// Whether a real one has four legs, two on each side of the gap, and only
+    /// two of them have a name.
+    pub fn has_four_legs(self) -> bool {
+        self.package().stands.real_legs == Some(RealLegs::FourAcross)
+    }
+
     /// The holes its legs with no name go in, when those that have one are in
     /// `legs`: the first is of the same metal as leg 0, and the second as leg
     /// 1. `None` for a part with no such legs.
     pub fn twins(self, legs: &[Terminal]) -> Option<[Terminal; 2]> {
-        let (Self::Button, [one, other]) = (self, legs) else {
+        if !self.has_four_legs() {
+            return None;
+        }
+        let [one, other] = legs else {
             return None;
         };
         let (Terminal::Hole { row: a, column: c }, Terminal::Hole { row: b, column: d }) =
@@ -92,7 +103,7 @@ mod tests {
 
     #[test]
     fn the_other_two_legs_are_at_the_other_two_corners() {
-        let twins = |legs: [&str; 2]| Kind::Button.twins(&legs.map(at));
+        let twins = |legs: [&str; 2]| Kind::ours("button").twins(&legs.map(at));
         assert_eq!(twins(["e10", "f12"]), Some(["f10", "e12"].map(at)));
         assert_eq!(twins(["f12", "e10"]), Some(["e12", "f10"].map(at)));
         assert_eq!(twins(["e12", "f10"]), Some(["f12", "e10"].map(at)));
@@ -113,7 +124,10 @@ mod tests {
 
     #[test]
     fn no_other_part_has_any() {
-        for kind in every().into_iter().filter(|kind| *kind != Kind::Button) {
+        for kind in every()
+            .into_iter()
+            .filter(|kind| *kind != Kind::ours("button"))
+        {
             assert_eq!(kind.twins(&["e10", "f12"].map(at)), None, "{kind:?}");
         }
     }

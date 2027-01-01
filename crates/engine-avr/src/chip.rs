@@ -90,6 +90,7 @@ macro_rules! kept {
     ) => {
         impl<C: $crate::chip::Chip> protobench_contracts::State for $name<C> {
             fn save(&self, to: &mut Vec<u8>) {
+                #[allow(unused_imports, reason = "one may have nothing in `many`")]
                 use $crate::chip::Many;
                 // Never called: it does not compile while a field is missing.
                 let _ = |all: Self| {
@@ -104,6 +105,7 @@ macro_rules! kept {
             }
 
             fn restore(&mut self, from: &mut &[u8]) -> Result<(), protobench_contracts::Unfit> {
+                #[allow(unused_imports, reason = "one may have nothing in `many`")]
                 use $crate::chip::Many;
                 $(protobench_contracts::State::restore(&mut self.$kept, from)?;)*
                 $(protobench_contracts::State::restore(self.$many.all_mut(), from)?;)*
@@ -128,8 +130,8 @@ pub(crate) struct Side {
 /// Where a timer meets the pins.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Reach {
-    /// `OCnA` and `OCnB`.
-    pub(crate) outputs: [Spot; 2],
+    /// `OCnA`, `OCnB` and `OCnC`, as many as it has.
+    pub(crate) outputs: &'static [Spot],
     /// `Tn`, the pin it counts the edges of, if it can.
     pub(crate) clock: Option<Spot>,
     /// `ICPn`, the pin that catches its count.
@@ -154,6 +156,33 @@ pub(crate) struct Measured {
     pub(crate) pins: u8,
     /// The input that bit 0 of the port is.
     pub(crate) first: usize,
+}
+
+/// What the converter measures, as `MUX` picks it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Channel {
+    /// An input with a pin, by its number.
+    Pin(u8),
+    /// The 1.1 V of the chip.
+    Bandgap,
+    Ground,
+    /// These are there, and not simulated.
+    Thermometer,
+    Difference,
+    /// The chip has none here.
+    Nothing,
+}
+
+/// What the converter measures against, as `REFS` picks it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Scale {
+    /// `AREF`.
+    Outside,
+    Supply,
+    /// A voltage the chip makes.
+    Own(f64),
+    /// The chip has none here.
+    Nothing,
 }
 
 /// The pins of the SPI, all on one port, as masks there.
@@ -241,15 +270,17 @@ pub(crate) enum Reg {
     Spi(u8),
     Bus(u8),
     Converter(u8),
-    Serial(u8),
+    /// One of the registers of a serial port.
+    Serial(u8, u8),
     Comparator,
     Watchdog,
     /// `MCUSR`, `MCUCR` and `SPMCSR`.
     Cause,
     Control,
     Page,
-    /// `PRR`.
+    /// `PRR`, and the one after it.
     Savings,
+    MoreSavings,
     StackLow,
     StackHigh,
     Flags,
@@ -272,7 +303,7 @@ impl Reg {
                 | Self::Spi(1)
                 | Self::Bus(_)
                 | Self::Converter(2..)
-                | Self::Serial(0)
+                | Self::Serial(_, 0)
                 | Self::StackLow
                 | Self::StackHigh
                 | Self::Flags
@@ -352,6 +383,13 @@ pub(crate) trait Chip: Item {
     const PORTS: Self::Ports<Side>;
     type Timers<T: Item>: Many<T>;
     const TIMERS: Self::Timers<Reach>;
+    /// One of something for each output of a timer of 16 bits. One of 8 has
+    /// two on every chip.
+    type Outputs<T: Item>: Many<T>;
+    const OUTPUTS: usize;
+    /// The pin that timer 0 and timer 1 both have an output on, `OC0A` and
+    /// `OC1C`. With both there, `PORTx` says how the two become one.
+    const MODULATED: Option<Spot>;
 
     /// `INT0` and those after it.
     const OUTSIDE: &'static [Spot];
@@ -360,11 +398,19 @@ pub(crate) trait Chip: Item {
     const UNCLOCKED: u8;
     const CHANGES: &'static [Group];
     const MEASURED: &'static [Measured];
+    /// The bits `ADMUX` and `ADCSRB` have.
+    const MUX: u8;
+    const ADCSRB: u8;
+    /// `REFS`, in order.
+    const SCALES: [Scale; 4];
+    /// What a number of `MUX` picks, `MUX5` the highest of its bits.
+    fn channel(mux: u8) -> Channel;
     /// `AIN0` and `AIN1`.
     const COMPARED: [Spot; 2];
     const SPI: SpiPins;
     const TWI: TwiPins;
-    const SERIAL: SerialPins;
+    type Serials<T: Item>: Many<T>;
+    const SERIALS: Self::Serials<SerialPins>;
 
     /// What is at an address of the I/O.
     #[inline]

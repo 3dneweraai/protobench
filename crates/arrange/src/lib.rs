@@ -609,11 +609,10 @@ impl Job<'_> {
                 let body = body.unwrap_or_default();
                 vec![shapes::stays(part.kind, &part.legs, body)]
             } else {
-                // Only the size of an electrolytic capacitor goes by its value.
+                // The size of a few goes by their value.
                 let is_known = |(kind, _): &&(Kind, Vec<Choice>)| {
                     *kind == part.kind
-                        || is_alike(*kind, part.kind)
-                            && !matches!(part.kind, Kind::Electrolytic { .. })
+                        || is_alike(*kind, part.kind) && !part.kind.package().stands.grows
                 };
                 let all = if let Some((_, all)) = known.iter().find(is_known) {
                     all.clone()

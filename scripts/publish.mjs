@@ -17,14 +17,14 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 /// Where what a page runs is, and what of it that is.
-const FOLDERS = ["compiler", "embed", "p", "pkg", "shop"];
+const FOLDERS = ["compiler", "embed", "gallery", "p", "pkg", "shop"];
 const RUNS = /\.(css|js|wasm)$/;
 /// For how long after another took its place a folder stays, and how many do. A
 /// page that is left open asks for the bench when somebody presses play.
 const DAY = 24 * 60 * 60 * 1000;
 const MOST = 5;
 
-const PAGES = ["index.html", "embed/index.html", "p/index.html", "shop/index.html"];
+const PAGES = ["index.html", "embed/index.html", "gallery/index.html", "p/index.html", "shop/index.html"];
 /// What of its own a page asks for: a script, a style, or a module a script in
 /// it imports.
 const OWN = /((?:src|href)=|from )"((?![a-z]+:|\/)[^"]+\.(?:css|js))"/g;

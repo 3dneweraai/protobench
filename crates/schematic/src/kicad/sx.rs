@@ -2,15 +2,18 @@
 
 /// A word, a text between quotes, or a list of them.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) enum Sx {
+pub enum Sx {
+    /// A word, or a number.
     Word(String),
+    /// What is between quotes.
     Text(String),
+    /// What is between brackets.
     List(Vec<Self>),
 }
 
 impl Sx {
     /// Reads a list and all that is in it. `None` for anything else.
-    pub(crate) fn read(text: &str) -> Option<Self> {
+    pub fn read(text: &str) -> Option<Self> {
         // Each list that is open, inside the one before.
         let mut open: Vec<Vec<Self>> = Vec::new();
         let mut letters = text.chars().peekable();
@@ -54,7 +57,7 @@ impl Sx {
     }
 
     /// What is in a list, with its first word.
-    fn items(&self) -> &[Self] {
+    pub fn items(&self) -> &[Self] {
         match self {
             Self::List(items) => items,
             _ => &[],
@@ -62,23 +65,23 @@ impl Sx {
     }
 
     /// The first word of a list.
-    pub(crate) fn head(&self) -> Option<&str> {
+    pub fn head(&self) -> Option<&str> {
         self.text(0)
     }
 
     /// Every list in it that starts with a word.
-    pub(crate) fn all<'a>(&'a self, head: &'a str) -> impl Iterator<Item = &'a Self> {
+    pub fn all<'a>(&'a self, head: &'a str) -> impl Iterator<Item = &'a Self> {
         let items = self.items().iter();
         items.filter(move |item| item.head() == Some(head))
     }
 
     /// The first of them.
-    pub(crate) fn get(&self, head: &str) -> Option<&Self> {
+    pub fn get(&self, head: &str) -> Option<&Self> {
         self.items().iter().find(|item| item.head() == Some(head))
     }
 
     /// The word or text at a place of it.
-    pub(crate) fn text(&self, n: usize) -> Option<&str> {
+    pub fn text(&self, n: usize) -> Option<&str> {
         match self.items().get(n)? {
             Self::Word(text) | Self::Text(text) => Some(text),
             Self::List(_) => None,
@@ -86,17 +89,17 @@ impl Sx {
     }
 
     /// The number at a place of it.
-    pub(crate) fn number(&self, n: usize) -> Option<f64> {
+    pub fn number(&self, n: usize) -> Option<f64> {
         self.text(n)?.parse().ok()
     }
 
     /// The two after its first word, as the coordinates they are.
-    pub(crate) fn pair(&self) -> Option<(f64, f64)> {
+    pub fn pair(&self) -> Option<(f64, f64)> {
         Some((self.number(1)?, self.number(2)?))
     }
 
     /// Every list in it, at any depth, this one first.
-    pub(crate) fn within(&self) -> Vec<&Self> {
+    pub fn within(&self) -> Vec<&Self> {
         let mut all = vec![self];
         let mut n = 0;
         while let Some(one) = all.get(n) {

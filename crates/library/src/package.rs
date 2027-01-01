@@ -1,16 +1,34 @@
-//! A part as its `part.json` tells it.
+//! A part as its folder tells it.
+
+use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
-use crate::{Formula, Setting};
+use crate::{
+    Deed, Element, Formula, Need, Setting,
+    circuit::{Junction, Npn, Told},
+    drawing::{Drawing, Known, Rgb, maybe_color},
+    guide::{self, Guide, check_filled},
+    needs::WrittenDeed,
+    symbol::Symbol,
+};
 
 /// The version of the format this reads.
 pub const FORMAT: u32 = 1;
 
 /// The most legs a part has.
 const LEGS: usize = 40;
+
+/// The most settings that are numbers a part has.
+pub const MOST_SETTINGS: usize = 8;
+
+/// The most settings that are one of a few a part has.
+pub const MOST_CHOICES: usize = 4;
 /// The longest a name in it is, in letters.
 const NAME: usize = 40;
+
+/// A contact that is open, in ohms.
+pub const OPEN: f64 = 1e10;
 
 /// What a way through a part does to a current.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -37,6 +55,19 @@ pub enum How {
     Pushes,
 }
 
+/// What becomes of a part that is the wrong way around.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Reversed {
+    /// It does not shine.
+    Dark,
+    /// Nothing goes through it. It is put like that on purpose too, to protect
+    /// what is beside it.
+    Blocks,
+    /// It swells and bursts, by the voltage and not by the current.
+    Bursts,
+}
+
 /// What a part says of itself.
 #[derive(Debug, Clone)]
 pub struct Package {
@@ -47,6 +78,17 @@ pub struct Package {
     /// Whether its legs are all the same to it, so that it goes either way
     /// around.
     pub is_alike: bool,
+    /// Whether a meter across it shows no sign, for it has no side that is the
+    /// positive one.
+    pub is_unsigned: bool,
+    /// The legs of its coil, which gives back what it took when it is let go.
+    pub coil: Option<[usize; 2]>,
+    /// The leg that a pulse on asks it by, for one that answers when it is
+    /// done.
+    pub asked_by: Option<usize>,
+    /// Whether what its outputs are at goes by what came before, so that no
+    /// look at the circuit tells it.
+    pub remembers: bool,
     /// Its legs, in the order a project lists them.
     pub legs: Vec<Leg>,
     /// The name of each leg, in the same order. Empty where it needs none.
@@ -62,6 +104,41 @@ pub struct Package {
     pub lights: usize,
     /// How many of them, from the first, add up to the current it takes.
     pub taking: usize,
+    /// The legs by which it takes more than a pin of the board gives.
+    pub heavy: Vec<usize>,
+    /// What becomes of it the wrong way around, where it has one.
+    pub reversed: Option<Reversed>,
+    /// Who it is on an I²C bus, where it is on one.
+    pub i2c: Option<OnBus>,
+    /// Which of its legs have to be joined for it to do anything.
+    pub must_join: Vec<Group>,
+    /// What it is there to do, the usual first, and what each takes.
+    pub deeds: Vec<(Deed, Vec<Need>)>,
+    /// What can be set on it that is a number.
+    pub settings: Vec<Range>,
+    /// What can be set on it that is one of a few.
+    pub choices: Vec<Choice>,
+    /// The branch that a hand closes by pressing it, where it is a button.
+    pub presses: Option<usize>,
+    /// What is printed on each of its keys, in the order of its branches,
+    /// where it has keys.
+    pub keys: String,
+    /// The legs that what comes out of it is read by, the first bit first.
+    pub bits: Vec<usize>,
+    /// What is said of it, where that is its own.
+    pub words: Words,
+    /// What a scenario can see of it.
+    pub shows: Vec<Shows>,
+    /// What is told to whoever puts it in its place.
+    pub assembly: Vec<Note>,
+    /// What it is called in a shop.
+    pub shopping: Named,
+    /// What is told of it to whoever builds with it.
+    pub guide: Guide,
+    /// How it is drawn in a schematic.
+    pub symbol: Symbol,
+    /// What it looks like on the bench.
+    pub drawing: Drawing,
     /// How much it takes before it breaks.
     pub limits: Limits,
     /// How it stands on the table.
@@ -76,6 +153,370 @@ pub struct Leg {
     pub name: String,
     /// Whether it pushes a voltage by itself.
     pub pushes: bool,
+    /// Whether it takes, or gives, more than a pin of the board can.
+    pub heavy: bool,
+    /// How it is told from the others by someone with the part in hand.
+    pub told: Option<Both>,
+    /// Which side of the supply it wants, where its name does not say so: a
+    /// `+` and a `VCC` want the positive one, and a `-` and a `GND` the other.
+    pub wants: Option<Side>,
+}
+
+/// A side of the supply.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub enum Side {
+    /// The positive one.
+    #[serde(rename = "+")]
+    Plus,
+    /// The ground.
+    #[serde(rename = "-")]
+    Minus,
+}
+
+/// Who a part is on an I²C bus, and the legs it is on it by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OnBus {
+    /// The address it answers at.
+    pub address: u8,
+    /// Its leg for the data.
+    pub sda: usize,
+    /// Its leg for the clock.
+    pub scl: usize,
+}
+
+/// Legs that have to be joined: every one of some, and any one of others.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Group {
+    /// Only once one of these is. Empty where it is always asked.
+    pub when: Vec<usize>,
+    /// Each of these.
+    pub all: Vec<usize>,
+    /// Any one of these.
+    pub any: Vec<usize>,
+}
+
+impl Group {
+    /// The legs that are missing, of those that `is_joined` does not hold for.
+    /// With none of what any one is enough of, all are.
+    pub fn missing(&self, is_joined: impl Fn(usize) -> bool) -> Vec<usize> {
+        if !self.when.is_empty() && !self.when.iter().any(|leg| is_joined(*leg)) {
+            return Vec::new();
+        }
+        let every = self.all.iter().copied().filter(|leg| !is_joined(*leg));
+        let any = &self.any;
+        let any = if any.iter().any(|leg| is_joined(*leg)) {
+            &[]
+        } else {
+            any.as_slice()
+        };
+        every.chain(any.iter().copied()).collect()
+    }
+}
+
+/// The files of the folder of a part.
+#[derive(Debug, Clone, Copy)]
+pub struct Files<'a> {
+    /// Its `part.json`.
+    pub part: &'a str,
+    /// Its `symbol.json`.
+    pub symbol: &'a str,
+    /// Its `drawing.json`.
+    pub drawing: &'a str,
+    /// Its `guide.json`.
+    pub guide: &'a str,
+    /// Its `practice.ino`.
+    pub practice: &'a str,
+}
+
+/// What a setting is measured in, by which it is written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Unit {
+    /// Ω, kΩ, MΩ.
+    Ohm,
+    /// pF, nF, µF.
+    Farad,
+    /// From nothing to all of it, written in percent.
+    Share,
+    /// °C.
+    Celsius,
+    /// cm.
+    Centimeters,
+    /// %.
+    Percent,
+    /// Yes or no.
+    YesOrNo,
+    /// Whole clicks, to one side or the other.
+    Clicks,
+}
+
+impl Unit {
+    /// Whether there is anything between one of it and another.
+    pub fn is_smooth(self) -> bool {
+        !matches!(self, Self::YesOrNo | Self::Clicks)
+    }
+}
+
+/// What a scenario can see of a part.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Shows {
+    /// It is lit or dark, and blinks.
+    Light,
+    /// The color it shines in.
+    Color,
+    /// What is written on it.
+    Text,
+    /// How many dots of it are lit.
+    Dots,
+    /// The color of each of its lights.
+    Colors,
+    /// Where it points.
+    Angle,
+    /// How fast it turns.
+    Speed,
+    /// Whether it is pulled.
+    Pull,
+    /// Whether it sounds.
+    Sound,
+    /// The note it sounds.
+    Note,
+    /// What comes out of it.
+    Outputs,
+}
+
+/// A text in English and in Portuguese.
+pub type Both = [String; 2];
+
+/// What a part is called, by what it is set to.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Named {
+    /// Its name. What is between braces is what a setting is at: `{ohms}`.
+    pub name: Option<Both>,
+    /// Its name by what its only choice is, such as its color.
+    pub names: BTreeMap<String, Both>,
+}
+
+/// What the end of a wire needs to hold on to a leg.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Tip {
+    /// To go in a socket.
+    Pin,
+    /// To take a pin.
+    Socket,
+    /// To bite a leg.
+    #[default]
+    Clip,
+}
+
+/// A setting that is one of a few, such as the color of an LED.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Choice {
+    /// Its name in a project.
+    pub name: String,
+    /// What it can be.
+    pub of: Vec<Chosen>,
+}
+
+/// One of what a choice can be.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Chosen {
+    /// Its name in a project.
+    pub is: String,
+    /// What a person calls it.
+    pub told: Both,
+    /// Words someone may look for it by, in both languages.
+    #[serde(default)]
+    pub search: String,
+    /// The color it is chosen by, as in `1c58a8`, where that shows it.
+    #[serde(default, deserialize_with = "maybe_color")]
+    pub swatch: Option<Rgb>,
+}
+
+/// What a setting that is a number can be.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Range {
+    /// Its name in a project.
+    pub name: String,
+    /// The least and the most it can be.
+    #[serde(default)]
+    pub from: Option<f64>,
+    /// See [`Range::from`].
+    #[serde(default)]
+    pub to: Option<f64>,
+    /// What it is above, where there is no most.
+    #[serde(default)]
+    pub above: Option<f64>,
+    /// Whether only an assistant is held to it: projects from before it was
+    /// asked for are opened as they are.
+    #[serde(default)]
+    pub only_told: bool,
+    /// The least and the most it is made with, where someone who looks for a
+    /// value is to find it.
+    #[serde(default)]
+    pub made: Option<[f64; 2]>,
+    /// What it is at when the part comes out of the box.
+    pub new: f64,
+    /// What it is at when nobody touches it, where a hand sets it while it
+    /// runs. That is not part of what was built.
+    #[serde(default)]
+    pub rest: Option<f64>,
+    /// What it is measured in, by which it is written and read.
+    #[serde(default)]
+    pub unit: Option<Unit>,
+    /// How many digits after the point it is written with.
+    #[serde(default)]
+    pub decimals: u8,
+    /// How a hand, or the weather, sets it while it runs.
+    #[serde(default)]
+    pub hand: Option<Hand>,
+    /// The values that are offered to whoever chooses it, where it is chosen
+    /// from a few.
+    #[serde(default)]
+    pub values: Vec<f64>,
+    /// Whether any other can be written beside them.
+    #[serde(default)]
+    pub typed: bool,
+}
+
+/// How a setting is reached while it runs.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Hand {
+    /// What a visitor of the bench reads beside it.
+    pub name: Both,
+    /// From where to where it goes, where that is not all it can be.
+    #[serde(default)]
+    pub reach: Option<[f64; 2]>,
+    /// How much it goes at a time, in what it is written in.
+    #[serde(default = "one")]
+    pub step: f64,
+    /// What it is at one end and at the other, in words: `Dark` and `Bright`,
+    /// `Off` and `On`.
+    #[serde(default)]
+    pub ends: Option<[Both; 2]>,
+    /// What a person says of doing it: `when I turn`.
+    #[serde(default)]
+    pub when: Option<Both>,
+    /// Whether a click on the part itself changes it to the other.
+    #[serde(default)]
+    pub by_click: bool,
+}
+
+fn one() -> f64 {
+    1.0
+}
+
+impl Named {
+    /// Whether it says a name for all the part can be. `what` is what it is in
+    /// the file.
+    pub(crate) fn check(
+        &self,
+        what: &str,
+        choices: &[Choice],
+        is_written: &dyn Fn(&str) -> bool,
+    ) -> Result<(), String> {
+        let Some(names) = &self.name else {
+            let told = self.names.keys().map(String::as_str);
+            let mut chosen: Vec<&str> = match choices {
+                [only] => only.of.iter().map(|one| one.is.as_str()).collect(),
+                _ => Vec::new(),
+            };
+            chosen.sort_unstable();
+            return if !chosen.is_empty() && told.eq(chosen) {
+                Ok(())
+            } else {
+                Err(format!(
+                    "`{what}` has its `name`, or its `names` by all its only choice can be"
+                ))
+            };
+        };
+        let mut names = names.iter();
+        names.try_for_each(|name| check_filled(name, is_written))
+    }
+}
+
+impl Range {
+    /// Whether it is a value the part is picked with, such as its resistance.
+    pub fn is_measured(&self) -> bool {
+        matches!(self.unit, Some(Unit::Ohm | Unit::Farad))
+    }
+
+    /// From where to where a hand takes it, where it goes little by little.
+    pub fn reach(&self) -> Option<[f64; 2]> {
+        let all = || Some([self.from?, self.to?]);
+        self.hand.as_ref()?.reach.or_else(all)
+    }
+
+    /// The two things it can be, in words, where that is what a hand sets.
+    pub fn ends(&self) -> Option<&[Both; 2]> {
+        let hand = self.hand.as_ref()?;
+        hand.ends
+            .as_ref()
+            .filter(|_| self.unit == Some(Unit::YesOrNo))
+    }
+
+    /// Whether what is said of how it is set goes together.
+    fn check_hand(&self) -> Result<(), String> {
+        let wrong = |what: &str| Err(format!("`{}`: {what}", self.name));
+        if self.values.iter().any(|value| self.check(*value).is_err()) {
+            return wrong("one of its `values` is more or less than it can be");
+        }
+        let Some(hand) = &self.hand else {
+            return Ok(());
+        };
+        if self.rest.is_none() {
+            return wrong("what a hand sets has a `rest`: what it is at when nobody touches it");
+        }
+        match self.unit {
+            Some(Unit::YesOrNo) if hand.ends.is_none() => {
+                return wrong("a yes or no has its two `ends`, such as off and on");
+            }
+            Some(Unit::YesOrNo | Unit::Clicks) => {}
+            _ if hand.by_click => return wrong("only a yes or no changes `by_click`"),
+            _ => match self.reach() {
+                Some([from, to]) if from < to => {}
+                _ => return wrong("it has to be known from where to where a hand takes it"),
+            },
+        }
+        if hand.step.is_nan() || hand.step <= 0.0 {
+            return wrong("a `step` is above 0");
+        }
+        Ok(())
+    }
+
+    /// What it takes, in words: `from 0 to 1`, `above 0`. `None` where it takes
+    /// anything.
+    pub fn told(&self) -> Option<String> {
+        match (self.from, self.to, self.above) {
+            (Some(from), Some(to), _) => Some(format!("from {from} to {to}")),
+            (.., Some(above)) => Some(format!("above {above}")),
+            _ => None,
+        }
+    }
+
+    /// Whether it can be at `value`.
+    ///
+    /// # Errors
+    ///
+    /// Returns what it takes, when it cannot.
+    pub fn check(&self, value: f64) -> Result<(), String> {
+        let is_within = match (self.from, self.to, self.above) {
+            (Some(from), Some(to), _) => (from..=to).contains(&value),
+            (.., Some(above)) => value.is_finite() && value > above,
+            _ => true,
+        };
+        if is_within {
+            return Ok(());
+        }
+        let takes = self.told().unwrap_or_default();
+        Err(format!("`{}` is {takes}, not {value}", self.name))
+    }
 }
 
 /// A way current takes inside a part.
@@ -83,6 +524,8 @@ pub struct Leg {
 pub struct Branch {
     /// What it does to a current.
     pub how: How,
+    /// What it is in the circuit.
+    pub is: Element,
     /// Whether it is closed with nobody's hand on it, where it is a contact.
     pub closed: Formula,
     /// Whether it lets by more than a pin should take, now or once a hand or a
@@ -97,18 +540,148 @@ pub struct Limits {
     /// The most current a branch of it takes before it burns, where that is
     /// what usually goes wrong.
     pub amperes: Option<Formula>,
+    /// Whether it stands that all the time and more for a moment: what burns
+    /// it is the heat, and not a peak.
+    pub by_heat: bool,
 }
 
 /// How a part stands on the table.
-#[derive(Debug, Clone, Copy, Deserialize)]
+// Each is a thing to say of its own, and most parts say none.
+#[allow(clippy::struct_excessive_bools)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Stands {
     /// Whether it is beside the breadboard, joined to it by a cable.
     #[serde(default)]
     pub apart: bool,
+    /// The holes of a breadboard its legs go in.
+    pub holes: Holes,
     /// When a hand puts it in: from 0, what only fits across the gap, by the
     /// height, to 5, what stands beside the breadboard.
     pub placed: u8,
+    /// What a wire needs at its end to hold on to a leg of it that is not in a
+    /// breadboard.
+    #[serde(default)]
+    pub wire_ends_in: Tip,
+    /// Whether one side of it is the one to look at, when it is on the
+    /// breadboard. What stands beside it always has one.
+    #[serde(default)]
+    pub front: bool,
+    /// Whether that side is one to read, or to press, which is no use upside
+    /// down.
+    #[serde(default)]
+    pub read: bool,
+    /// Whether its size goes by what it is set to.
+    #[serde(default)]
+    pub grows: bool,
+    /// What it has on a real table, where that is more than its legs here.
+    #[serde(default)]
+    pub real_legs: Option<RealLegs>,
+}
+
+/// How the legs of a part go into a breadboard.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Holes {
+    /// Two, so many holes apart, any way around.
+    Pair(u8),
+    /// Two, on both sides of the gap and two columns apart: opposite corners
+    /// of a part of four legs.
+    Gap,
+    /// All of them side by side.
+    Row,
+    /// On both sides of the gap: the columns of those in front and of those
+    /// behind, counting from the left.
+    Across(Vec<u8>, Vec<u8>),
+    /// A chip over the gap, half of them on each side: the first in front on
+    /// the left, and around against the clock, as a chip counts them.
+    Chip,
+}
+
+impl Holes {
+    /// Whether so many legs can go in like this.
+    fn check(&self, legs: usize) -> Result<(), String> {
+        let is_so = match self {
+            Self::Pair(apart) => legs == 2 && (1..=20).contains(apart),
+            Self::Gap => legs == 2,
+            Self::Row => legs <= 20,
+            Self::Across(front, back) => {
+                let is_far = front.iter().chain(back).any(|column| *column > 20);
+                front.len() + back.len() == legs && !is_far
+            }
+            Self::Chip => legs >= 4 && legs.is_multiple_of(2),
+        };
+        if is_so {
+            Ok(())
+        } else {
+            Err(format!("its {legs} legs do not go in `holes` like that"))
+        }
+    }
+}
+
+/// The legs of a part on a real table, where it has more of them than it has
+/// here, joined in twos or to nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RealLegs {
+    /// Two on each side of the gap: each leg here is two there.
+    FourAcross,
+    /// Three in a line, and the third joined to nothing.
+    ThreeInLine,
+}
+
+/// What is said of a part where it is not what is said of most. `{part}` is
+/// what the person calls it.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Words {
+    /// That it is the wrong way around.
+    pub backwards: Option<Both>,
+    /// The same, for who has it on a table: `{part}` is what it is called, and
+    /// `{1}` and `{2}` where its first two legs go.
+    pub turned: Option<Both>,
+    /// What each of its legs is called there, where that is not the name that
+    /// is printed by it.
+    pub legs: Vec<Both>,
+    /// Why that is wrong.
+    pub why_backwards: Option<Both>,
+    /// How to put it right.
+    pub turn_it: Option<Both>,
+    /// Where the resistor it misses goes.
+    pub resist_it: Option<Both>,
+    /// How to feed it, where a pin was meant to.
+    pub feed_it: Option<Both>,
+    /// What to do before another goes in the place of one that burned.
+    pub replace_it: Option<Both>,
+    /// That it did what it is there to do.
+    pub does_it: Option<Both>,
+    /// That nobody tried it yet.
+    pub untried: Option<Both>,
+    /// How to try it.
+    pub try_it: Option<Both>,
+    /// What to look at in the program, where it is told something and shows
+    /// nothing.
+    pub write_it: Option<Both>,
+}
+
+/// What is told to whoever puts a part in its place.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Note {
+    /// Something to know.
+    Note(Both),
+    /// Something that goes wrong if it is not known, which is told first.
+    Care(Both),
+    /// The bands it is told from others by, of the setting with this name.
+    Bands(String),
+    /// Whether this, which is on its front, looks at the person.
+    Front(Both),
+    /// To which side the notch over its first pin goes.
+    Notch,
+    /// Where the point of a digit goes.
+    Point,
+    /// Where its [`RealLegs`] go.
+    Legs,
 }
 
 /// The file as it is written.
@@ -120,12 +693,39 @@ struct Written {
     letter: String,
     #[serde(default)]
     alike: bool,
+    #[serde(default)]
+    unsigned: bool,
+    coil: Option<[Which; 2]>,
+    asked_by: Option<Which>,
+    #[serde(default)]
+    remembers: bool,
     legs: Vec<Leg>,
     branches: Vec<WrittenBranch>,
     takes_by: Option<usize>,
+    reversed: Option<Reversed>,
+    i2c: Option<WrittenBus>,
+    #[serde(default)]
+    must_join: Vec<WrittenGroup>,
+    deeds: Vec<WrittenDeed>,
+    #[serde(default)]
+    settings: Vec<Range>,
+    #[serde(default)]
+    choices: Vec<Choice>,
+    presses: Option<usize>,
+    #[serde(default)]
+    keys: String,
+    #[serde(default)]
+    shows: Vec<Shows>,
+    #[serde(default)]
+    bits: Vec<Which>,
+    #[serde(default)]
+    words: Words,
+    shopping: Named,
     #[serde(default)]
     limits: Limits,
     stands: Stands,
+    #[serde(default)]
+    assembly: Vec<Note>,
 }
 
 #[derive(Deserialize)]
@@ -134,21 +734,80 @@ struct WrittenBranch {
     between: [Which; 2],
     how: How,
     #[serde(default)]
+    ohms: Option<Formula>,
+    #[serde(default)]
+    farads: Option<Formula>,
+    #[serde(default)]
+    junction: Option<Junction>,
+    #[serde(default)]
+    transistor: Option<Npn>,
+    #[serde(default)]
     closed: Formula,
     #[serde(default)]
     strong: Formula,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WrittenBus {
+    /// As people write it, such as `0x3C`.
+    address: String,
+    sda: Which,
+    scl: Which,
+}
+
+impl WrittenBus {
+    fn read(&self, legs: &[Leg]) -> Result<OnBus, String> {
+        let number = self.address.strip_prefix("0x");
+        let address = number.and_then(|number| u8::from_str_radix(number, 16).ok());
+        let Some(address) = address.filter(|address| (0x08..0x78).contains(address)) else {
+            return Err(format!(
+                "an address on I²C is from 0x08 to 0x77, not `{}`",
+                self.address
+            ));
+        };
+        Ok(OnBus {
+            address,
+            sda: self.sda.among(legs)?,
+            scl: self.scl.among(legs)?,
+        })
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WrittenGroup {
+    #[serde(default)]
+    when: Vec<Which>,
+    #[serde(default)]
+    all: Vec<Which>,
+    #[serde(default)]
+    any: Vec<Which>,
+}
+
+impl WrittenGroup {
+    fn read(&self, legs: &[Leg]) -> Result<Group, String> {
+        let read = |some: &[Which]| -> Result<Vec<usize>, String> {
+            some.iter().map(|leg| leg.among(legs)).collect()
+        };
+        Ok(Group {
+            when: read(&self.when)?,
+            all: read(&self.all)?,
+            any: read(&self.any)?,
+        })
+    }
+}
+
 /// A leg, by its name or by its place, counted from 1.
 #[derive(Debug, Deserialize)]
 #[serde(untagged)]
-enum Which {
+pub(crate) enum Which {
     Place(usize),
     Name(String),
 }
 
 impl Which {
-    fn among(&self, legs: &[Leg]) -> Result<usize, String> {
+    pub(crate) fn among(&self, legs: &[Leg]) -> Result<usize, String> {
         match self {
             Self::Place(n) if (1..=legs.len()).contains(n) => Ok(n - 1),
             Self::Place(n) => Err(format!("there is no leg {n}: it has {}", legs.len())),
@@ -167,7 +826,7 @@ impl Which {
 }
 
 impl Package {
-    /// Reads a `part.json`.
+    /// Reads the files of a part.
     ///
     /// The names of the legs are kept for as long as the program runs, so that
     /// what is said of a part can be passed around freely: whoever reads parts
@@ -176,8 +835,9 @@ impl Package {
     /// # Errors
     ///
     /// Returns what is wrong with it, for whoever wrote it.
-    pub fn read(text: &str) -> Result<Self, String> {
-        let written: Written = serde_json::from_str(text).map_err(|wrong| wrong.to_string())?;
+    pub fn read(files: &Files) -> Result<Self, String> {
+        let written: Written =
+            serde_json::from_str(files.part).map_err(|wrong| wrong.to_string())?;
         if written.format != FORMAT {
             return Err(format!(
                 "it is in the format {}, and this reads {FORMAT}",
@@ -198,6 +858,13 @@ impl Package {
         let is_long = |name: &str| name.chars().count() > NAME;
         if is_long(&written.letter) || legs.iter().any(|leg| is_long(&leg.name)) {
             return Err(format!("a name is up to {NAME} letters"));
+        }
+        let (settings, choices) = (written.settings.len(), written.choices.len());
+        if settings > MOST_SETTINGS || choices > MOST_CHOICES {
+            return Err(format!(
+                "a part has up to {MOST_SETTINGS} `settings` and {MOST_CHOICES} `choices`, not \
+                 {settings} and {choices}"
+            ));
         }
         if written.branches.is_empty() {
             return Err("nothing is between its legs: `branches` is empty".into());
@@ -224,24 +891,194 @@ impl Package {
                 ends.len()
             ));
         }
-        let read = |branch: WrittenBranch| Branch {
-            how: branch.how,
-            closed: branch.closed,
-            strong: branch.strong,
+        let mut deeds: Vec<(Deed, Vec<Need>)> = Vec::new();
+        for deed in written.deeds {
+            let deed = deed.read(&legs, ends.len())?;
+            if deeds.iter().any(|(known, _)| *known == deed.0) {
+                return Err(format!("`{}` is told twice", deed.0.tag()));
+            }
+            deeds.push(deed);
+        }
+        if deeds.is_empty() {
+            return Err("it says nothing that it is there to do: `deeds` is empty".into());
+        }
+        let must_join = if written.must_join.is_empty() {
+            vec![Group {
+                all: (0..legs.len()).collect(),
+                ..Group::default()
+            }]
+        } else {
+            let groups = written.must_join.iter().map(|group| group.read(&legs));
+            groups.collect::<Result<_, _>>()?
         };
+        let (settings, choices) = (written.settings, written.choices);
+        settings.iter().try_for_each(Range::check_hand)?;
+        let is_written = |name: &str| {
+            let mut measured = settings.iter().filter(|range| range.is_measured());
+            measured.any(|range| range.name == name)
+                || choices.iter().any(|choice| choice.name == name)
+        };
+        let symbol = Symbol::read(files.symbol, &legs, &is_written)
+            .map_err(|wrong| format!("symbol.json: {wrong}"))?;
+        written.stands.holes.check(legs.len())?;
+        let choice = |name: &str| {
+            let choice = choices.iter().find(|choice| choice.name == name)?;
+            Some(choice.of.iter().map(|one| one.is.clone()).collect())
+        };
+        let known = Known {
+            legs: legs.len(),
+            is_apart: written.stands.apart,
+            is_number: &|name| settings.iter().any(|range| range.name == name),
+            choice: &choice,
+            seen: std::cell::RefCell::default(),
+        };
+        let drawing = Drawing::read(files.drawing, &known)
+            .map_err(|wrong| format!("drawing.json: {wrong}"))?;
+        let is_branch = |branch: &usize| (1..=ends.len()).contains(branch);
+        if written.presses.is_some_and(|branch| !is_branch(&branch)) {
+            return Err(format!("`presses` is one of its {} branches", ends.len()));
+        }
+        if written.keys.chars().count() > ends.len() {
+            return Err(format!(
+                "it has more `keys` than its {} branches",
+                ends.len()
+            ));
+        }
+        let is_banded = |note: &Note| match note {
+            Note::Bands(name) => settings.iter().any(|range| range.name == *name),
+            Note::Legs => written.stands.real_legs.is_some(),
+            _ => true,
+        };
+        if !written.assembly.iter().all(is_banded) {
+            return Err("`assembly` has `bands` of a setting, and `legs` with `real_legs`".into());
+        }
+        written.shopping.check("shopping", &choices, &is_written)?;
+        let guide = guide::Known {
+            legs: &legs,
+            branches: ends.len(),
+            has_bits: !written.bits.is_empty(),
+            has_ends: settings.iter().any(|range| range.ends().is_some()),
+            choices: &choices,
+            is_setting: &|name| settings.iter().any(|range| range.name == name),
+        };
+        let guide = Guide::read(files.guide, files.practice, &guide)
+            .map_err(|wrong| format!("guide.json: {wrong}"))?;
+        let coil = written.coil.as_ref();
+        let coil = coil.map(|[from, to]| Ok::<_, String>([from.among(&legs)?, to.among(&legs)?]));
+        let coil = coil.transpose()?;
+        let bits = written.bits.iter().map(|leg| leg.among(&legs));
+        let bits = bits.collect::<Result<_, _>>()?;
+        let i2c = written.i2c.map(|bus| bus.read(&legs)).transpose()?;
+        let mut branches: Vec<Branch> = Vec::new();
+        for branch in written.branches {
+            let before = branches.last().map(|branch| &branch.is);
+            let is_after = matches!(before, Some(Element::Transistor(_)));
+            let is_number = |name: &str| settings.iter().any(|range| range.name == name);
+            let told = Told {
+                ohms: branch.ohms,
+                farads: branch.farads,
+                junction: branch.junction,
+                transistor: branch.transistor,
+            };
+            let is = told.read(branch.how, is_after, &is_number, &choice);
+            let is = is.map_err(|what| format!("branch {}: {what}", branches.len() + 1))?;
+            branches.push(Branch {
+                how: branch.how,
+                is,
+                closed: branch.closed,
+                strong: branch.strong,
+            });
+        }
+        // The two branches of a transistor share its emitter.
+        for (n, branch) in branches.iter().enumerate() {
+            let is_base = |n: usize| branches.get(n).is_some_and(|b| b.is == Element::Base);
+            if matches!(branch.is, Element::Transistor(_))
+                && !(is_base(n + 1) && ends[n + 1].1 == ends[n].1)
+            {
+                return Err(format!(
+                    "branch {}: after a transistor comes its base, to the same emitter",
+                    n + 1
+                ));
+            }
+        }
         Ok(Self {
             id: written.id,
             letter: written.letter,
             is_alike: written.alike,
+            is_unsigned: written.unsigned,
+            coil,
+            asked_by: written.asked_by.map(|leg| leg.among(&legs)).transpose()?,
+            remembers: written.remembers,
             names: legs.iter().map(|leg| kept(&leg.name)).collect(),
             outputs: (0..legs.len()).filter(|n| legs[*n].pushes).collect(),
+            heavy: (0..legs.len()).filter(|n| legs[*n].heavy).collect(),
+            reversed: written.reversed,
+            i2c,
+            must_join,
+            deeds,
+            settings,
+            choices,
+            symbol,
+            drawing,
+            presses: written.presses.map(|branch| branch - 1),
+            keys: written.keys,
+            shows: written.shows,
+            bits,
+            words: written.words,
+            shopping: written.shopping,
+            guide,
+            assembly: written.assembly,
             legs,
-            branches: written.branches.into_iter().map(read).collect(),
+            branches,
             ends,
             lights,
             taking,
             limits: written.limits,
             stands: written.stands,
+        })
+    }
+
+    /// What each way that a hand changes comes to, in ohms, with these
+    /// settings: a light sensor by the light, a switch by how it is left.
+    /// Nothing where they make no sense.
+    pub fn moved(&self, settings: &[Setting]) -> Vec<(usize, f64)> {
+        let mut all = Vec::new();
+        for (n, branch) in self.branches.iter().enumerate() {
+            let is_moved = self.is_moved(n);
+            let Some(ohms) = branch.is.ohms(settings).filter(|_| is_moved) else {
+                continue;
+            };
+            let is_open = branch.how == How::Contact && !branch.closed.holds(settings);
+            all.push((n, if is_open { OPEN } else { ohms }));
+        }
+        let is_there = |range: &Range| {
+            let at = settings.iter().find(|(name, _)| *name == range.name);
+            range.rest.is_none() || at.is_some_and(|(_, at)| range.check(*at).is_ok())
+        };
+        let is_some = |(_, ohms): &(usize, f64)| ohms.is_finite() && *ohms > 0.0;
+        if self.settings.iter().all(is_there) && all.iter().all(is_some) {
+            all
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// Whether what a way through it is goes by this setting.
+    pub fn is_felt(&self, setting: &str) -> bool {
+        self.branches.iter().any(|branch| {
+            branch.is.goes_by(|name| name == setting)
+                || branch.closed.names().any(|name| name == setting)
+        })
+    }
+
+    /// Whether a hand changes what this way of it is.
+    pub fn is_moved(&self, branch: usize) -> bool {
+        let is_by_hand = |name: &str| {
+            let mut all = self.settings.iter();
+            all.any(|range| range.name == name && range.rest.is_some())
+        };
+        self.branches.get(branch).is_some_and(|branch| {
+            branch.is.goes_by(is_by_hand) || branch.closed.names().any(is_by_hand)
         })
     }
 
@@ -251,6 +1088,97 @@ impl Package {
         all.filter(|(branch, _)| is(branch))
             .map(|(_, ends)| *ends)
             .collect()
+    }
+
+    /// Whether what is written on it is on a screen, and not made of its
+    /// lights.
+    pub fn has_screen(&self) -> bool {
+        self.lights == 0 && self.shows.contains(&Shows::Text)
+    }
+
+    /// Whether it says something only once something happens in front of it,
+    /// which is not a contact that a hand closes.
+    pub fn waits(&self) -> bool {
+        let is_set = |range: &Range| range.rest.is_some() && range.unit == Some(Unit::YesOrNo);
+        self.settings.iter().any(is_set) && !self.is_contact()
+    }
+
+    /// Whether it has a + and a −, one at each end.
+    pub fn is_polar(&self) -> bool {
+        self.names == ["+", "-"]
+    }
+
+    /// Whether one side of it is the one to look at.
+    pub fn has_front(&self) -> bool {
+        self.stands.apart || self.stands.front
+    }
+
+    /// Whether it is a contact that a hand closes, and nothing else.
+    pub fn is_contact(&self) -> bool {
+        matches!(self.branches.as_slice(), [only] if only.how == How::Contact)
+    }
+
+    /// Whether it only fills up and gives back.
+    pub fn is_store(&self) -> bool {
+        self.branches.iter().all(|way| way.how == How::Holds)
+    }
+
+    /// Whether it looks and works the same from both ends where it is plugged:
+    /// there is no side to choose.
+    pub fn is_the_same_around(&self) -> bool {
+        self.is_alike && self.stands.holes == Holes::Gap
+    }
+
+    /// Whether its legs are on both sides of the gap, some here and some there.
+    pub fn is_two_sided(&self) -> bool {
+        matches!(self.stands.holes, Holes::Across(..) | Holes::Chip)
+    }
+
+    /// Whether it has two legs and nothing but a resistance between them that is
+    /// the same all the time.
+    pub fn is_plain_resistor(&self) -> bool {
+        let resists = |branch: &Branch| matches!(branch.how, How::Resists);
+        self.is_seen_through()
+            && self.branches.iter().all(resists)
+            && self.settings.iter().all(|range| range.rest.is_none())
+    }
+
+    /// Whether current goes through it one way only, and it goes in the
+    /// breadboard either way.
+    pub fn has_sides(&self) -> bool {
+        let is_one_way =
+            |branch: &Branch| matches!(branch.is, Element::Junction(_) | Element::Transistor(_));
+        !self.is_two_sided() && self.branches.iter().any(is_one_way)
+    }
+
+    /// Whether what it looks like changes with this setting.
+    pub fn is_drawn_by(&self, setting: &str) -> bool {
+        self.drawing.follows.iter().any(|known| known == setting)
+    }
+
+    /// The least current it sounds with, for what sounds by itself.
+    pub fn sounds_from(&self) -> Option<f64> {
+        let mut deeds = self.deeds.iter();
+        let (_, needs) = deeds.find(|(deed, _)| *deed == Deed::Sounds)?;
+        needs.iter().find_map(|need| match need {
+            Need::Current { least, .. } => Some(*least),
+            _ => None,
+        })
+    }
+
+    /// Whether it is one light, on two legs.
+    pub fn is_one_light(&self) -> bool {
+        self.lights == 1 && self.legs.len() == 2
+    }
+
+    /// Whether current goes through it as easily both ways and it is two legs
+    /// alone, so that what is past it tells what is on this side.
+    pub fn is_seen_through(&self) -> bool {
+        let lets_by = |branch: &Branch| matches!(branch.how, How::Resists | How::Contact);
+        self.is_alike
+            && self.legs.len() == 2
+            && self.coil.is_none()
+            && self.branches.iter().all(lets_by)
     }
 
     /// The most current a branch of it takes, with these settings. `None`
@@ -278,20 +1206,45 @@ mod tests {
             "format": 1, "id": "lamp", "letter": "D",
             "legs": [{"name": "+"}, {"name": "-"}, {"name": "-"}],
             "branches": [
-                {"between": ["+", 2], "how": "light"},
+                {"between": ["+", 2], "how": "light", "junction": {"volts": 2, "ohms": 5}},
                 {"between": [2, 3], "how": "metal"}
             ],
-            "stands": {"placed": 3}
+            "deeds": [{"does": "lights", "needs": ["joined", {"current": {"least": 0.001}}]}],
+            "shopping": {"name": ["Lamp", "Lâmpada"]},
+            "stands": {"holes": "row", "placed": 3}
         }"#;
+
+    const SYMBOL: &str =
+        r#"{"kicad": [{"library": "Device", "name": "LED", "footprint": "LED_THT:LED"}]}"#;
+
+    const DRAWING: &str =
+        r#"{"body": {"half": [1, 1], "tall": [0, 1]}, "paints": {}, "shapes": []}"#;
+
+    const GUIDE: &str = r#"{
+        "name": {"name": ["Lamp", "Lâmpada"]}, "short": "Lamp", "search": "lamp", "shelf": "shows",
+        "hint": ["Lights up", "Acende"], "what": ["A lamp.", "Uma lâmpada."],
+        "how": ["It lights.", "Ela acende."], "note": "a lamp", "facts": [], "needs": [],
+        "practice": ["It blinks.", "Ela pisca."], "wiring": {"rows": []}
+    }"#;
+
+    fn read(part: &str) -> Result<Package, String> {
+        Package::read(&Files {
+            part,
+            symbol: SYMBOL,
+            drawing: DRAWING,
+            guide: GUIDE,
+            practice: "void setup() {}",
+        })
+    }
 
     fn with(changed: &str, to: &str) -> Result<Package, String> {
         assert!(GOOD.contains(changed), "{changed}");
-        Package::read(&GOOD.replacen(changed, to, 1))
+        read(&GOOD.replacen(changed, to, 1))
     }
 
     #[test]
     fn a_leg_is_told_by_its_name_or_by_its_place_from_1() {
-        let lamp = Package::read(GOOD).unwrap();
+        let lamp = read(GOOD).unwrap();
         assert_eq!(lamp.ends, [(0, 1), (1, 2)]);
         assert_eq!(lamp.names, ["+", "-", "-"]);
         assert_eq!((lamp.lights, lamp.taking), (1, 1));
@@ -318,9 +1271,42 @@ mod tests {
                 "shine come before",
             ),
             ("\"stands\"", "\"takes_by\": 3, \"stands\"", "`takes_by`"),
+            ("\"Lamp\"", "\"{ohms} lamp\"", "ohms"),
+            ("\"stands\"", "\"presses\": 3, \"stands\"", "`presses`"),
+            (
+                "\"stands\"",
+                "\"assembly\": [\"legs\"], \"stands\"",
+                "`real_legs`",
+            ),
+            ("\"stands\"", "\"keys\": \"123\", \"stands\"", "`keys`"),
+            ("\"lights\"", "\"glows\"", "glows"),
+            ("0.001", "0.001, \"ways\": 3", "more ways"),
+            ("[\"joined\", ", "[", "`joined` first"),
+            (
+                "{\"current\"",
+                "{\"pin\": \"A\"}, {\"current\"",
+                "called `A`",
+            ),
+            (
+                "\"stands\"",
+                "\"i2c\": {\"address\": \"0x80\", \"sda\": 1, \"scl\": 2}, \"stands\"",
+                "0x77",
+            ),
         ] {
             let wrong = with(changed, to).unwrap_err();
             assert!(wrong.contains(told), "{to}: {wrong}");
         }
+    }
+
+    #[test]
+    fn of_some_legs_each_is_asked_for_and_of_others_any_one() {
+        let relay = Group {
+            when: vec![2, 4],
+            all: vec![3],
+            any: vec![5, 6],
+        };
+        assert_eq!(relay.missing(|leg| leg == 0), [0_usize; 0]);
+        assert_eq!(relay.missing(|leg| leg == 4), [3, 5, 6]);
+        assert_eq!(relay.missing(|leg| leg == 4 || leg == 6), [3]);
     }
 }

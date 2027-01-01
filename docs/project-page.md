@@ -17,8 +17,9 @@ project is published in.
 It is `web/p/`, with nothing to build but one small WebAssembly, and the bench
 in it is [the one other sites have in theirs](#in-another-page).
 
-From it a person goes on to the window, with "Open in Protobench", or to a copy
-of their own, with [Remix](open-projects.md#a-link).
+From it a person goes on to the window, with "Open in Protobench", to a copy
+of their own, with [Remix](open-projects.md#a-link), or to [the
+gallery](gallery.md).
 
 ## The address
 

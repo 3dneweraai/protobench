@@ -13,6 +13,7 @@ use protobench_project::{COLUMNS, Kind, Project, Refusal, Terminal};
 use crate::{
     Ghost, Ray, Scene, Thing, legs, pins,
     place::{BREADBOARD_TOP, HEADER_TOP, PITCH, terminal},
+    standing,
 };
 
 /// How far from where a part is held it may land, in holes.
@@ -96,6 +97,9 @@ impl Snap<'_> {
             self.land(kind, over, find, moving)
         });
         on_top.or_else(|| {
+            if self.project.board.is_on_breadboard() {
+                return None;
+            }
             let over = at_height(ray, HEADER_TOP)?;
             let find = |by: Vec3| pins(kind, over + by, turn);
             self.land(kind, over, find, moving)
@@ -173,7 +177,9 @@ impl Snap<'_> {
         let others = parts.filter(|(n, part)| {
             Some(*n) != moving && !part.kind.stands_apart() && !part.is_loose()
         });
+        let board = standing(self.project.board);
         let others = others.filter_map(|(n, _)| self.scene.bodies.get(n));
+        let others = others.chain(&board);
         let ghost = Ghost::new(kind, legs, true, &[]);
         ghost.is_inside(others).then_some(Blocked::InTheWay)
     }
@@ -200,6 +206,10 @@ impl Snap<'_> {
     /// it when a leg, or another wire, is in that one.
     #[must_use]
     pub fn room(&self, at: Terminal) -> Terminal {
+        if self.project.board.seat(at).is_some() {
+            // It stands in a hole: what goes to it goes in one beside that.
+            return self.project.plug(at).unwrap_or(at);
+        }
         let is_taken = self.project.allows(&[at], None).is_err();
         if self.is_free || !is_taken {
             return at;
@@ -262,12 +272,11 @@ impl Snap<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use protobench_project::LedColor;
 
-    const LED: Kind = Kind::Led {
-        color: LedColor::Red,
-    };
-    const RESISTOR: Kind = Kind::Resistor { ohms: 220.0 };
+    static LED: std::sync::LazyLock<Kind> =
+        std::sync::LazyLock::new(|| Kind::ours("led").with_chosen("color", "red"));
+    static RESISTOR: std::sync::LazyLock<Kind> =
+        std::sync::LazyLock::new(|| Kind::ours("resistor").with("ohms", 220.0));
 
     fn at(name: &str) -> Terminal {
         Terminal::parse(name).unwrap()
@@ -329,7 +338,7 @@ mod tests {
     fn a_button_lands_where_its_four_legs_fit() {
         let mut project = Project::empty("Button", "blink.hex");
         let held = over(&["e10", "f12"]);
-        let land = |project: &Project| landing(project, false, Kind::Button, &held, None);
+        let land = |project: &Project| landing(project, false, Kind::ours("button"), &held, None);
         let (landed, blocked) = land(&project);
         assert_eq!(landed, ["e10", "f12"]);
         assert_eq!(blocked, None);
@@ -347,12 +356,12 @@ mod tests {
     fn what_fits_lands_right_where_it_is_held() {
         let project = Project::empty("Bare", "blink.hex");
         for legs in [["c8", "c9"], ["a1", "a2"], ["j29", "j30"]] {
-            let (landed, blocked) = landing(&project, false, LED, &over(&legs), None);
+            let (landed, blocked) = landing(&project, false, *LED, &over(&legs), None);
             assert_eq!(landed, legs);
             assert_eq!(blocked, None);
         }
         // A rail is one point: there it says why not.
-        let (_, blocked) = landing(&project, false, LED, &over(&["T+4", "T+5"]), None);
+        let (_, blocked) = landing(&project, false, *LED, &over(&["T+4", "T+5"]), None);
         assert_eq!(blocked, Some(Blocked::Refused(Refusal::AlreadyJoined)));
         // Away from everything it goes nowhere.
         let scene = Scene::new(&project);
@@ -362,14 +371,14 @@ mod tests {
             is_free: false,
         };
         let far = on(Vec3::new(40.0, 0.0, 150.0));
-        assert_eq!(snap.part(LED, &far, 0, None), None);
+        assert_eq!(snap.part(*LED, &far, 0, None), None);
         assert_eq!(snap.end(&far, at("D8"), 5.0), None);
     }
 
     #[test]
     fn a_chip_goes_across_the_gap_and_beside_the_one_that_is_there() {
         let mut project = Project::empty("Chips", "blink.hex");
-        let kind = Kind::ShiftRegister;
+        let kind = Kind::ours("shift_register");
         let held = over(&["b4", "b11"]);
         let (landed, blocked) = landing(&project, false, kind, &held, None);
         assert_eq!((landed[0].as_str(), landed[15].as_str()), ("e4", "f4"));
@@ -394,15 +403,15 @@ mod tests {
     #[test]
     fn a_part_held_over_another_lands_beside_it_and_free_it_does_not() {
         let mut project = Project::empty("Two", "blink.hex");
-        project.add_part(RESISTOR, all(&["c8", "c12"]));
+        project.add_part(*RESISTOR, all(&["c8", "c12"]));
         let held = over(&["c12", "c13"]);
-        let (landed, blocked) = landing(&project, false, LED, &held, None);
+        let (landed, blocked) = landing(&project, false, *LED, &held, None);
         assert_eq!(blocked, None);
         let landed: Vec<Terminal> = landed.iter().map(|name| at(name)).collect();
         let far = middle(&landed).distance(middle(&all(&["c12", "c13"])));
         assert!(far > 0.0 && far <= REACH * PITCH, "{far}");
         assert_eq!(project.allows(&landed, None), Ok(()));
-        let (landed, blocked) = landing(&project, true, LED, &held, None);
+        let (landed, blocked) = landing(&project, true, *LED, &held, None);
         assert_eq!(landed, ["c12", "c13"]);
         assert_eq!(blocked, Some(Blocked::Refused(Refusal::Taken(at("c12")))));
     }
@@ -412,14 +421,14 @@ mod tests {
         let mut project = Project::empty("Joined", "blink.hex");
         project.add_wire(at("a8"), at("a9"));
         let held = over(&["d8", "d9"]);
-        let (landed, blocked) = landing(&project, false, LED, &held, None);
+        let (landed, blocked) = landing(&project, false, *LED, &held, None);
         assert_eq!(blocked, None);
         assert!(
             landed == ["d7", "d8"] || landed == ["d9", "d10"],
             "{landed:?}"
         );
         // Asked for, it does.
-        let (landed, blocked) = landing(&project, true, LED, &held, None);
+        let (landed, blocked) = landing(&project, true, *LED, &held, None);
         assert_eq!(landed, ["d8", "d9"]);
         assert_eq!(blocked, None);
     }
@@ -427,10 +436,10 @@ mod tests {
     #[test]
     fn a_part_goes_in_the_pins_that_are_free() {
         let mut project = Project::empty("Pins", "blink.hex");
-        let (landed, blocked) = landing(&project, false, LED, &over(&["D12", "D13"]), None);
+        let (landed, blocked) = landing(&project, false, *LED, &over(&["D12", "D13"]), None);
         assert_eq!((landed.len(), blocked), (2, None));
         project.add_wire(at("D13"), at("a1"));
-        let (landed, blocked) = landing(&project, false, LED, &over(&["D12", "D13"]), None);
+        let (landed, blocked) = landing(&project, false, *LED, &over(&["D12", "D13"]), None);
         assert_eq!(blocked, None);
         assert!(!landed.contains(&"D13".to_owned()), "{landed:?}");
     }
@@ -456,7 +465,7 @@ mod tests {
     #[test]
     fn a_wire_goes_in_a_free_hole_of_the_leg_it_is_held_at() {
         let mut project = Project::empty("Legs", "blink.hex");
-        project.add_part(RESISTOR, all(&["c8", "c12"]));
+        project.add_part(*RESISTOR, all(&["c8", "c12"]));
         project.add_wire(at("D8"), at("b8"));
         project.add_wire(at("GND"), at("B-1"));
         project.add_wire(at("D13"), at("a30"));
@@ -494,5 +503,34 @@ mod tests {
         assert_eq!(snap.room(at("c12")), at("b12"));
         assert_eq!(snap.room(at("a20")), at("a20"));
         assert_eq!(end(&project, false, &held("c12"), "b12"), None);
+    }
+
+    #[test]
+    fn what_goes_to_a_pin_of_a_nano_goes_in_a_free_hole_of_its_column() {
+        let nano = protobench_project::Board::named("nano").unwrap();
+        let project = Project::empty("Nano", "main.c").on(nano);
+        let pin = |name: &str| on(terminal(nano.seat(at(name)).unwrap()));
+        // The nearest one that is not under the board.
+        assert_eq!(end(&project, false, &pin("D5"), "a20"), Some(lands("h8")));
+        assert_eq!(end(&project, false, &pin("A0"), "a20"), Some(lands("b4")));
+        // A part held over the board lands beside it, or not at all.
+        let (legs, blocked) = landing(&project, false, *RESISTOR, &over(&["b5", "b9"]), None);
+        assert_eq!((legs[0].as_str(), blocked), ("b5", None));
+        // Not where A6 is, which does nothing here and still is in its hole.
+        let (legs, _) = landing(&project, false, *RESISTOR, &over(&["b6", "b10"]), None);
+        assert_eq!(legs, ["b5", "b9"]);
+        let (_, blocked) = landing(&project, true, *RESISTOR, &over(&["d6", "d10"]), None);
+        assert!(matches!(
+            blocked,
+            Some(Blocked::Refused(Refusal::UnderBoard(_)))
+        ));
+        // And there are no headers to go in where an Uno would be.
+        let scene = Scene::new(&project);
+        let snap = Snap {
+            project: &project,
+            scene: &scene,
+            is_free: false,
+        };
+        assert_eq!(snap.part(*LED, &over(&["D9", "D8"]), 0, None), None);
     }
 }

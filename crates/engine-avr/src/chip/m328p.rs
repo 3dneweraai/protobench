@@ -1,10 +1,12 @@
 //! The `ATmega328P`, the chip of an Arduino Uno.
 
 use super::{
-    Chip, Group, Item, Measured, Reach, Reg, Register, SerialPins, Side, SpiPins, TwiPins, Vector,
+    Channel, Chip, Group, Item, Measured, Reach, Reg, Register, Scale, SerialPins, Side, SpiPins,
+    Spot, TwiPins, Vector,
     registers::{CHANGES, COMMON, CONVERTING, OUTSIDE, block, narrow, port, timer, wide},
 };
 use crate::{
+    adc::BANDGAP,
     timer::{ICF, OCF, TOV},
     uart::{RXC, TXC, UDRE},
 };
@@ -25,12 +27,12 @@ const OWN: &[Register] = &[
     (0x69, "EICRA", OUTSIDE, Reg::Kept(0x0f)),
     // Port C has no eighth pin.
     (0x6c, "PCMSK1", CHANGES, Reg::Kept(0x7f)),
-    (0xc0, "UCSR0A", SERIAL, Reg::Serial(0)),
-    (0xc1, "UCSR0B", SERIAL, Reg::Serial(1)),
-    (0xc2, "UCSR0C", SERIAL, Reg::Serial(2)),
-    (0xc4, "UBRR0L", SERIAL, Reg::Serial(4)),
-    (0xc5, "UBRR0H", SERIAL, Reg::Serial(5)),
-    (0xc6, "UDR0", SERIAL, Reg::Serial(6)),
+    (0xc0, "UCSR0A", SERIAL, Reg::Serial(0, 0)),
+    (0xc1, "UCSR0B", SERIAL, Reg::Serial(0, 1)),
+    (0xc2, "UCSR0C", SERIAL, Reg::Serial(0, 2)),
+    (0xc4, "UBRR0L", SERIAL, Reg::Serial(0, 4)),
+    (0xc5, "UBRR0H", SERIAL, Reg::Serial(0, 5)),
+    (0xc6, "UDR0", SERIAL, Reg::Serial(0, 6)),
 ];
 
 impl Chip for M328p {
@@ -112,19 +114,22 @@ impl Chip for M328p {
         },
     ];
     type Timers<T: Item> = [T; 3];
+    type Outputs<T: Item> = [T; 2];
+    const OUTPUTS: usize = 2;
+    const MODULATED: Option<Spot> = None;
     const TIMERS: [Reach; 3] = [
         Reach {
-            outputs: [(D, 6), (D, 5)],
+            outputs: &[(D, 6), (D, 5)],
             clock: Some((D, 4)),
             capture: None,
         },
         Reach {
-            outputs: [(B, 1), (B, 2)],
+            outputs: &[(B, 1), (B, 2)],
             clock: Some((D, 5)),
             capture: Some((B, 0)),
         },
         Reach {
-            outputs: [(B, 3), (D, 3)],
+            outputs: &[(B, 3), (D, 3)],
             clock: None,
             capture: None,
         },
@@ -159,6 +164,25 @@ impl Chip for M328p {
         pins: 0x3f,
         first: 0,
     }];
+    const MUX: u8 = 0xef;
+    const ADCSRB: u8 = 0x47;
+    const SCALES: [Scale; 4] = [
+        Scale::Outside,
+        Scale::Supply,
+        Scale::Nothing,
+        Scale::Own(BANDGAP),
+    ];
+
+    fn channel(mux: u8) -> Channel {
+        match mux {
+            0..=7 => Channel::Pin(mux),
+            8 => Channel::Thermometer,
+            14 => Channel::Bandgap,
+            15 => Channel::Ground,
+            _ => Channel::Nothing,
+        }
+    }
+
     const COMPARED: [(usize, u16); 2] = [(D, 6), (D, 7)];
     const SPI: SpiPins = SpiPins {
         port: B,
@@ -172,8 +196,9 @@ impl Chip for M328p {
         port: C,
         bits: [4, 5],
     };
-    const SERIAL: SerialPins = SerialPins {
+    type Serials<T: Item> = [T; 1];
+    const SERIALS: [SerialPins; 1] = [SerialPins {
         receives: (D, 0),
         sends: (D, 1),
-    };
+    }];
 }

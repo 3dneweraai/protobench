@@ -182,7 +182,8 @@ impl Stage {
     /// All of the bench, in this much room.
     fn all(&self, room: Rect) -> Camera {
         let aspect = room.width() / room.height().max(1.0);
-        Camera::whole(aspect).holding(&self.app.sim.scene.extent(), aspect)
+        let scene = &self.app.sim.scene;
+        scene.view(aspect).holding(&scene.extent(), aspect)
     }
 }
 
@@ -377,7 +378,6 @@ mod web {
 mod tests {
     use eframe::egui::{pos2, vec2};
     use egui_kittest::Harness;
-    use protobench_project::Kind;
 
     use super::*;
     use crate::store::kept;
@@ -554,7 +554,7 @@ mod tests {
         let knob = opened.project.parts.iter();
         let knob = knob
             .map(|part| part.kind)
-            .position(|kind| matches!(kind, Kind::Potentiometer { .. }))
+            .position(|kind| kind.is("potentiometer"))
             .unwrap();
         let mut harness = Harness::builder()
             .with_size(vec2(640.0, 400.0))

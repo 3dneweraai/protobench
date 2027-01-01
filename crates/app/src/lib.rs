@@ -2,12 +2,14 @@
 
 mod above;
 mod accuracy;
+mod again;
 mod analyzer;
 mod app;
 mod arrange;
 mod assembly;
 mod assistant;
 mod bars;
+mod before;
 mod bench;
 mod board;
 mod bundle;
@@ -33,6 +35,8 @@ mod features;
 mod files;
 mod firmware;
 #[cfg(not(target_arch = "wasm32"))]
+mod fits;
+#[cfg(not(target_arch = "wasm32"))]
 mod follow;
 mod gallery;
 mod generator;
@@ -49,6 +53,7 @@ mod landing;
 mod language;
 mod libraries;
 mod library;
+mod listed;
 #[cfg(not(target_arch = "wasm32"))]
 mod live;
 mod marks;
@@ -58,6 +63,9 @@ mod menu;
 mod monitor;
 mod motion;
 mod net;
+#[cfg(test)]
+mod newcomers;
+mod newer;
 mod notes;
 mod overlay;
 mod palette;
@@ -138,9 +146,15 @@ pub(crate) struct Example {
     hex: &'static str,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 impl Example {
+    /// What it is asked for by, in an address and by an assistant:
+    /// `parking-sensor`.
+    pub(crate) fn slug(&self) -> String {
+        self.name[0].to_lowercase().replace(' ', "-")
+    }
+
     /// What its folder and its files are called.
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn called(&self) -> &'static str {
         self.firmware.trim_end_matches(".hex")
     }
@@ -495,11 +509,30 @@ impl Opened {
 /// by hand, the window shows what it holds now.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn run(opened: Opened, file: Option<std::path::PathBuf>) -> eframe::Result {
+    window(opened, |app| {
+        if let Some(file) = file {
+            app.follow(file);
+        }
+    })
+}
+
+/// The same for a run that was saved: it is done again, and the window shows
+/// where it got to.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn run_saved(bundle: Bundle) -> eframe::Result {
+    let opened = bundle.opened.clone();
+    let name = opened.project.name.clone();
+    window(opened, move |app| app.open_bundle(&name, bundle))
+}
+
+/// Opens the window with this on the bench, and does the rest as it opens.
+#[cfg(not(target_arch = "wasm32"))]
+fn window(opened: Opened, then: impl FnOnce(&mut App) + 'static) -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("Protobench")
             .with_app_id("com.3dneweraai.protobench")
-            .with_inner_size([1360.0, 860.0])
+            .with_inner_size(fits::SIZE)
             .with_min_inner_size([480.0, 420.0]),
         ..Default::default()
     };
@@ -510,9 +543,7 @@ pub fn run(opened: Opened, file: Option<std::path::PathBuf>) -> eframe::Result {
             let mut app = App::new(cc, opened)?;
             let (recorder, ready) = (app.trail.recorder.clone(), app.offers.ready.clone());
             faults::watch(recorder, ready, faults::file());
-            if let Some(file) = file {
-                app.follow(file);
-            }
+            then(&mut app);
             Ok(Box::new(app))
         }),
     )
@@ -535,10 +566,10 @@ pub fn shot(opened: Opened, ms: u64, size: (u32, u32), day: bool) -> Result<Vec<
 /// Draws a bench as it is, and answers the pixels: RGBA, from the top left.
 #[cfg(not(target_arch = "wasm32"))]
 fn picture(sim: &sim::Sim, size: (u32, u32), day: bool) -> Result<Vec<u8>, String> {
-    use protobench_view::{Camera, Frame, Look, headless};
+    use protobench_view::{Frame, Look, headless};
     #[allow(clippy::cast_precision_loss)]
     let aspect = size.0 as f32 / size.1.max(1) as f32;
-    let camera = Camera::whole(aspect).holding(&sim.scene.extent(), aspect);
+    let camera = sim.scene.view(aspect).holding(&sim.scene.extent(), aspect);
     let frame = Frame {
         camera: &camera,
         look: if day { Look::Day } else { Look::Night },
@@ -593,6 +624,8 @@ mod web {
         let query = web_sys::window().and_then(|window| window.location().search().ok());
         let query = query.unwrap_or_default();
         let link = Repository::linked(&query);
+        // Or one of ours, `?example=crossing`, as the public gallery opens it.
+        let ours = crate::visit::example_in(&query).map(str::to_owned);
         // Or the address of one that an assistant built, `?from=https://…`,
         // which is asked for the same way.
         let sent = crate::sent::address(&query);
@@ -609,6 +642,8 @@ mod web {
                     } else if let Some(link) = link {
                         app.visit.copies = crate::visit::asks_for_a_copy(&query);
                         app.open_link(link);
+                    } else if let Some(ours) = ours {
+                        app.open_ours(&ours);
                     }
                     Ok(Box::new(app))
                 }),

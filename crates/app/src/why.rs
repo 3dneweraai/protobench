@@ -11,9 +11,7 @@ use eframe::egui::{
     self, Align, Color32, Context, Id, Key, LayerId, Layout, Modifiers, Painter, Pos2, Rect,
     Response, Role, Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
 };
-use protobench_project::{
-    Answer, Check, Deed, Kind, Part, Project, Search, State, Step, Told, Wish,
-};
+use protobench_project::{Answer, Check, Deed, Part, Project, Search, State, Step, Told, Wish};
 use protobench_view::Thing;
 
 use crate::{
@@ -21,6 +19,7 @@ use crate::{
     column::Column,
     cures::{self, Fix},
     feature::{Action, Feature, Section, Sign, on_desk},
+    guide::{say, words_of},
     hurts,
     problems::checked,
     sim::Sim,
@@ -140,11 +139,13 @@ fn expected(deed: Deed) -> &'static str {
 
 /// When it should do it: as something else is used.
 fn as_used(part: &Part) -> String {
-    let (before, after) = match part.kind {
-        Kind::Button | Kind::Keypad => (tr("when I press", "quando aperto"), ""),
-        Kind::Switch { .. } => (tr("when I flip", "quando mudo"), ""),
-        Kind::Encoder { .. } | Kind::Potentiometer { .. } => (tr("when I turn", "quando giro"), ""),
-        _ => (tr("when", "quando"), tr(" changes", " muda")),
+    let package = part.kind.package();
+    let mut hands = package.settings.iter().filter_map(|r| r.hand.as_ref());
+    let is_pressed = package.presses.is_some() || !package.keys.is_empty();
+    let (before, after) = match hands.find_map(|hand| hand.when.as_ref()) {
+        Some(when) => (say(words_of(when)), ""),
+        None if is_pressed => (tr("when I press", "quando aperto"), ""),
+        None => (tr("when", "quando"), tr(" changes", " muda")),
     };
     format!("{before} {}{after}", part.called())
 }
@@ -993,7 +994,7 @@ mod tests {
         let mut harness = window(WIDE, Theme::Dark);
         harness.run_steps(4);
         put(&mut harness, |project| {
-            project.parts[0].kind = Kind::Resistor { ohms: 22.0 };
+            project.parts[0].kind = protobench_project::Kind::ours("resistor").with("ohms", 22.0);
         });
         let ctx = harness.ctx.clone();
         let burn = crate::feature::action("burn").unwrap();

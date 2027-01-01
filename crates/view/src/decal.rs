@@ -1,8 +1,14 @@
 //! What is printed: the board's white ink and copper, the breadboard's holes
 //! and letters. One picture, painted here once.
 
+use std::{collections::BTreeMap, sync::LazyLock};
+
 use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
 use glam::{Vec2, Vec3};
+use protobench_library::{
+    drawing::{Drawing, Label, Mark, Rgb},
+    our_boards, ours,
+};
 use protobench_project::{COLUMNS, Terminal};
 
 use crate::place::{BOARD, BREADBOARD_SIZE, PITCH, column, rail, row, terminal};
@@ -12,7 +18,6 @@ pub(crate) const SIZE: u16 = 2048;
 /// Pixels in a millimeter.
 const SCALE: f32 = 18.0;
 
-type Rgb = [u8; 3];
 const BOARD_INK: Rgb = [0xe9, 0xee, 0xee];
 const MASK: Rgb = [0x10, 0x3f, 0x4b];
 const MASK_LIGHT: Rgb = [0x14, 0x48, 0x55];
@@ -53,17 +58,10 @@ pub(crate) enum Tag {
     AnalogNames,
     HighNames,
     LowNames,
-    Ranger,
-    Relay,
-    Transistor,
-    ShiftRegister,
-    OledNames,
-    KnobNames,
-    Keypad,
 }
 
 impl Tag {
-    const ALL: [Self; 17] = [
+    const ALL: [Self; 10] = [
         Self::Chip,
         Self::Can,
         Self::Crystal,
@@ -74,13 +72,6 @@ impl Tag {
         Self::AnalogNames,
         Self::HighNames,
         Self::LowNames,
-        Self::Ranger,
-        Self::Relay,
-        Self::Transistor,
-        Self::ShiftRegister,
-        Self::OledNames,
-        Self::KnobNames,
-        Self::Keypad,
     ];
 
     /// Its left, top, width and height in the picture, beside the board.
@@ -95,13 +86,6 @@ impl Tag {
             Self::AnalogNames => [94.0, 15.0, 15.24, 8.2],
             Self::HighNames => [72.0, 38.0, 25.4, 8.2],
             Self::LowNames => [72.0, 46.4, 20.32, 8.2],
-            Self::Ranger => [89.0, 25.0, 9.2, 2.4],
-            Self::Relay => [89.0, 28.5, 16.0, 8.0],
-            Self::Transistor => [100.0, 25.0, 4.0, 2.6],
-            Self::ShiftRegister => [93.0, 47.5, 18.7, 6.0],
-            Self::OledNames => [98.5, 38.0, 10.16, 1.6],
-            Self::KnobNames => [85.5, 57.0, 12.7, 1.6],
-            Self::Keypad => [86.0, 60.0, 24.0, 20.0],
             Self::UsbTop => [72.0, 25.0, 15.3, 12.0],
         }
     }
@@ -114,19 +98,6 @@ impl Tag {
             top,
         };
         [(0.0, 0.0), (0.0, tall), (PITCH, tall), (PITCH, 0.0)].map(|p| sheet.uv(Vec2::from(p)))
-    }
-
-    /// The same corners of one key of a keypad, a hair inside it: the keys
-    /// are printed four to a row, as they are on it.
-    pub(crate) fn key(self, n: u16) -> [[f32; 2]; 4] {
-        let [left, top, wide, tall] = self.place();
-        let (wide, tall) = (wide / 4.0, tall / 4.0);
-        let sheet = Sheet {
-            left: left + f32::from(n % 4) * wide,
-            top: top + f32::from(n / 4) * tall,
-        };
-        let (near, right, low) = (0.3, wide - 0.3, tall - 0.3);
-        [(near, near), (near, low), (right, low), (right, near)].map(|p| sheet.uv(Vec2::from(p)))
     }
 
     /// Its corners: top left, bottom left, bottom right, top right.
@@ -303,6 +274,13 @@ pub(crate) fn paint() -> Vec<u8> {
         canvas.sheet = Sheet { left, top };
         print(&mut canvas, tag, Vec2::new(wide, tall));
     }
+    for (label, left, top) in PLACES.values().flat_map(BTreeMap::values) {
+        canvas.sheet = Sheet {
+            left: *left,
+            top: *top,
+        };
+        printed(&mut canvas, label);
+    }
     canvas.sheet = BREADBOARD_SHEET;
     breadboard(&mut canvas);
     canvas.pixels
@@ -317,25 +295,124 @@ fn mils(x: f32, y: f32) -> Vec2 {
     flat(crate::place::board(x, y))
 }
 
-/// The keys of a keypad: numbers, and what is not a number.
-const KEY_BLUE: Rgb = [0x2a, 0x5d, 0xb0];
-const KEY_RED: Rgb = [0xc8, 0x3a, 0x34];
 const PLATED: Rgb = [0xc9, 0xcb, 0xcc];
 const PLASTIC_BLACK: Rgb = [0x2a, 0x2b, 0x2e];
 const LASER: Rgb = [0x9c, 0x9e, 0xa2];
 const HOUSING: Rgb = [0x1d, 0x1e, 0x20];
 
+/// Where the labels of parts go in the picture, beside the breadboard and
+/// between what the board has: left, top, right and bottom.
+const FREE: [[f32; 4]; 4] = [
+    [85.0, 57.0, 113.0, 113.0],
+    [88.5, 24.5, 113.0, 37.5],
+    [93.0, 47.5, 113.0, 54.5],
+    [98.5, 38.0, 113.0, 46.5],
+];
+/// Between two of them: each is painted a little past its edges.
+const APART: f32 = 1.0;
+
+/// Each part of ours by its name, and each board that is drawn from its folder,
+/// with what they look like.
+fn drawings() -> impl Iterator<Item = (&'static String, &'static Drawing)> {
+    let parts = ours().iter().map(|part| (&part.id, &part.drawing));
+    let boards = our_boards().iter();
+    parts.chain(boards.filter_map(|board| Some((&board.id, board.drawing.as_ref()?))))
+}
+
+/// A label of a part, and where its top left corner is in the picture.
+type Placed = (&'static Label, f32, f32);
+
+/// Where each label of our parts and boards is, by the name of the part or the
+/// board and by its own.
+static PLACES: LazyLock<BTreeMap<&str, BTreeMap<&str, Placed>>> = LazyLock::new(|| {
+    let labels = |(id, drawing): (&'static String, &'static Drawing)| {
+        let labels = drawing.labels.iter();
+        labels.map(|(name, label)| (id.as_str(), name.as_str(), label))
+    };
+    let mut all: Vec<_> = drawings().flat_map(labels).collect();
+    // The tallest first: each row is as tall as its first.
+    all.sort_by(|a, b| b.2.size[1].total_cmp(&a.2.size[1]));
+    let mut places: BTreeMap<&str, BTreeMap<&str, Placed>> = BTreeMap::new();
+    let mut free = FREE.iter();
+    let mut room = [0.0; 4];
+    let (mut pen, mut next) = (Vec2::ZERO, 0.0);
+    for (part, name, label) in all {
+        // Whole half millimeters are whole pixels.
+        let [wide, tall] = label.size.map(|side| (near(side) * 2.0).ceil() / 2.0);
+        loop {
+            let [left, _, right, bottom] = room;
+            if pen.x + wide <= right && pen.y + tall <= bottom {
+                break;
+            }
+            if pen.x > left && next + tall <= bottom {
+                pen = Vec2::new(left, next);
+                continue;
+            }
+            let Some(another) = free.next() else {
+                return places;
+            };
+            room = *another;
+            (pen, next) = (Vec2::new(room[0], room[1]), room[1]);
+        }
+        places
+            .entry(part)
+            .or_default()
+            .insert(name, (label, pen.x, pen.y));
+        next = next.max(pen.y + tall + APART);
+        pen.x += wide + APART;
+    }
+    places
+});
+
+#[allow(clippy::cast_possible_truncation)]
+fn near(number: f64) -> f32 {
+    number as f32
+}
+
+/// The corners of a label of the part or the board with this name, so much
+/// inside its edges: top left, bottom left, bottom right, top right.
+pub(crate) fn label(id: &str, name: &str, inset: f32) -> [[f32; 2]; 4] {
+    let places = PLACES.get(id);
+    let Some((label, left, top)) = places.and_then(|labels| labels.get(name)) else {
+        return [crate::mesh::WHITE; 4];
+    };
+    let sheet = Sheet {
+        left: *left,
+        top: *top,
+    };
+    let [right, low] = label.size.map(|side| near(side) - inset);
+    [(inset, inset), (inset, low), (right, low), (right, inset)].map(|p| sheet.uv(Vec2::from(p)))
+}
+
+/// What is printed on a part.
+fn printed(c: &mut Canvas, label: &Label) {
+    let point = |at: &[f64; 2]| Vec2::from(at.map(near));
+    let middle = point(&label.size) / 2.0;
+    c.plate(middle, middle + 0.4, 0.0, label.ground);
+    for mark in &label.marks {
+        match mark {
+            Mark::Text {
+                text,
+                at,
+                tall,
+                color,
+            } => c.text(text, point(at), near(*tall), false, *color),
+            Mark::Disc { at, radius, color } => c.disc(point(at), near(*radius), *color),
+            Mark::Frame {
+                at,
+                half,
+                width,
+                color,
+            } => c.frame(point(at), point(half), near(*width), *color),
+        }
+    }
+}
+
 /// What is printed on one of the things on the board.
 fn print(c: &mut Canvas, tag: Tag, size: Vec2) {
     let middle = size / 2.0;
     let ground = match tag {
-        Tag::Chip | Tag::ShiftRegister => PLASTIC_BLACK,
-        Tag::Ranger => [0x1c, 0x58, 0xa8],
-        Tag::Relay => [0x1d, 0x5c, 0xb5],
-        Tag::OledNames => [0x1c, 0x4f, 0xa0],
-        Tag::KnobNames => [0x17, 0x18, 0x1b],
-        Tag::Keypad => KEY_BLUE,
-        Tag::Transistor => [0x22, 0x23, 0x26],
+        Tag::Chip => PLASTIC_BLACK,
         Tag::UsbChip | Tag::Regulator => [0x26, 0x27, 0x2a],
         Tag::Can | Tag::Crystal | Tag::UsbTop => [0xd4, 0xd6, 0xd9],
         Tag::PowerNames | Tag::AnalogNames | Tag::HighNames | Tag::LowNames => HOUSING,
@@ -374,53 +451,6 @@ fn print(c: &mut Canvas, tag: Tag, size: Vec2) {
         Tag::Regulator => {
             c.text("5.0 V", middle - Vec2::new(0.0, 0.5), 0.9, false, LASER);
             c.text("REG", middle + Vec2::new(0.0, 0.8), 0.7, false, LASER);
-        }
-        Tag::Ranger => c.text("HC-SR04", middle, 1.7, false, BOARD_INK),
-        Tag::OledNames => {
-            for (n, name) in (0_u8..).zip(["GND", "VCC", "SCL", "SDA"]) {
-                let x = 1.27 + f32::from(n) * PITCH;
-                c.text(name, Vec2::new(x, middle.y), 0.95, false, BOARD_INK);
-            }
-        }
-        Tag::Keypad => {
-            let cell = size / 4.0;
-            for (n, name) in (0_u8..).zip(protobench_project::Keys::NAMES) {
-                let place = Vec2::new(f32::from(n % 4), f32::from(n / 4));
-                let center = (place + 0.5) * cell;
-                if !name.is_ascii_digit() {
-                    c.plate(center, cell / 2.0, 0.0, KEY_RED);
-                }
-                c.text(&name.to_string(), center, 2.7, false, BOARD_INK);
-            }
-        }
-        Tag::KnobNames => {
-            for (n, name) in (0_u8..).zip(["GND", "+", "SW", "DT", "CLK"]) {
-                let x = 1.27 + f32::from(n) * PITCH;
-                c.text(name, Vec2::new(x, middle.y), 0.95, false, BOARD_INK);
-            }
-        }
-        Tag::Relay => {
-            c.frame(middle, middle - 0.4, 0.2, BOARD_INK);
-            c.text("RELAY", middle - Vec2::new(0.0, 1.3), 2.6, false, BOARD_INK);
-            c.text(
-                "COIL 5 VDC",
-                middle + Vec2::new(0.0, 1.9),
-                1.5,
-                false,
-                BOARD_INK,
-            );
-        }
-        Tag::ShiftRegister => {
-            // The notch at the end of pin 1, and the dot beside it.
-            c.disc(Vec2::new(0.0, 3.0), 1.0, [0x16, 0x17, 0x19]);
-            c.disc(Vec2::new(1.7, 5.0), 0.4, [0x18, 0x19, 0x1b]);
-            c.text("74HC595", Vec2::new(10.0, 2.1), 1.6, false, LASER);
-            let what = "8-BIT SHIFT REGISTER";
-            c.text(what, Vec2::new(10.0, 4.4), 0.85, false, LASER);
-        }
-        Tag::Transistor => {
-            c.text("2N", middle - Vec2::new(0.0, 0.6), 1.0, false, LASER);
-            c.text("2222", middle + Vec2::new(0.0, 0.6), 1.0, false, LASER);
         }
         Tag::UsbTop => {
             // A seam down the middle, and two springs.
@@ -720,6 +750,28 @@ pub(crate) fn halves(full: Vec<u8>) -> Vec<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_label_of_our_parts_has_its_own_place_in_the_picture() {
+        let mut all: Vec<[f32; 4]> = Vec::new();
+        for (id, drawing) in drawings() {
+            for (name, label) in &drawing.labels {
+                let (_, left, top) = PLACES[id.as_str()][name.as_str()];
+                let [wide, tall] = label.size.map(near);
+                let own = [left, top, left + wide, top + tall];
+                let is_over =
+                    |b: &[f32; 4]| own[0] < b[2] && b[0] < own[2] && own[1] < b[3] && b[1] < own[3];
+                let (tags, sheets) = (Tag::ALL.map(Tag::place), [[0.0, 0.0, 83.5, 109.5]]);
+                let tags = tags.map(|[left, top, wide, tall]| [left, top, left + wide, top + tall]);
+                let taken = all.iter().chain(&tags);
+                assert!(!taken.clone().any(is_over), "{id} {name}");
+                let is_beside = |b: &[f32; 4]| top < 55.0 || !is_over(b);
+                assert!(sheets.iter().all(is_beside), "{id} {name}");
+                all.push(own);
+            }
+        }
+        assert!(all.len() > 20);
+    }
 
     #[test]
     fn each_rail_has_its_own_line_beside_it() {

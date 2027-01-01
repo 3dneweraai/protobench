@@ -18,11 +18,12 @@
 use protobench_accuracy::{Case, Measure, Reference, Unit};
 use protobench_conformance::{Scenario, trace};
 use protobench_contracts::{Input, PinId, Span, Time, Volt};
-use protobench_engine_avr::{Atmega328p, PINS, parse_hex, pb, pc, pd};
+use protobench_engine_avr::{Atmega2560, parse_hex, pb, pc, pd};
 
-use super::asm::serial::{Format, RXD, TXD, cycle, frames, line, wave};
-use super::serial::{ours, theirs};
-use super::{SUPPLY, clock, simavr};
+use super::SUPPLY;
+use super::asm::serial::{Format, RXD, cycle, frames, line, wave};
+use super::rig::{MEGA, Rig, UNO};
+use super::serial::{ONLY, Port, ours, theirs};
 
 /// The cycles of a bit at 9600 baud and at 115200, as the Arduino core sets
 /// the port up.
@@ -40,14 +41,18 @@ const CLOCK: u64 = 16_384;
 const REST: u64 = 10 * MS;
 
 struct Program {
+    rig: Rig,
     name: &'static str,
     hex: &'static str,
     /// How long it runs, in ms.
     length: u64,
     /// What is put on its pins: when, in µs, and how many volts.
     inputs: Vec<(u64, PinId, f64)>,
-    /// The cycles of a bit, when it says something.
-    says: Option<u64>,
+    /// The serial ports it says something on, with the cycles of a bit.
+    says: Vec<(Port, u64)>,
+    /// The outputs a timer moves by itself, which simavr puts on no pin, as
+    /// [`pulses`] has them.
+    pulses: Vec<PinId>,
     /// How much more its edges may be apart, in cycles: a loop of it, when it
     /// looks at a pin once in each.
     turn: u64,
@@ -62,11 +67,13 @@ struct Program {
 impl Program {
     fn new(name: &'static str, hex: &'static str, length: u64, edges: u64) -> Self {
         Self {
+            rig: UNO,
             name,
             hex,
             length,
             inputs: Vec::new(),
-            says: None,
+            says: Vec::new(),
+            pulses: Vec::new(),
             turn: 0,
             drift: 0,
             is_tune: false,
@@ -113,7 +120,24 @@ impl Program {
     }
 
     fn saying(mut self, bit: u64) -> Self {
-        self.says = Some(bit);
+        self.says.push((ONLY, bit));
+        self
+    }
+
+    /// On the larger chip, with these its serial ports, from the first on, and
+    /// the cycles of a bit of each.
+    fn on_mega(mut self, says: &[u64]) -> Self {
+        self.rig = MEGA;
+        self.says = Port::all(MEGA)
+            .into_iter()
+            .zip(says.iter().copied())
+            .collect();
+        self
+    }
+
+    /// With these the pins that simavr does not move.
+    fn pulsing(mut self, pulses: &[(PinId, u64, Option<u64>)]) -> Self {
+        self.pulses = pulses.iter().map(|(pin, ..)| *pin).collect();
         self
     }
 
@@ -130,17 +154,23 @@ impl Program {
             inputs: inputs.collect(),
         };
         let whole = scenario.length;
-        let mut rust = Atmega328p::new(&program, clock(), SUPPLY).unwrap();
-        let ours = trace(&mut rust, &scenario, whole)
+        let ours = trace(&mut *self.rig.ours(&program), &scenario, whole)
             .unwrap_or_else(|error| panic!("{error}, {}", self.name));
-        let mut chip = simavr(&program);
+        let mut chip = self.rig.simavr(&program);
         let theirs = trace(&mut chip, &scenario, whole)
             .unwrap_or_else(|error| panic!("simavr: {error}, {}", self.name));
 
         let mut pins = Case::new(self.name);
-        for pin in (0..PINS).map(PinId) {
+        let count = u16::try_from(self.rig.pins().len()).unwrap();
+        for pin in (0..count).map(PinId) {
             // simavr has no wave on these: what they say is compared below.
-            if [RXD, TXD].contains(&pin) {
+            let of = |port: &Port| [port.rxd, port.txd].contains(&pin);
+            let has_wire = if self.rig.is_mega() {
+                self.says.iter().any(|(port, _)| of(port))
+            } else {
+                of(&ONLY)
+            };
+            if has_wire || self.pulses.contains(&pin) {
                 continue;
             }
             let (a, b) = (edges(&line(&ours, pin)), edges(&line(&theirs, pin)));
@@ -178,15 +208,21 @@ impl Program {
         }
         let mut cases = vec![pins];
 
-        if let Some(bit) = self.says {
-            let edges: Vec<_> = line(&ours, TXD)
+        for &(port, bit) in &self.says {
+            let edges: Vec<_> = line(&ours, port.txd)
                 .into_iter()
                 .filter_map(|(at, level)| Some((at, level?)))
                 .collect();
             let sent = frames(&edges, bit, Format::PLAIN, end);
-            let told: Vec<u8> = chip.sent().iter().map(|(_, byte)| *byte).collect();
+            let told = chip.sent_on(port.n.into()).iter();
+            let told: Vec<u8> = told.map(|(_, byte)| *byte).collect();
             let sent: Vec<u16> = sent.into_iter().map(|(_, byte)| byte).collect();
-            cases.push(said(format!("{}, what it says", self.name), &sent, &told));
+            let name = if self.rig.is_mega() {
+                format!("{}, what port {} says", self.name, port.n)
+            } else {
+                format!("{}, what it says", self.name)
+            };
+            cases.push(said(name, &sent, &told));
         }
         cases
     }
@@ -243,6 +279,125 @@ macro_rules! example {
             $edges,
         )
     };
+}
+
+macro_rules! mega {
+    ($name:literal, $length:expr, $edges:expr) => {
+        Program::new(
+            concat!("sketch ", $name, " on a Mega 2560"),
+            include_str!(concat!("../mega/", $name, ".hex")),
+            $length,
+            $edges,
+        )
+    };
+}
+
+/// Programs of an Arduino Mega 2560, on what it has and an Uno has not: pins
+/// of all its ports, its four serial ports, the inputs A8 to A15, timers 3 to
+/// 5, and more than 128 KB of flash. All but one were made by arduino-cli for
+/// `arduino:avr:mega`, and `waves` by avr-gcc from C with no core.
+fn on_mega() -> Vec<Program> {
+    // Under the lowest reference, and over it. Of each, half the number is the
+    // same whether the most is 1024, as on the chip, or 1023, as in simavr.
+    let volts = [0.143, 0.708, 1.022, 1.353, 1.958, 2.554, 3.053, 4.363];
+    let inputs: Vec<_> = (0..8)
+        .zip(volts)
+        .map(|(bit, volts)| (0, Atmega2560::pin('K', bit).unwrap(), volts))
+        .collect();
+    vec![
+        mega!("blink", 600, 80).on_mega(&[]),
+        mega!("analog", 120, 0).with(&inputs).on_mega(&[QUICK]),
+        mega!("pwm", 300, 90).on_mega(&[]).pulsing(&pulses()),
+        mega!("waves", 100, 5_000).on_mega(&[]),
+        mega!("far", 200, 1_000).drifting(20).on_mega(&[QUICK]),
+    ]
+}
+
+/// The outputs of timers 3, 4 and 5 in the sketch `pwm`: every how many cycles
+/// each rises, and for how many it stays high. The second of timer 3 has
+/// another length each time.
+fn pulses() -> Vec<(PinId, u64, Option<u64>)> {
+    let pin = |port, bit| Atmega2560::pin(port, bit).unwrap();
+    let each = |divided: u64, top: u64, outputs: [(PinId, Option<u64>); 3]| {
+        // High from 0 to the compare value, that one too (17.9.3).
+        outputs.map(|(pin, compare)| {
+            let high = compare.map(|compare| (compare + 1) * divided);
+            (pin, (top + 1) * divided, high)
+        })
+    };
+    let third = [('E', 3), ('E', 4), ('E', 5)].map(|(port, bit)| pin(port, bit));
+    let fourth = [('H', 3), ('H', 4), ('H', 5)].map(|(port, bit)| pin(port, bit));
+    let fifth = [('L', 3), ('L', 4), ('L', 5)].map(|(port, bit)| pin(port, bit));
+    [
+        each(
+            64,
+            511,
+            [
+                (third[0], Some(50)),
+                (third[1], None),
+                (third[2], Some(400)),
+            ],
+        ),
+        each(
+            8,
+            1_999,
+            [
+                (fourth[0], Some(199)),
+                (fourth[1], Some(999)),
+                (fourth[2], Some(1_799)),
+            ],
+        ),
+        each(
+            8,
+            1_023,
+            [
+                (fifth[0], Some(100)),
+                (fifth[1], Some(500)),
+                (fifth[2], Some(900)),
+            ],
+        ),
+    ]
+    .concat()
+}
+
+/// What simavr does not put on a pin, the pulses the timers make by themselves,
+/// is held to the datasheet, and needs no simavr.
+#[test]
+fn a_sketch_of_a_mega_has_the_pulses_the_datasheet_says_on_nine_outputs() {
+    let program = parse_hex(include_str!("../mega/pwm.hex")).unwrap();
+    let scenario = Scenario {
+        length: Span::from_ms(300),
+        inputs: Vec::new(),
+    };
+    let ours = trace(&mut *MEGA.ours(&program), &scenario, scenario.length).unwrap();
+    for (pin, every, high) in pulses() {
+        let edges = edges(&line(&ours, pin));
+        let to = |level| edges.iter().filter(move |(_, to)| *to == Some(level));
+        let rises: Vec<u64> = to(true).map(|(at, _)| *at).collect();
+        // The first fall is the pin becoming an output.
+        let falls = to(false).map(|(at, _)| *at).skip(1);
+        // What is left of the 300 ms once the core has started.
+        assert!(rises.len() as u64 >= 4_780_000 / every, "{pin:?}");
+        for pair in rises.windows(2) {
+            assert_eq!(pair[1] - pair[0], every, "{pin:?} at {}", pair[0]);
+        }
+        let mut lengths: Vec<u64> = rises
+            .iter()
+            .zip(falls)
+            .map(|(up, down)| down - up)
+            .collect();
+        if let Some(high) = high {
+            assert!(
+                lengths.iter().all(|length| *length == high),
+                "{pin:?}: {lengths:?}"
+            );
+        } else {
+            // The first pulse comes with the second round, and its new length.
+            lengths.truncate(8);
+            let steps = [250, 300, 350, 50, 100, 150, 200, 250].map(|compare| (compare + 1) * 64);
+            assert_eq!(lengths, steps, "{pin:?}");
+        }
+    }
 }
 
 /// A pin that goes up and down: from when, every how much and for how long
@@ -340,10 +495,58 @@ fn answers() -> Case {
         comes.push((at, byte));
     }
     let cycles = 20 * MS + 100 * 12 * SLOW;
-    let (_, sent) = ours(&program, inputs, cycles, (SLOW, Format::PLAIN), "echo");
-    let (_, heard) = theirs(&program, &comes, cycles, "echo");
+    let (_, sent) = ours(
+        ONLY,
+        &program,
+        inputs,
+        cycles,
+        (SLOW, Format::PLAIN),
+        "echo",
+    );
+    let (_, heard) = theirs(ONLY, &program, &comes, cycles, "echo");
     assert_eq!(sent.len(), told.len() + "ready\r\n".len());
     said("sketch echo, what it says".into(), &sent, &heard)
+}
+
+/// A sketch that says something on each of the four serial ports of a Mega, and
+/// sends back on each what it hears there, one more. Each hears another text,
+/// all of them at once.
+fn four_answer() -> Vec<Case> {
+    let program = parse_hex(include_str!("../mega/ports.hex")).unwrap();
+    // The cycles of a bit as the core sets each up: 115200, 57600, 38400 and
+    // 9600 baud. The second is the one rate at which it does not double the
+    // clock of the port.
+    let bits = [QUICK, 272, 416, SLOW];
+    let texts: [&[u8]; 4] = [b"one, two, three", b"QUATRO", b"5, 6, 7, 8!", b"nove e dez"];
+    let ports: Vec<_> = Port::all(MEGA).into_iter().zip(bits).zip(texts).collect();
+    let mut inputs: Vec<_> = ports
+        .iter()
+        .map(|((port, _), _)| (cycle(0), high(port.rxd)))
+        .collect();
+    for ((port, bit), text) in &ports {
+        for (n, &byte) in (0..).zip(*text) {
+            let at = 20 * MS + n * 12 * SLOW;
+            inputs.extend(wave(port.rxd, at, *bit, &Format::PLAIN.levels(byte.into())));
+        }
+    }
+    inputs.sort_by_key(|(at, _)| *at);
+    let cycles = 20 * MS + 20 * 12 * SLOW;
+    let mut cases = Vec::new();
+    for ((port, bit), text) in &ports {
+        let how = (*bit, Format::PLAIN);
+        let (_, sent) = ours(*port, &program, inputs.clone(), cycles, how, "ports");
+        let comes: Vec<_> = (0..)
+            .zip(*text)
+            .map(|(n, byte)| (20 * MS + n * 12 * SLOW, *byte))
+            .collect();
+        let (_, heard) = theirs(*port, &program, &comes, cycles, "ports");
+        let expected = format!("port {}\r\n", port.n).into_bytes();
+        let expected = expected.into_iter().chain(text.iter().map(|byte| byte + 1));
+        assert_eq!(sent, expected.map(u16::from).collect::<Vec<_>>());
+        let name = format!("sketch ports on a Mega 2560, what port {} answers", port.n);
+        cases.push(said(name, &sent, &heard));
+    }
+    cases
 }
 
 fn high(pin: PinId) -> Input {
@@ -356,7 +559,16 @@ fn high(pin: PinId) -> Input {
 #[test]
 #[ignore = "needs tools/simavr-bridge"]
 fn whole_programs_do_what_they_do_in_simavr() {
-    let programs = programs();
+    whole_programs("programs", &programs(), vec![answers()]);
+}
+
+#[test]
+#[ignore = "needs tools/simavr-bridge"]
+fn whole_programs_of_a_mega_do_what_they_do_in_simavr() {
+    whole_programs("programs-atmega2560", &on_mega(), four_answer());
+}
+
+fn whole_programs(id: &str, programs: &[Program], answers: Vec<Case>) {
     let mut cases: Vec<Case> = std::thread::scope(|scope| {
         let running: Vec<_> = programs
             .iter()
@@ -365,9 +577,9 @@ fn whole_programs_do_what_they_do_in_simavr() {
         let found = running.into_iter().map(|one| one.join().unwrap());
         found.flatten().filter(|case| case.compared > 0).collect()
     });
-    cases.push(answers());
+    cases.extend(answers);
     let measure = Measure {
-        id: "programs".into(),
+        id: id.into(),
         against: Reference::Simavr,
         unit: Unit::Cycles,
         cases,

@@ -1,5 +1,7 @@
 //! Each step of the chain, told to whoever built the circuit.
 
+use protobench_library::Words;
+
 use super::{Answer, Check, Proof, State, Step, Wish};
 use crate::{
     Deed, Kind, Part, Pick, Project, Talk, Terminal,
@@ -16,30 +18,6 @@ pub struct Told {
     pub proof: Option<String>,
     /// What to do, when it did not pass.
     pub cure: Option<String>,
-}
-
-impl Deed {
-    /// What a part is asked to do, in a few words that come after its name.
-    pub fn name(self, pick: Pick) -> &'static str {
-        match self {
-            Self::Lights => pick("should light up", "devia acender"),
-            Self::Blinks => pick("should blink", "devia piscar"),
-            Self::Sounds => pick("should make a sound", "devia tocar"),
-            Self::Turns => pick("should turn", "devia girar"),
-            Self::Pulls => pick("should switch over", "devia armar"),
-            Self::Shows => pick("should show something", "devia mostrar algo"),
-            Self::IsHeard => pick(
-                "should be noticed by the program",
-                "devia ser percebido pelo programa",
-            ),
-            Self::LetsThrough => pick("should let current through", "devia deixar passar corrente"),
-            Self::Charges => pick("should charge", "devia carregar"),
-            Self::Outputs => pick(
-                "should do what it is told on its outputs",
-                "devia obedecer nas saídas",
-            ),
-        }
-    }
 }
 
 impl Wish {
@@ -100,8 +78,17 @@ impl Proof {
     }
 }
 
+/// What a part says of itself.
+fn own(
+    kind: Option<Kind>,
+    of: impl Fn(&'static Words) -> Option<&'static [String; 2]>,
+) -> Option<(&'static str, &'static str)> {
+    let [english, portuguese] = of(&kind?.package().words)?;
+    Some((english.as_str(), portuguese.as_str()))
+}
+
 fn is_contact(kind: Option<Kind>) -> bool {
-    matches!(kind, Some(Kind::Button | Kind::Switch { .. }))
+    kind.is_some_and(|kind| kind.package().is_contact())
 }
 
 /// The English and the Portuguese of something.
@@ -303,16 +290,13 @@ impl Step {
             ),
             Check::Tried => ("{part} was used.", "{part} foi usado."),
             Check::Changes => ("{pin} changed with it.", "O {pin} mudou junto."),
-            Check::Does(deed) => match (deed, kind) {
+            Check::Does(deed) => match (deed, own(kind, |words| words.does_it.as_ref())) {
+                (_, Some(own)) => own,
                 (Deed::Lights, _) => (
                     "This many of its lights are on.",
                     "Tantas luzes dela estão acesas.",
                 ),
                 (Deed::Sounds, _) => ("{part} makes a note.", "{part} faz uma nota."),
-                (Deed::Turns, Some(Kind::Servo)) => (
-                    "{part} went where it was told.",
-                    "{part} foi pra onde mandaram.",
-                ),
                 (Deed::Turns, _) => ("{part} turns.", "{part} gira."),
                 (Deed::Pulls, _) => ("{part} switched over.", "{part} armou."),
                 (Deed::Shows, _) => (
@@ -470,17 +454,8 @@ impl Step {
                 "Nothing holds {pin} high while nobody talks.",
                 "Nada segura o {pin} no nível alto enquanto ninguém fala.",
             ),
-            Check::Tried => match kind {
-                Some(Kind::MotionSensor { .. }) => (
-                    "Nothing moved in front of {part}.",
-                    "Nada se mexeu na frente de {part}.",
-                ),
-                Some(Kind::Encoder { .. }) => ("Nobody turned {part}.", "Ninguém girou {part}."),
-                Some(Kind::Switch { .. }) => {
-                    ("Nobody flipped {part}.", "Ninguém mudou {part} de posição.")
-                }
-                _ => ("Nobody pressed {part}.", "Ninguém apertou {part}."),
-            },
+            Check::Tried => own(kind, |words| words.untried.as_ref())
+                .unwrap_or(("Nobody pressed {part}.", "Ninguém apertou {part}.")),
             Check::Changes => (
                 "The pin reads the same with {part} closed or open.",
                 "O pino lê a mesma coisa com {part} fechado ou aberto.",
@@ -660,37 +635,21 @@ impl Step {
                 "Use digitalRead, or analogRead, with the number of that pin.",
                 "Use digitalRead, ou analogRead, com o número desse pino.",
             ),
-            Check::Tried => match kind {
-                Some(Kind::MotionSensor { .. }) => (
-                    "Make something move in front of it, and look again.",
-                    "Faça algo se mexer na frente dele, e olhe de novo.",
-                ),
-                Some(Kind::Encoder { .. }) => ("Turn it, and look again.", "Gire, e olhe de novo."),
-                Some(Kind::Switch { .. }) => (
-                    "Flip it, and look again.",
-                    "Mude de posição, e olhe de novo.",
-                ),
-                _ => (
-                    "Press it with everything running, and look again.",
-                    "Aperte com tudo rodando, e olhe de novo.",
-                ),
-            },
+            Check::Tried => own(kind, |words| words.try_it.as_ref()).unwrap_or((
+                "Press it with everything running, and look again.",
+                "Aperte com tudo rodando, e olhe de novo.",
+            )),
             Check::Changes => (
                 "With INPUT_PULLUP its other side goes to GND; with a resistor to GND, it goes to \
                  5V.",
                 "Com INPUT_PULLUP o outro lado vai no GND; com um resistor pro GND, ele vai no \
                  5V.",
             ),
-            Check::Does(deed) => match (deed, kind) {
-                (Deed::Shows, Some(Kind::Lcd)) => (
-                    "Its address is 0x27: see that the program uses it, starts it and prints.",
-                    "O endereço dele é 0x27: veja se o programa usa esse, inicia e escreve.",
-                ),
+            Check::Does(deed) => match (deed, own(kind, |words| words.write_it.as_ref())) {
+                (_, Some(own)) => own,
                 (Deed::Shows, _) => (
-                    "Its address is 0x3C: see that the program uses it, and sends what it drew \
-                     with display().",
-                    "O endereço dele é 0x3C: veja se o programa usa esse, e manda o desenho com \
-                     display().",
+                    "See that the program starts it, and writes on it.",
+                    "Veja se o programa inicia a peça, e escreve nela.",
                 ),
                 (Deed::Sounds, _) => (
                     "Use tone() with that pin and a note, such as 440.",

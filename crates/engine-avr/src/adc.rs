@@ -6,9 +6,14 @@
 //! samples it, a clock and a half of the converter into the conversion, so
 //! whoever changes a voltage tells it first, with the voltages as they were.
 
+use std::marker::PhantomData;
+
 use protobench_contracts::state;
 
-use crate::cpu::Unsupported;
+use crate::{
+    chip::{Channel, Chip, Scale, kept},
+    cpu::Unsupported,
+};
 
 pub(crate) const ADEN: u8 = 1 << 7;
 const ADSC: u8 = 1 << 6;
@@ -17,6 +22,8 @@ const ADIF: u8 = 1 << 4;
 const ADIE: u8 = 1 << 3;
 /// To the left: the high byte alone is the number in 8 bits.
 const ADLAR: u8 = 1 << 5;
+/// `MUX5`, in `ADCSRB`, of a chip with more than eight inputs.
+const MUX5: u8 = 1 << 3;
 /// `ACME`, in `ADCSRB`: the comparator takes its negative input from here.
 const ACME: u8 = 1 << 6;
 /// The chip's own reference, in volts.
@@ -39,7 +46,7 @@ const WRITTEN: u64 = 2;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Analog {
     /// On the inputs of the converter.
-    pub(crate) volts: [f64; 8],
+    pub(crate) volts: [f64; 16],
     /// On `AIN0` and `AIN1`.
     pub(crate) inputs: [f64; 2],
     pub(crate) supply: f64,
@@ -49,7 +56,7 @@ state!(value Analog { volts, inputs, supply });
 impl Analog {
     pub(crate) fn new(supply: f64) -> Self {
         Self {
-            volts: [0.0; 8],
+            volts: [0.0; 16],
             inputs: [0.0; 2],
             supply,
         }
@@ -66,7 +73,7 @@ pub(crate) enum Source {
 }
 
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Converter {
+pub(crate) struct Converter<C: Chip> {
     /// `ADMUX`, `ADCSRA` without what the chip itself sets, and `ADCSRB`.
     mux: u8,
     control: u8,
@@ -75,9 +82,9 @@ pub(crate) struct Converter {
     data: u16,
     /// `ADCL` was read and `ADCH` not yet: the number stays as it is.
     locked: bool,
-    /// A conversion is under way: the `ADMUX` it began with, the cycle its
-    /// voltage is taken in, the number that made if it has been, and the
-    /// cycle it ends in.
+    /// A conversion is under way: what it measures, as [`Converter::picks`]
+    /// has it, the cycle its voltage is taken in, the number that made if it
+    /// has been, and the cycle it ends in.
     busy: bool,
     using: u8,
     samples: u64,
@@ -98,13 +105,14 @@ pub(crate) struct Converter {
     free: u64,
     /// The cycle its clock stopped in, in a deep sleep.
     stopped: Option<u64>,
+    chip: PhantomData<C>,
 }
-state!(value Converter {
+kept!(struct Converter {
     mux, control, source, data, locked, busy, using, samples, taken, ends,
     flagged, warm, since, trigger, free, stopped,
-});
+} many {} leaves { chip });
 
-impl Converter {
+impl<C: Chip> Converter<C> {
     pub(crate) fn new() -> Self {
         Self {
             mux: 0,
@@ -123,6 +131,7 @@ impl Converter {
             trigger: u64::MAX,
             free: 0,
             stopped: None,
+            chip: PhantomData,
         }
     }
 
@@ -136,10 +145,27 @@ impl Converter {
         crate::ConverterLook {
             on: self.is_on(),
             busy: self.busy,
-            input: self.mux & 0x0f,
+            input: match C::channel(self.picks() & 0x3f) {
+                Channel::Pin(n) => n,
+                _ => self.picks() & 0x3f,
+            },
             reference: self.mux >> 6,
             divider: self.divided(),
             value: self.data,
+        }
+    }
+
+    /// What it is set to measure: `MUX`, `MUX5` the highest of its bits, and
+    /// `REFS` above them.
+    fn picks(&self) -> u8 {
+        self.mux & 0x1f | (self.source & MUX5) << 2 | self.mux & 0xc0
+    }
+
+    /// The input with a pin it is set to measure, if it is one.
+    pub(crate) fn input(&self) -> Option<u8> {
+        match C::channel(self.picks() & 0x3f) {
+            Channel::Pin(n) => Some(n),
+            _ => None,
         }
     }
 
@@ -154,7 +180,8 @@ impl Converter {
 
     /// The input of the comparator it gives, while it is off: `ACME`.
     pub(crate) fn lends(&self) -> Option<usize> {
-        (self.source & ACME != 0 && !self.is_on()).then_some(usize::from(self.mux & 0x07))
+        let input = self.mux & 0x07 | self.source & MUX5;
+        (self.source & ACME != 0 && !self.is_on()).then_some(input.into())
     }
 
     /// What starts it by itself, if something does.
@@ -183,30 +210,32 @@ impl Converter {
                 _ => {}
             }
         }
-        if self.mux >> 6 == 2 {
+        let picks = self.picks();
+        if C::SCALES[usize::from(picks >> 6)] == Scale::Nothing {
             return Err("the converter measuring against a reference the chip has not".into());
         }
-        match self.mux & 0x0f {
-            0..=7 | 14 | 15 => Ok(()),
-            8 => Err("the converter reading the temperature of the chip".into()),
-            _ => Err("the converter reading an input the chip has not".into()),
+        match C::channel(picks & 0x3f) {
+            Channel::Pin(_) | Channel::Bandgap | Channel::Ground => Ok(()),
+            Channel::Thermometer => Err("the converter reading the temperature of the chip".into()),
+            Channel::Difference => Err("the converter reading the difference of two inputs".into()),
+            Channel::Nothing => Err("the converter reading an input the chip has not".into()),
         }
     }
 
     /// The number a voltage makes, on the input and against the reference
-    /// that `mux` picks.
-    fn measure(mux: u8, analog: &Analog) -> u16 {
-        let volts = match mux & 0x0f {
-            n @ 0..=7 => analog.volts[usize::from(n)],
-            14 => BANDGAP,
+    /// picked.
+    fn measure(picks: u8, analog: &Analog) -> u16 {
+        let volts = match C::channel(picks & 0x3f) {
+            Channel::Pin(n) => analog.volts[usize::from(n)],
+            Channel::Bandgap => BANDGAP,
             _ => 0.0,
         };
-        let reference = match mux >> 6 {
-            1 => analog.supply,
-            3 => BANDGAP,
+        let reference = match C::SCALES[usize::from(picks >> 6)] {
+            Scale::Supply => analog.supply,
+            Scale::Own(volts) => volts,
             // AREF, which has nothing on it: there is nothing to measure
             // against, and all that is above ground reads as the most.
-            _ => 0.0,
+            Scale::Outside | Scale::Nothing => 0.0,
         };
         if reference <= 0.0 {
             return if volts > 0.0 { 1_023 } else { 0 };
@@ -236,7 +265,7 @@ impl Converter {
         let (length, sample) = if self.warm { times } else { FIRST };
         let half = self.divided() / 2;
         self.busy = true;
-        self.using = self.mux;
+        self.using = self.picks();
         self.samples = cycle + sample * half;
         self.ends = cycle + length * half;
         (self.taken, self.warm, self.trigger) = (None, true, u64::MAX);
@@ -324,8 +353,8 @@ impl Converter {
     /// the converter runs from there when this turns it on.
     pub(crate) fn write(&mut self, which: u16, value: u8, from: u64) -> Result<(), Unsupported> {
         match which {
-            1 => self.source = value & (ACME | 0x07),
-            2 => self.mux = value & 0xef,
+            1 => self.source = value & C::ADCSRB,
+            2 => self.mux = value & C::MUX,
             _ => {
                 if value & ADIF != 0 {
                     self.flagged = None;
@@ -424,6 +453,9 @@ impl Converter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::chip::M328p;
+
+    type Converter = super::Converter<M328p>;
 
     const ADCSRA: u16 = 0;
     const ADCSRB: u16 = 1;
@@ -431,7 +463,7 @@ mod tests {
 
     fn analog(volts: f64) -> Analog {
         Analog {
-            volts: [volts; 8],
+            volts: [volts; 16],
             ..Analog::new(5.0)
         }
     }
@@ -531,7 +563,9 @@ mod tests {
     #[test]
     fn each_reference_gives_its_own_number() {
         let analog = Analog {
-            volts: [1.0, 0.55, 0.0, 5.0, 2.0, 1.1, 0.0, 0.0],
+            volts: [
+                1.0, 0.55, 0.0, 5.0, 2.0, 1.1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+            ],
             ..Analog::new(5.0)
         };
         let read = |mux: u8| {

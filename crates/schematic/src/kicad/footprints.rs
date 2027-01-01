@@ -1,0 +1,124 @@
+//! The footprints that are used here: those of KiCad's own libraries, taken as
+//! they are there (see `README.md` beside them), and the few of ours.
+
+/// A footprint by its library and its name, as a file of KiCad has it.
+pub fn find(name: &str) -> Option<&'static str> {
+    ALL.iter()
+        .find(|(own, _)| *own == name)
+        .map(|(_, text)| *text)
+}
+
+const ALL: &[(&str, &str)] = &[
+    (
+        "Sensor:Aosong_DHT11_5.5x12.0_P2.54mm",
+        include_str!("footprints/kicad/Aosong_DHT11_5.5x12.0_P2.54mm.kicad_mod"),
+    ),
+    (
+        "Sensor:ASAIR_AM2302_P2.54mm_Vertical",
+        include_str!("footprints/kicad/ASAIR_AM2302_P2.54mm_Vertical.kicad_mod"),
+    ),
+    (
+        "Buzzer_Beeper:Buzzer_12x9.5RM7.6",
+        include_str!("footprints/kicad/Buzzer_12x9.5RM7.6.kicad_mod"),
+    ),
+    (
+        "Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm",
+        include_str!("footprints/kicad/C_Disc_D5.0mm_W2.5mm_P5.00mm.kicad_mod"),
+    ),
+    (
+        "Capacitor_THT:CP_Radial_D6.3mm_P2.50mm",
+        include_str!("footprints/kicad/CP_Radial_D6.3mm_P2.50mm.kicad_mod"),
+    ),
+    (
+        "Display_7Segment:D1X8K",
+        include_str!("footprints/kicad/D1X8K.kicad_mod"),
+    ),
+    (
+        "Diode_THT:D_DO-35_SOD27_P7.62mm_Horizontal",
+        include_str!("footprints/kicad/D_DO-35_SOD27_P7.62mm_Horizontal.kicad_mod"),
+    ),
+    (
+        "Package_DIP:DIP-16_W7.62mm",
+        include_str!("footprints/kicad/DIP-16_W7.62mm.kicad_mod"),
+    ),
+    (
+        "LED_THT:LED_D5.0mm-4_RGB_Wide_Pins",
+        include_str!("footprints/kicad/LED_D5.0mm-4_RGB_Wide_Pins.kicad_mod"),
+    ),
+    (
+        "LED_THT:LED_D5.0mm",
+        include_str!("footprints/kicad/LED_D5.0mm.kicad_mod"),
+    ),
+    (
+        "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical",
+        include_str!("footprints/kicad/PinHeader_1x02_P2.54mm_Vertical.kicad_mod"),
+    ),
+    (
+        "Connector_PinHeader_2.54mm:PinHeader_1x03_P2.54mm_Vertical",
+        include_str!("footprints/kicad/PinHeader_1x03_P2.54mm_Vertical.kicad_mod"),
+    ),
+    (
+        "Connector_PinHeader_2.54mm:PinHeader_1x04_P2.54mm_Vertical",
+        include_str!("footprints/kicad/PinHeader_1x04_P2.54mm_Vertical.kicad_mod"),
+    ),
+    (
+        "Connector_PinHeader_2.54mm:PinHeader_1x05_P2.54mm_Vertical",
+        include_str!("footprints/kicad/PinHeader_1x05_P2.54mm_Vertical.kicad_mod"),
+    ),
+    (
+        "Connector_PinHeader_2.54mm:PinHeader_1x08_P2.54mm_Vertical",
+        include_str!("footprints/kicad/PinHeader_1x08_P2.54mm_Vertical.kicad_mod"),
+    ),
+    (
+        "Potentiometer_THT:Potentiometer_Alps_RK09K_Single_Vertical",
+        include_str!("footprints/kicad/Potentiometer_Alps_RK09K_Single_Vertical.kicad_mod"),
+    ),
+    (
+        "Resistor_THT:R_Axial_DIN0204_L3.6mm_D1.6mm_P5.08mm_Horizontal",
+        include_str!("footprints/kicad/R_Axial_DIN0204_L3.6mm_D1.6mm_P5.08mm_Horizontal.kicad_mod"),
+    ),
+    (
+        "Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal",
+        include_str!(
+            "footprints/kicad/R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal.kicad_mod"
+        ),
+    ),
+    (
+        "Relay_THT:Relay_SPDT_SANYOU_SRD_Series_Form_C",
+        include_str!("footprints/kicad/Relay_SPDT_SANYOU_SRD_Series_Form_C.kicad_mod"),
+    ),
+    (
+        "OptoDevice:R_LDR_5.1x4.3mm_P3.4mm_Vertical",
+        include_str!("footprints/kicad/R_LDR_5.1x4.3mm_P3.4mm_Vertical.kicad_mod"),
+    ),
+    (
+        "Button_Switch_THT:SW_DIP_SPSTx01_Slide_9.78x4.72mm_W7.62mm_P2.54mm",
+        include_str!("footprints/kicad/SW_DIP_SPSTx01_Slide_9.78x4.72mm_W7.62mm_P2.54mm.kicad_mod"),
+    ),
+    (
+        "Button_Switch_THT:SW_PUSH_6mm_H5mm",
+        include_str!("footprints/kicad/SW_PUSH_6mm_H5mm.kicad_mod"),
+    ),
+    (
+        "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-1,5-2_1x02_P5.00mm_Horizontal",
+        include_str!(
+            "footprints/kicad/TerminalBlock_Phoenix_MKDS-1,5-2_1x02_P5.00mm_Horizontal.kicad_mod"
+        ),
+    ),
+    (
+        "Package_TO_SOT_THT:TO-92_Inline_Wide",
+        include_str!("footprints/kicad/TO-92_Inline_Wide.kicad_mod"),
+    ),
+    (
+        "Protobench:Arduino_UNO_R3_Shield",
+        include_str!("footprints/protobench/Arduino_UNO_R3_Shield.kicad_mod"),
+    ),
+    (
+        "Protobench:HC-SR04_Upright",
+        include_str!("footprints/protobench/HC-SR04_Upright.kicad_mod"),
+    ),
+    (
+        "Protobench:OLED_0.96in_128x64_I2C",
+        include_str!("footprints/protobench/OLED_0.96in_128x64_I2C.kicad_mod"),
+    ),
+];

@@ -1,17 +1,19 @@
 //! From a project to things on a desk.
 
 use glam::{Quat, Vec2, Vec3};
-use protobench_project::{Kind, LedColor, Part, Paths, Project, Terminal, Wire};
+use protobench_library::PieceKind;
+use protobench_project::{Board, Kind, LedColor, Part, Paths, Project, Terminal, Wire};
 
 use crate::{
-    Ray,
+    Camera, Ray,
     board::SCREW,
     decal::{BREADBOARD_SHEET, TINY},
     desk::{self, Standing},
+    drawn::on_standing,
     mesh::{Mesh, Paint},
     place::{
         BOARD, BOARD_TOP, BREADBOARD, BREADBOARD_SIZE, BREADBOARD_TOP, HEADER_TOP, board,
-        board_pins, hole_at, terminal,
+        board_pins, hole_at, place_on, terminal, top_of,
     },
     route::{BARE, Ground, RADIUS, route},
 };
@@ -170,6 +172,8 @@ pub struct Scene {
     /// The ends of all loose legs: whose, which, and where.
     tips: Vec<Tip>,
     has_breadboard: bool,
+    /// The board the project is on.
+    board: Board,
     /// The space of each part of the project.
     pub bodies: Vec<Body>,
     /// The space of everything on the board.
@@ -390,6 +394,7 @@ impl Scene {
             after_cable: 0,
             tips: Vec::new(),
             has_breadboard: true,
+            board: Board::default(),
             bodies: Vec::new(),
             fixed: fixed(),
             through: Vec::new(),
@@ -402,7 +407,14 @@ impl Scene {
     /// Lays out a project.
     pub fn new(project: &Project) -> Self {
         let mut scene = Self::bare();
-        scene.board();
+        scene.board = project.board;
+        if scene.is_alone() {
+            scene.seated(project.board);
+            scene.fixed.retain(|(thing, _)| *thing == Thing::Breadboard);
+            scene.fixed.extend(seated(project.board));
+        } else {
+            scene.board();
+        }
         scene.mesh.item = 1;
         scene.has_breadboard = project.breadboard;
         if project.breadboard {
@@ -424,6 +436,22 @@ impl Scene {
         let wires = wires.map(|wire| ([wire.from, wire.to], shown_color(wire, &paths)));
         scene.run(&wires.collect::<Vec<_>>());
         scene
+    }
+
+    /// Whether the board stands on the breadboard, which is then alone on the
+    /// desk.
+    pub(crate) fn is_alone(&self) -> bool {
+        self.board.is_on_breadboard()
+    }
+
+    /// The view that takes in the boards, for a picture `aspect` times as wide
+    /// as tall.
+    pub fn view(&self, aspect: f32) -> Camera {
+        if self.is_alone() {
+            Camera::on_breadboard(aspect)
+        } else {
+            Camera::whole(aspect)
+        }
     }
 
     /// Draws a part of a project where it is, or where it stands.
@@ -455,6 +483,7 @@ impl Scene {
         for (thing, body) in &self.fixed {
             match thing {
                 Thing::Breadboard => {}
+                Thing::Board if self.is_alone() => ground.cover(body, 0.6, 9.0),
                 Thing::Board => ground.cover(body, 0.6, 2.8),
                 Thing::Pin(_) | Thing::OtherPin(_) => ground.cover(body, 0.0, 16.0),
                 _ => ground.cover(body, 0.6, 9.0),
@@ -480,7 +509,7 @@ impl Scene {
         let end = |t: Terminal| match t {
             // It starts at the end of the leg, and not on a pin over a hole.
             Terminal::Loose(_) => self.place(t) - Vec3::Y * BARE,
-            _ => terminal(t),
+            _ => self.place(t),
         };
         let ends: Vec<_> = wires.iter().map(|([a, b], _)| (end(*a), end(*b))).collect();
         self.wires = route(&mut ground, &ends);
@@ -542,7 +571,7 @@ impl Scene {
         let hole = (thing == Thing::Breadboard && point.y > BREADBOARD_TOP - 0.1)
             .then(|| hole_at(point))
             .flatten();
-        let screw = (thing == Thing::Board)
+        let screw = (thing == Thing::Board && !self.is_alone())
             .then(|| {
                 let near = |(x, y): &(f32, f32)| board(*x, *y).distance(point) < SCREW;
                 SCREWS.iter().position(near)
@@ -597,7 +626,7 @@ impl Scene {
     /// The top of the hole or the pin a terminal is, or the end of a loose leg.
     pub fn place(&self, end: Terminal) -> Vec3 {
         let tip = self.tips.iter().find(|tip| tip.end == end);
-        tip.map_or_else(|| terminal(end), |tip| tip.at)
+        tip.map_or_else(|| place_on(self.board, end), |tip| tip.at)
     }
 
     /// Every loose leg, and where its end is.
@@ -620,11 +649,14 @@ impl Scene {
 
     /// What is always on the desk: the board, and the breadboard if any.
     fn base(&self) -> Vec<Body> {
-        let mut all = vec![Body {
-            // With its sockets, that stick out.
-            min: Vec3::new(-7.0, 0.0, 0.0),
-            max: Vec3::new(BOARD.0, 20.0, BOARD.1),
-        }];
+        let mut all = Vec::new();
+        if !self.is_alone() {
+            all.push(Body {
+                // With its sockets, that stick out.
+                min: Vec3::new(-7.0, 0.0, 0.0),
+                max: Vec3::new(BOARD.0, 20.0, BOARD.1),
+            });
+        }
         let is_breadboard = |(thing, _): &&(Thing, Body)| *thing == Thing::Breadboard;
         all.extend(
             self.fixed
@@ -802,40 +834,10 @@ impl Scene {
         self.facing = facing;
         self.own = desk::taken(kind, stand, facing).filter(|_| facing > 0);
         let mut before = self.drawn_so_far();
-        let [a, b] = [at[0], at[at.len() - 1]];
         let (lamps, spinners) = (self.lamps.len(), self.spinners.len());
         let (screens, panels) = (self.screens, self.panels);
         let keys = self.key_bodies.len();
-        let body = match kind {
-            Kind::Resistor { ohms } => self.resistor(a, b, ohms),
-            Kind::Led { color } => self.led(a, b, color),
-            Kind::Button => self.button(a, b),
-            Kind::Diode => self.diode(a, b),
-            Kind::Switch { closed } => self.switch(a, b, closed),
-            Kind::LightSensor { .. } => self.light_sensor(a, b),
-            Kind::Buzzer => self.buzzer(a, b, false),
-            Kind::PassiveBuzzer => self.buzzer(a, b, true),
-            Kind::Potentiometer { .. } => self.potentiometer(at),
-            Kind::Capacitor { .. } => self.ceramic(at),
-            Kind::Electrolytic { farads } => self.electrolytic(at, farads),
-            Kind::Transistor => self.transistor(at),
-            Kind::TemperatureSensor { .. } => self.thermistor(at),
-            Kind::DistanceSensor { .. } => self.ranger(at),
-            Kind::MotionSensor { .. } => self.motion(at, stand),
-            Kind::RgbLed => self.rgb(at),
-            Kind::SevenSegment => self.digit(at),
-            Kind::Servo => self.servo(at, stand),
-            Kind::Motor => self.motor(at, stand),
-            Kind::Relay => self.relay(at),
-            Kind::Lcd => self.lcd(at, stand),
-            Kind::Oled => self.oled(at, stand),
-            Kind::Encoder { .. } => self.encoder(at, stand),
-            Kind::Keypad => self.keypad(at, stand),
-            Kind::Ws2812 => self.strip(at, stand),
-            Kind::Dht11 { .. } => self.dht(at, false),
-            Kind::Dht22 { .. } => self.dht(at, true),
-            Kind::ShiftRegister => self.shift_register(at),
-        };
+        let body = self.drawn(kind, at, stand);
         let body = if facing == 0 {
             body
         } else {
@@ -845,32 +847,14 @@ impl Scene {
             self.turn_since(&before, stand, facing);
             body.turned(stand, facing)
         };
-        let height = match kind {
-            Kind::Led { .. } | Kind::RgbLed => 7.5,
-            Kind::LightSensor { .. }
-            | Kind::Capacitor { .. }
-            | Kind::DistanceSensor { .. }
-            | Kind::Dht11 { .. }
-            | Kind::Dht22 { .. } => 4.0,
-            Kind::TemperatureSensor { .. } | Kind::Transistor => 5.5,
-            Kind::Potentiometer { .. } | Kind::Electrolytic { .. } => 2.0,
-            _ => 1.6,
-        };
-        let inside = match kind {
-            // Not across the glass, where there is something to read: it turns
-            // back at the pins.
-            Kind::Lcd => stand + Vec3::new(0.0, 3.0, -17.0),
-            Kind::Oled => stand + Vec3::new(0.0, 3.0, -12.0),
-            Kind::Encoder { .. } => stand + Vec3::new(0.0, 3.0, -8.0),
-            Kind::Keypad => stand + Vec3::new(0.0, 1.0, -30.0),
-            Kind::Ws2812 => stand + Vec3::new(0.0, 2.0, -3.0),
-            _ => ((body.min + body.max) / 2.0).with_y(body.max.y * 0.5),
-        };
-        let inside = match kind {
-            Kind::Lcd | Kind::Oled | Kind::Encoder { .. } | Kind::Keypad | Kind::Ws2812 => {
-                stand + desk::quarter(inside - stand, facing)
-            }
-            _ => inside,
+        let drawing = &kind.package().drawing;
+        #[allow(clippy::cast_possible_truncation)]
+        let height = drawing.current as f32;
+        let turns_back = drawing.cable.as_ref().and_then(|cable| cable.turns_back);
+        let inside = match turns_back {
+            #[allow(clippy::cast_possible_truncation)]
+            Some(by) => stand + desk::quarter(by.map(|by| by as f32).into(), facing),
+            None => ((body.min + body.max) / 2.0).with_y(body.max.y * 0.5),
         };
         let threads = std::mem::take(&mut self.threads);
         let way = |&(from, to): &(usize, usize)| {
@@ -895,271 +879,6 @@ impl Scene {
             .push((screens < self.screens).then_some(screens));
         self.panel_of.push((panels < self.panels).then_some(panels));
         self.bodies.push(body);
-    }
-
-    /// The two bent leads of a part that lies down, up to its body.
-    fn leads(&mut self, a: Vec3, b: Vec3, height: f32, half: f32) {
-        let along = (b - a).normalize_or(Vec3::X);
-        let center = ((a + b) / 2.0).with_y(height);
-        let lead = Paint::metal(LEAD, 0.35);
-        for (end, way) in [(a, 1.0), (b, -1.0)] {
-            let path = [
-                end - Vec3::Y * 2.0,
-                end + Vec3::Y * 0.7,
-                end + Vec3::Y * 1.2 + along * way * 0.12,
-                end.with_y(height) + along * way * 0.5,
-                center - along * way * half,
-            ];
-            self.mesh.tube(&path, 0.27, 10, &lead);
-        }
-    }
-
-    fn diode(&mut self, a: Vec3, b: Vec3) -> Body {
-        let along = (b - a).normalize_or(Vec3::X);
-        let center = (a + b) / 2.0 + Vec3::Y * 1.5;
-        self.leads(a, b, center.y, 1.9);
-        let glass = Paint::new(0xc2_57_2a, 0.18);
-        let shape = [
-            (0.0, 0.3),
-            (0.1, 0.85),
-            (0.35, 1.0),
-            (3.75, 1.0),
-            (4.0, 0.85),
-            (4.1, 0.3),
-        ];
-        let base = center - along * 2.05;
-        self.mesh.lathe(base, along, &shape, 24, &glass);
-        // The band is on the side current comes out of.
-        let band = [(2.75, 0.9), (2.75, 1.03), (3.5, 1.03), (3.5, 0.9)];
-        let black = Paint::new(BLACK, 0.4);
-        self.mesh.lathe(base, along, &band, 24, &black);
-        let reach = along.abs() * 2.2 + Vec3::splat(1.1);
-        Body {
-            min: center - reach,
-            max: center + reach,
-        }
-    }
-
-    fn switch(&mut self, a: Vec3, b: Vec3, closed: bool) -> Body {
-        let center = (a + b) / 2.0;
-        let along = (b - a).normalize_or(Vec3::X);
-        let turn = Quat::from_rotation_arc(Vec3::X, along);
-        self.pins(&[a, b], 1.2);
-        let steel = Paint::metal(0xcf_d2_d5, 0.28);
-        let half = Vec3::new(4.3, 1.7, 1.9);
-        self.mesh
-            .block_at(center + Vec3::Y * 2.7, half, 0.3, turn, &steel);
-        let slot = Vec3::new(2.6, 0.03, 0.95);
-        let dark = Paint::new(0x0c_0c_0d, 0.9);
-        self.mesh
-            .block_at(center + Vec3::Y * 4.4, slot, 0.0, turn, &dark);
-        let side = if closed { 1.25 } else { -1.25 };
-        let lever = center + along * side + Vec3::Y * 5.6;
-        let black = Paint::new(0x24_25_28, 0.45);
-        self.mesh
-            .block_at(lever, Vec3::new(1.1, 1.3, 0.85), 0.2, turn, &black);
-        // A dot on the side where it is on.
-        let green = Paint::new(0x35_c7_59, 0.4);
-        let dot = [(0.0, 0.42), (0.03, 0.0)];
-        self.mesh.lathe(
-            center + along * 3.5 + Vec3::Y * 4.4,
-            Vec3::Y,
-            &dot,
-            16,
-            &green,
-        );
-        let reach = along.abs() * 2.4 + Vec3::new(1.9, 0.0, 1.9);
-        Body {
-            min: center - reach,
-            max: center + reach + Vec3::Y * 6.9,
-        }
-    }
-
-    fn light_sensor(&mut self, a: Vec3, b: Vec3) -> Body {
-        let center = (a + b) / 2.0;
-        self.pins(&[a, b], 3.6);
-        let clay = Paint::new(0xd8_b9_85, 0.5);
-        self.mesh
-            .post(center + Vec3::Y * 3.5, 2.6, 1.9, 0.25, &clay);
-        let top = center + Vec3::Y * 5.42;
-        let film = [(0.0, 2.25), (0.02, 0.0)];
-        let orange = Paint::new(0xc4_52_1e, 0.3);
-        self.mesh.lathe(top, Vec3::Y, &film, 28, &orange);
-        // The track that feels the light, back and forth.
-        let cream = Paint::new(0xef_e3_c4, 0.45);
-        for line in -3..=3_i8 {
-            let z = f32::from(line) * 0.55;
-            let half = (1.9_f32 * 1.9 - z * z).max(0.1).sqrt() * 0.86;
-            let at = top + Vec3::new(0.0, 0.03, z);
-            self.mesh
-                .block_at(at, Vec3::new(half, 0.03, 0.11), 0.0, Quat::IDENTITY, &cream);
-        }
-        Body {
-            min: center - Vec3::new(2.6, 0.0, 2.6),
-            max: center + Vec3::new(2.6, 5.6, 2.6),
-        }
-    }
-
-    /// The one that beeps by itself is closed underneath, with a band around
-    /// it; the passive one shows the green of its board.
-    fn buzzer(&mut self, a: Vec3, b: Vec3, is_passive: bool) -> Body {
-        let center = (a + b) / 2.0;
-        self.pins(&[a, b], 1.0);
-        let black = Paint::new(0x1f_20_23, 0.42);
-        let shape = [
-            (0.0, 0.0),
-            (0.0, 5.0),
-            (0.4, 5.2),
-            (7.0, 5.2),
-            (7.5, 4.8),
-            (7.5, 1.35),
-            (6.4, 1.2),
-            (6.4, 0.0),
-        ];
-        let base = center + Vec3::Y * 0.6;
-        self.mesh.lathe(base, Vec3::Y, &shape, 40, &black);
-        if is_passive {
-            // The edge of its board, around the foot.
-            let board = [(0.0, 5.26), (1.0, 5.26), (1.0, 5.2)];
-            let green = Paint::new(0x2f_7d_4a, 0.5);
-            self.mesh.lathe(base, Vec3::Y, &board, 40, &green);
-        } else {
-            let ring = [(7.52, 4.2), (7.54, 4.2), (7.54, 3.95), (7.52, 3.95)];
-            let gray = Paint::new(0x5b_5d_62, 0.5);
-            self.mesh.lathe(base, Vec3::Y, &ring, 40, &gray);
-        }
-        // Plus, over the leg it goes in by.
-        let along = (b - a).normalize_or(Vec3::X);
-        let mark = base - along * 3.0 + Vec3::Y * 7.52;
-        let white = Paint::new(0xe8_e8_ea, 0.5);
-        for half in [Vec3::new(0.6, 0.02, 0.13), Vec3::new(0.13, 0.02, 0.6)] {
-            self.mesh.block_at(mark, half, 0.0, Quat::IDENTITY, &white);
-        }
-        Body {
-            min: center - Vec3::new(5.2, 0.0, 5.2),
-            max: center + Vec3::new(5.2, 8.1, 5.2),
-        }
-    }
-
-    fn resistor(&mut self, a: Vec3, b: Vec3, ohms: f64) -> Body {
-        let along = (b - a).normalize_or(Vec3::X);
-        let center = (a + b) / 2.0 + Vec3::Y * 1.5;
-        self.leads(a, b, center.y, 2.9);
-        // Thicker at both ends, over the caps.
-        let shape = [
-            (0.0, 0.3),
-            (0.15, 0.8),
-            (0.6, 1.2),
-            (1.4, 1.2),
-            (1.9, 0.95),
-            (4.4, 0.95),
-            (4.9, 1.2),
-            (5.7, 1.2),
-            (6.15, 0.8),
-            (6.3, 0.3),
-        ];
-        let base = center - along * 3.15;
-        let clay = Paint::new(0xd9_c3_9a, 0.6);
-        self.mesh.lathe(base, along, &shape, 24, &clay);
-        let [first, second, times] = bands(ohms);
-        for (at, wide, color) in [
-            (1.0, 1.23, first),
-            (2.25, 0.98, second),
-            (3.15, 0.98, times),
-            (5.3, 1.23, 0xc9_9a_3c),
-        ] {
-            let band = [
-                (at - 0.27, 0.9),
-                (at - 0.27, wide),
-                (at + 0.27, wide),
-                (at + 0.27, 0.9),
-            ];
-            self.mesh
-                .lathe(base, along, &band, 24, &Paint::new(color, 0.5));
-        }
-        let reach = along.abs() * 3.2 + Vec3::splat(1.3);
-        Body {
-            min: center - reach,
-            max: center + reach,
-        }
-    }
-
-    fn led(&mut self, anode: Vec3, cathode: Vec3, color: LedColor) -> Body {
-        let lead = Paint::metal(LEAD, 0.35);
-        let along = (cathode - anode).normalize_or(Vec3::X);
-        let base = (anode + cathode) / 2.0 + Vec3::Y * 4.2;
-        for (end, way) in [(anode, -1.0), (cathode, 1.0)] {
-            let top = base + along * way * 1.27;
-            let path = [
-                end - Vec3::Y * 2.0,
-                end + Vec3::Y * 1.0,
-                top - Vec3::Y * 1.2,
-                top + Vec3::Y * 0.2,
-            ];
-            self.mesh.tube(&path, 0.27, 10, &lead);
-        }
-        let mut paint = Paint::new(
-            match color {
-                LedColor::Red => 0xb8_1f_1c,
-                LedColor::Yellow => 0xc9_9a_1c,
-                LedColor::Green => 0x2c_96_3e,
-                LedColor::Blue => 0x2a_52_c4,
-                LedColor::White => 0xd4_da_e2,
-            },
-            0.16,
-        );
-        paint.lamp = Some(self.lamps.len());
-        self.dome(base, &paint);
-        self.lamps.push(Lamp {
-            at: base + Vec3::Y * 5.0,
-            color: light(color),
-            reach: 15.0,
-        });
-        Body {
-            min: base - Vec3::new(2.9, 4.0, 2.9),
-            max: base + Vec3::new(2.9, 8.2, 2.9),
-        }
-    }
-
-    fn button(&mut self, a: Vec3, b: Vec3) -> Body {
-        let center = (a + b) / 2.0;
-        // The two legs that are named are opposite corners of the four, and it
-        // stands as straight as one with two legs, in one column.
-        let apart = b - a;
-        let has_four = apart.x.abs() > 1.0 && apart.z.abs() > 1.0;
-        let along = if has_four {
-            Vec3::Z * apart.z.signum()
-        } else {
-            apart.normalize_or(Vec3::Z)
-        };
-        let black = Paint::new(BLACK, 0.5);
-        let steel = Paint::metal(0xd0_d2_d4, 0.3);
-        let turn = Quat::from_rotation_arc(Vec3::Z, along);
-        let half = Vec3::new(3.0, 1.5, 3.0);
-        self.mesh
-            .block_at(center + Vec3::Y * 1.9, half, 0.2, turn, &black);
-        let half = Vec3::new(2.95, 0.15, 2.95);
-        self.mesh
-            .block_at(center + Vec3::Y * 3.5, half, 0.1, turn, &steel);
-        let mut feet = vec![(a, 1.0), (b, -1.0)];
-        if has_four {
-            feet.push((Vec3::new(b.x, a.y, a.z), 1.0));
-            feet.push((Vec3::new(a.x, b.y, b.z), -1.0));
-        }
-        for (foot, way) in feet {
-            let shoulder = foot + along * way * 0.7 + Vec3::Y * 1.6;
-            let path = [foot - Vec3::Y * 2.0, foot + Vec3::Y * 0.9, shoulder];
-            self.mesh.tube(&path, 0.33, 8, &steel);
-        }
-        let mut cap = Paint::new(0x2c_2e_33, 0.35);
-        cap.button = Some(self.buttons);
-        self.buttons += 1;
-        self.mesh
-            .post(center + Vec3::Y * 3.0, 1.75, 2.3, 0.25, &cap);
-        Body {
-            min: center - Vec3::new(3.4, 0.0, 3.4),
-            max: center + Vec3::new(3.4, 5.6, 3.4),
-        }
     }
 
     /// Draws the next wire, whose path is known.
@@ -1310,6 +1029,60 @@ fn fixed() -> Vec<(Thing, Body)> {
     all
 }
 
+/// What there is to point at on a board that stands on the breadboard.
+fn seated(board: Board) -> Vec<(Thing, Body)> {
+    let package = board.package();
+    let top = top_of(board);
+    let mut all = Vec::new();
+    #[allow(clippy::cast_possible_truncation)]
+    let mils = |length: u16| f32::from(length) * 0.0254;
+    let half = Vec3::new(mils(package.size[0]), 0.0, mils(package.size[1])) / 2.0;
+    if let Some(middle) = on_standing(board, [0.0; 3]) {
+        all.push((
+            Thing::Board,
+            Body {
+                min: middle - half,
+                max: middle + half + Vec3::Y * top,
+            },
+        ));
+    }
+    for piece in &package.pieces {
+        let thing = match piece.is {
+            PieceKind::Usb => Thing::Usb,
+            PieceKind::Chip => Thing::Chip,
+            PieceKind::Crystal => Thing::Crystal,
+            PieceKind::Reset => Thing::Reset,
+            PieceKind::Programming => Thing::Programming,
+            PieceKind::Light => Thing::BoardLed,
+            PieceKind::PowerLight => Thing::PowerLed,
+            PieceKind::SendsLight => Thing::SerialLed { sends: true },
+            PieceKind::HearsLight => Thing::SerialLed { sends: false },
+        };
+        #[allow(clippy::cast_possible_truncation)]
+        let room = Vec3::from(piece.room.map(|side| side as f32));
+        let foot = on_standing(board, piece.at);
+        all.extend(foot.map(|foot| {
+            let body = Body {
+                min: foot - room.with_y(0.0),
+                max: foot + room,
+            };
+            (thing, body)
+        }));
+    }
+    // The end of each pin, where it comes through.
+    let eye = Vec3::new(1.1, 0.0, 1.1);
+    for (pin, hole) in board.stands_in() {
+        let used = Terminal::parse(&pin.name).filter(|_| pin.is_used());
+        let foot = terminal(hole) + Vec3::Y * top;
+        let body = Body {
+            min: foot - eye,
+            max: foot + eye + Vec3::Y * 0.9,
+        };
+        all.push((used.map_or(Thing::OtherPin(&pin.name), Thing::Pin), body));
+    }
+    all
+}
+
 /// The light of an LED, linear.
 pub(crate) fn light(color: LedColor) -> Vec3 {
     match color {
@@ -1329,7 +1102,7 @@ pub const BAND_COLORS: [u32; 12] = [
 ];
 
 /// The first three color bands of a resistor: two digits and a power of ten.
-fn bands(ohms: f64) -> [u32; 3] {
+pub(crate) fn bands(ohms: f64) -> [u32; 3] {
     let ([first, second], times) = protobench_project::bands::<2>(ohms);
     [first, second, times].map(|band| BAND_COLORS[band])
 }
@@ -1459,8 +1232,8 @@ mod tests {
         };
         for is_loose in [false, true] {
             for turn in 0..4_u8 {
-                let was = on_cable(Kind::Keypad, 0, is_loose);
-                let now = on_cable(Kind::Keypad, turn, is_loose);
+                let was = on_cable(Kind::ours("keypad"), 0, is_loose);
+                let now = on_cable(Kind::ours("keypad"), turn, is_loose);
                 let (from, to) = (stood(&was), stood(&now));
                 // Each key is where the turn takes it, under its picture.
                 assert_eq!(was.key_bodies.len(), now.key_bodies.len());
@@ -1479,7 +1252,7 @@ mod tests {
         // The cable ends at the side its connector is on, and goes over nothing
         // of the face on its way there.
         for turn in 1..4_u8 {
-            let scene = on_cable(Kind::Lcd, turn, false);
+            let scene = on_cable(Kind::ours("lcd"), turn, false);
             let way = scene.part_path(0, 0).unwrap();
             let start = terminal(Terminal::Hole { row: 0, column: 13 });
             assert!(way[0].distance(start) < 10.0, "{:?}", way[0]);
@@ -1568,5 +1341,71 @@ mod tests {
         };
         assert_eq!(scene.point(&ray, 0.0), Some(Thing::Board));
         assert_eq!(scene.point(&ray, 0.006), Some(Thing::Tiny(6)));
+    }
+
+    /// The bench of a Nano with nothing on it.
+    fn nano() -> (Project, Scene) {
+        let project = Project::empty("Nano", "main.c").on(Board::named("nano").unwrap());
+        let scene = Scene::new(&project);
+        (project, scene)
+    }
+
+    /// A ray straight down on a point.
+    fn down(at: Vec3) -> Ray {
+        Ray {
+            origin: at.with_y(200.0),
+            direction: Vec3::NEG_Y,
+        }
+    }
+
+    #[test]
+    fn a_nano_is_on_the_breadboard_with_each_pin_over_its_hole() {
+        let (project, scene) = nano();
+        for (pin, hole) in project.board.seats() {
+            let (at, hole) = (scene.place(*pin), terminal(*hole));
+            assert!((at - hole).with_y(0.0).length() < 0.01, "{pin}");
+            let seen = scene.pick(&down(hole)).map(|(thing, _)| thing);
+            assert_eq!(seen, Some(Thing::Pin(*pin)));
+        }
+        let idle = Terminal::Hole { row: 2, column: 15 };
+        let seen = scene.pick(&down(terminal(idle))).map(|(thing, _)| thing);
+        assert_eq!(seen, Some(Thing::OtherPin("VIN")));
+        // And there is no other board beside it.
+        assert_eq!(scene.board_pins().count(), 30);
+        assert!(scene.body(Thing::PowerJack).is_none());
+        let beside = Vec3::new(30.0, 0.0, 25.0);
+        assert!(scene.pick(&down(beside)).is_none());
+        assert!(scene.extent().min.x > 80.0);
+    }
+
+    #[test]
+    fn nothing_on_a_nano_is_inside_something_else() {
+        let (project, scene) = nano();
+        let board = scene.body(Thing::Board).unwrap();
+        let room = crate::standing(project.board).unwrap();
+        let small = scene.fixed.iter();
+        let small: Vec<_> = small
+            .filter(|(thing, _)| !matches!(thing, Thing::Board | Thing::Breadboard))
+            .collect();
+        assert_eq!(small.len(), 30 + 9);
+        for (n, (thing, body)) in small.iter().enumerate() {
+            assert!((body.min.y - board.max.y).abs() < 0.01, "{thing:?}");
+            // The socket sticks out, for the cable.
+            assert!(body.min.x > room.min.x - 0.1 && body.max.x < room.max.x + 0.1);
+            assert!(body.min.z > board.min.z - 0.1 && body.max.z < board.max.z + 0.1);
+            for (other, and) in &small[n + 1..] {
+                let deep = body.max.min(and.max) - body.min.max(and.min);
+                assert!(deep.x < 0.05 || deep.z < 0.05, "{thing:?} {other:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_light_of_a_nano_is_the_first_lamp() {
+        let (_, scene) = nano();
+        let light = scene.body(Thing::BoardLed).unwrap();
+        let away = scene.lamps[BOARD_LED].at - (light.min + light.max) / 2.0;
+        assert!(away.length() < 1.0, "{away}");
+        assert_eq!(scene.lamps.len(), 1);
     }
 }

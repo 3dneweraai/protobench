@@ -1,4 +1,4 @@
-//! `ATmega328P` engine, in Rust, exact to the cycle.
+//! `ATmega328P` and `ATmega2560` engine, in Rust, exact to the cycle.
 //!
 //! The whole instruction set, the RAM, the three ports as digital pins, the
 //! analog converter, the three timers with their PWM, the serial port, SPI as
@@ -60,7 +60,13 @@
 //! It also tells what the program does with each pin, for who says what is
 //! wired where the program does not expect it: [`Atmega328p::pin_use`].
 //!
-//! The [`Atmega2560`] is made of the same parts, and says what it has so far.
+//! The [`Atmega2560`] is made of the same parts, and all of this is true of it
+//! too, with what it has more of: 86 pins on eleven ports, eight external
+//! interrupts and three groups of pin changes, six timers, four of them of 16
+//! bits with three outputs, four serial ports, sixteen analog inputs and a
+//! reference of 2.56 V, 256 KB of flash, 8 KB of RAM and 4 KB of EEPROM. Of
+//! what only it has, two things stop the run: its external memory interface,
+//! and the difference of two analog inputs.
 //!
 //! [`EngineError::Unsupported`]: protobench_contracts::EngineError::Unsupported
 

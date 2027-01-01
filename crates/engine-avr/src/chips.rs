@@ -9,7 +9,7 @@ use protobench_contracts::{
 };
 
 use crate::{
-    ConverterLook, FlashError, Mark, Pads, PinUse, Port, Serial, TimerLook, Trail,
+    ConverterLook, FlashError, Mark, OutputLook, Pads, PinUse, Port, Serial, TimerLook, Trail,
     chip::{Chip, M328p, M2560},
     disassemble,
     engine::Avr,
@@ -19,7 +19,8 @@ macro_rules! chip {
     (
         $(#[$about:meta])*
         $name:ident is $chip:ty, with $pins:literal pins on
-        $ports:literal ports, $eeprom:literal bytes of EEPROM and $timers:literal timers, whose flash
+        $ports:literal ports, $eeprom:literal bytes of EEPROM and $timers:literal timers of
+        $outputs:literal outputs, whose flash
         has addresses of $at:ty
     ) => {
         $(#[$about])*
@@ -112,10 +113,16 @@ macro_rules! chip {
                 self.0.pull_reset();
             }
 
-            /// The chip's serial port, to follow from outside the bench: how
-            /// fast it is, how it makes its frames, whether it is on.
+            /// The chip's first serial port, which on its board is that of the
+            /// cable, to follow from outside the bench: how fast it is, how it
+            /// makes its frames, whether it is on.
             pub fn serial(&self) -> Serial {
-                self.0.serial()
+                self.0.serials()[0].clone()
+            }
+
+            /// All of its serial ports, by their number.
+            pub fn serials(&self) -> &[Serial] {
+                self.0.serials()
             }
 
             /// The address in bytes of the instruction it does next, as a
@@ -137,6 +144,13 @@ macro_rules! chip {
             /// Cycles since power-on, by the end of the last instruction.
             pub fn cycles(&self) -> u64 {
                 self.0.cycles()
+            }
+
+            /// The instant the last instruction was over. It may be past the
+            /// bench's, for the chip goes ahead while nobody is told of
+            /// anything.
+            pub fn time(&self) -> Time {
+                self.0.time()
             }
 
             /// Whether it is asleep, waiting for something to wake it.
@@ -163,7 +177,7 @@ macro_rules! chip {
             }
 
             /// Its timers, by their number.
-            pub fn timers(&self) -> [TimerLook; $timers] {
+            pub fn timers(&self) -> [TimerLook<[OutputLook; $outputs]>; $timers] {
                 self.0.timers()
             }
 
@@ -258,17 +272,18 @@ macro_rules! chip {
 
 chip! {
     /// The `ATmega328P` of an Arduino Uno.
-    Atmega328p is M328p, with 23 pins on 3 ports, 1024 bytes of EEPROM and 3 timers, whose flash
-    has addresses of u16
+    Atmega328p is M328p, with 23 pins on 3 ports, 1024 bytes of EEPROM and 3 timers of 2
+    outputs, whose flash has addresses of u16
 }
 
 chip! {
     /// The `ATmega2560` of an Arduino Mega 2560.
     ///
-    /// So far it has its processor, with 256 KB of flash, 8 KB of RAM and 4 KB
-    /// of EEPROM, its eleven ports, the watchdog, the comparator, SPI and I²C.
-    /// Its timers, its serial ports and its converter are not simulated yet: a
-    /// program that uses one stops, and is told which register it was.
-    Atmega2560 is M2560, with 86 pins on 11 ports, 4096 bytes of EEPROM and 6 timers, whose flash
-    has addresses of u32
+    /// It has 256 KB of flash, 8 KB of RAM and 4 KB of EEPROM, its eleven
+    /// ports, its six timers, its four serial ports, a converter of sixteen
+    /// inputs, and what the smaller chip has besides. A program that uses its
+    /// external memory, or has the converter read the difference of two
+    /// inputs, stops and is told which register it was.
+    Atmega2560 is M2560, with 86 pins on 11 ports, 4096 bytes of EEPROM and 6 timers of 3
+    outputs, whose flash has addresses of u32
 }

@@ -74,39 +74,31 @@ macro_rules! wide {
     };
 }
 
-/// A serial port, whose fourth address is empty.
-macro_rules! serial {
+/// The third output of a timer of 16 bits, on a chip whose timers have three.
+macro_rules! third {
     ($n:literal, $at:literal) => {
-        block!(concat!("serial port ", $n), from $at, {
-            0: concat!("UCSR", $n, "A") => Reg::Serial(0),
-            1: concat!("UCSR", $n, "B") => Reg::Serial(1),
-            2: concat!("UCSR", $n, "C") => Reg::Serial(2),
-            4: concat!("UBRR", $n, "L") => Reg::Serial(4),
-            5: concat!("UBRR", $n, "H") => Reg::Serial(5),
-            6: concat!("UDR", $n) => Reg::Serial(6),
+        block!(concat!("timer ", $n), from $at, {
+            0: concat!("OCR", $n, "CL") => Reg::Timer($n, 12),
+            1: concat!("OCR", $n, "CH") => Reg::Timer($n, 13),
         })
     };
 }
 
-pub(super) use {block, narrow, port, serial, timer, wide};
-
-/// Registers a chip has that nothing here simulates yet: using one stops the
-/// program, which is told its name. `N` is how many there are.
-pub(super) const fn later<const N: usize>(all: &[&[Register]]) -> [Register; N] {
-    let mut named = [(0, "", "", Reg::Unknown); N];
-    let (mut n, mut count) = (0, 0);
-    while n < all.len() {
-        let mut m = 0;
-        while m < all[n].len() {
-            let (at, name, of, _) = all[n][m];
-            named[count] = (at, name, of, Reg::Unknown);
-            (m, count) = (m + 1, count + 1);
-        }
-        n += 1;
-    }
-    assert!(count == N);
-    named
+/// A serial port, whose fourth address is empty.
+macro_rules! serial {
+    ($n:literal, $at:literal) => {
+        block!(concat!("serial port ", $n), from $at, {
+            0: concat!("UCSR", $n, "A") => Reg::Serial($n, 0),
+            1: concat!("UCSR", $n, "B") => Reg::Serial($n, 1),
+            2: concat!("UCSR", $n, "C") => Reg::Serial($n, 2),
+            4: concat!("UBRR", $n, "L") => Reg::Serial($n, 4),
+            5: concat!("UBRR", $n, "H") => Reg::Serial($n, 5),
+            6: concat!("UDR", $n) => Reg::Serial($n, 6),
+        })
+    };
 }
+
+pub(super) use {block, narrow, port, serial, third, timer, wide};
 
 /// What is at the same address in every chip of the family.
 pub(super) const COMMON: &[Register] = &[

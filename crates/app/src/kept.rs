@@ -12,7 +12,7 @@ use eframe::{
 };
 use protobench_project::Project;
 use protobench_publish::{Problem, Published, Rename, Repository, slug};
-use protobench_view::{Camera, Frame, Look, Snapshot};
+use protobench_view::{Frame, Look, Snapshot};
 
 use crate::{
     app::App,
@@ -323,7 +323,11 @@ impl App {
         // A thousand pixels at most: the two are whole numbers a float holds.
         #[allow(clippy::cast_precision_loss)]
         let aspect = size.0 as f32 / size.1 as f32;
-        let camera = Camera::whole(aspect).holding(&self.sim.scene.extent(), aspect);
+        let camera = self
+            .sim
+            .scene
+            .view(aspect)
+            .holding(&self.sim.scene.extent(), aspect);
         let (spins, screens) = (self.sim.spins(), self.sim.screens());
         let panels = self.sim.panels();
         let frame = Frame {
@@ -705,7 +709,7 @@ pub(crate) mod tests {
         let hole = |column: usize| Terminal::parse(&format!("j{column}")).unwrap();
         project.parts.push(Part {
             id: format!("R{}", n + 10),
-            kind: Kind::Resistor { ohms: 1e3 },
+            kind: Kind::ours("resistor").with("ohms", 1e3),
             legs: vec![hole(2 * n - 4), hole(2 * n - 3)],
             stand: None,
             turn: 0,

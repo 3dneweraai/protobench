@@ -1,8 +1,10 @@
 //! What is inside the chip, for a debugger to show, and where it stops the
 //! program. Looking changes nothing: a run goes on as if nobody had looked.
 
+use protobench_contracts::Time;
+
 use crate::{
-    TimerLook,
+    OutputLook, TimerLook,
     chip::{Address, Chip, M328p, Many},
     disassemble,
     engine::Avr,
@@ -16,9 +18,11 @@ pub struct ConverterLook {
     /// Whether a conversion is under way.
     pub busy: bool,
     /// The input: 0 to 7 for A0 to A7, 14 for the 1.1 V of the chip, 15 for
-    /// ground.
+    /// ground. On an `ATmega2560`, 0 to 15 for A0 to A15, and 30 and 31 for
+    /// those two.
     pub input: u8,
-    /// `REFS`: 0 for `AREF`, 1 for the supply, 3 for the 1.1 V of the chip.
+    /// `REFS`: 0 for `AREF`, 1 for the supply, 3 for the 1.1 V of the chip. On
+    /// an `ATmega2560`, 2 for the 1.1 V and 3 for the 2.56 V.
     pub reference: u8,
     /// Cycles of the chip in one of its clocks.
     pub divider: u64,
@@ -43,6 +47,12 @@ impl<C: Chip> Avr<C> {
         self.cpu.cycles
     }
 
+    /// The instant the last instruction was over. It may be past the bench's,
+    /// for the chip goes ahead while nobody is told of anything.
+    pub(crate) fn time(&self) -> Time {
+        self.clock.time_of(self.cpu.cycles)
+    }
+
     pub(crate) fn is_asleep(&self) -> bool {
         self.cpu.is_asleep()
     }
@@ -60,7 +70,7 @@ impl<C: Chip> Avr<C> {
         self.cpu.eeprom()
     }
 
-    pub(crate) fn timers(&self) -> C::Timers<TimerLook> {
+    pub(crate) fn timers(&self) -> C::Timers<TimerLook<C::Outputs<OutputLook>>> {
         let hertz = self.clock.frequency().0.get();
         let cycle = self.cpu.cycles;
         let timers = self.cpu.timers();

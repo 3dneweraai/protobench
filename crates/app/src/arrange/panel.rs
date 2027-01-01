@@ -436,7 +436,7 @@ impl App {
         let extent = self.sim.scene.extent();
         let is_above = self.is_above();
         let all = |aspect: f32| {
-            let camera = Camera::whole(aspect);
+            let camera = self.sim.scene.view(aspect);
             let camera = if is_above {
                 camera.from_above()
             } else {

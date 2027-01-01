@@ -19,20 +19,21 @@
 
 use protobench_conformance::{Scenario, Trace};
 use protobench_contracts::{Drive, Input, Output, PinId, Span, Time, Volt};
-use protobench_engine_avr::{pc, pd};
+use protobench_engine_avr::{Atmega2560, pc, pd};
 
 use super::asm::serial::{add, andi};
 use super::asm::{
     ACSR, ADCH, ADCL, ADCSRA, ADCSRB, ADMUX, DDRB, DDRC, DDRD, EEARH, EEARL, EECR, EEDR, MCUSR,
-    NOP, PCICR, PCMSK2, PORTB, PORTD, SEI, SLEEP, SMCR, TCCR0B, TCCR1B, TCNT0, TCNT1H, TCNT1L,
-    TIMSK0, TIMSK1, WDR, WDTCSR, brne, cbi, inc, inp, ldi, lds, out, rjmp, sbi, sbic, sbiw, sbrc,
-    sts, words,
+    NOP, PCICR, PCMSK2, PORTB, PORTD, SEI, SLEEP, SMCR, WDR, WDTCSR, brne, cbi, inc, inp, ldi, lds,
+    out, rjmp, sbi, sbic, sbiw, sbrc, sts, words,
 };
-use super::rig::{B, D, Rig, UNO};
+use super::rig::{B, D, Rig, Timer, UNO};
 use super::{PCIFR, Random, agreed, handled, on_both, on_each};
 
 /// A cycle of the clock, in picoseconds.
 const CYCLE: u64 = 62_500;
+/// The pins of the first group that may interrupt when they change.
+const PCMSK0: u16 = 0x6b;
 
 fn cycles(n: u64) -> Span {
     Span::from_ps(n * CYCLE)
@@ -372,26 +373,67 @@ fn watchdog_bites(rig: Rig) {
     agreed(rig, "watchdog", "the watchdog", 90, compared, worst);
 }
 
+/// What the converter of a chip measures, as `MUX` has it.
+struct Analog {
+    /// Each input that has a pin, by the number that picks it, `MUX5` the
+    /// highest of its bits.
+    pins: Vec<(u16, PinId)>,
+    /// The 1.1 V and the ground.
+    own: [u16; 2],
+    /// The references but for `AREF`, as `REFS` has them.
+    scales: &'static [u16],
+}
+
+impl Analog {
+    fn of(rig: Rig) -> Self {
+        if !rig.is_mega() {
+            return Self {
+                pins: (0..6).map(|n| (n, pc(n))).collect(),
+                own: [14, 15],
+                scales: &[1, 3],
+            };
+        }
+        let input = |n: u16| {
+            let port = if n < 8 { 'F' } else { 'K' };
+            let pin = Atmega2560::pin(port, n % 8).unwrap();
+            ((n % 8) | ((n / 8) << 5), pin)
+        };
+        Self {
+            pins: (0..16).map(input).collect(),
+            own: [30, 31],
+            scales: &[1, 2, 3],
+        }
+    }
+}
+
 /// Voltages on PC0 to PC5, half of them below the 1.1 V of the chip, and a
 /// program that measures one input after the other, against the supply or
-/// against the 1.1 V, at any rate.
+/// against a voltage of the chip, at any rate.
 fn measured(random: &mut Random) -> (Vec<u16>, Scenario, String) {
-    let on_pins: Vec<u16> = (0..6)
-        .map(|n| random.below(if n % 2 == 0 { 5_001 } else { 1_101 }))
+    let analog = Analog::of(random.rig);
+    // The odd ones under the 1.1 V, or the 2.56 V.
+    let on_pins: Vec<u16> = (0..analog.pins.len())
+        .map(|n| random.below([5_001, 1_101, 5_001, 2_561][n % 4]))
         .collect();
-    let inputs = (0..6).map(|n| volts(0, pc(n), on_pins[usize::from(n)]));
+    let inputs = analog.pins.iter().zip(&on_pins);
+    let inputs = inputs.map(|((_, pin), on_pin)| volts(0, *pin, *on_pin));
     let mut main = words![ldi(16, 0xff), out(DDRB, 16), out(DDRD, 16), ldi(19, 0x80)];
-    let mut what = vec![format!("{on_pins:?} mV on PC0 to PC5")];
+    let mut what = vec![format!("{on_pins:?} mV on the inputs")];
     let mut length = 500;
     for _ in 0..8 {
-        // The six pins, the 1.1 V, and the ground.
-        let input = [0, 1, 2, 3, 4, 5, 14, 15][usize::from(random.below(8))];
-        let reference = [1, 3][usize::from(random.below(2))];
+        // The pins, the 1.1 V, and the ground.
+        let numbers = analog.pins.iter().map(|(number, _)| *number);
+        let numbers: Vec<u16> = numbers.chain(analog.own).collect();
+        let input = numbers[usize::from(random.below(numbers.len().try_into().unwrap()))];
+        let reference =
+            analog.scales[usize::from(random.below(analog.scales.len().try_into().unwrap()))];
         let rate = random.below(8);
         main.extend(words![
             // Between two numbers, so that each is a change on the pins.
             out(PORTB, 19),
-            ldi(16, reference << 6 | input),
+            ldi(16, input >> 5 << 3),
+            sts(ADCSRB, 16),
+            ldi(16, reference << 6 | input & 0x1f),
             sts(ADMUX, 16),
             ldi(16, 0xc0 | rate),
             sts(ADCSRA, 16),
@@ -405,7 +447,7 @@ fn measured(random: &mut Random) -> (Vec<u16>, Scenario, String) {
         ]);
         let over = 1 << rate.max(1);
         what.push(format!("input {input} against {reference} over {over}"));
-        length += 26 * over + 40;
+        length += 26 * over + 50;
     }
     main.push(rjmp(-1));
     let scenario = Scenario {
@@ -433,7 +475,7 @@ fn numbers(rig: Rig, trace: &Trace) -> Vec<(u64, u16)> {
 
 /// One conversion after the other against simavr, each started by the
 /// program: the same number, give or take one, from any input, against the
-/// supply and against the 1.1 V, and ready as long after the one before it,
+/// supply and against those of the chip, and ready as long after the one before it,
 /// give or take five cycles, which is one round of the loop that waits, and a
 /// clock of the converter, up to 128 cycles: on the chip a conversion waits for
 /// an edge of that clock, and in simavr 1.6 it does not (23.4).
@@ -447,7 +489,10 @@ fn numbers(rig: Rig, trace: &Trace) -> Vec<(u64, u16)> {
 #[test]
 #[ignore = "needs tools/simavr-bridge"]
 fn the_converter_measures_what_simavr_measures() {
-    let rig = UNO;
+    on_each(measures);
+}
+
+fn measures(rig: Rig) {
     let (mut compared, mut worst) = (0, 0);
     for seed in 1..=200 {
         let mut random = rig.random(0x6a09_e667_f3bc_c908 ^ seed);
@@ -476,7 +521,9 @@ fn the_converter_measures_what_simavr_measures() {
 /// The converter running free on one input, the program asleep but for an
 /// interrupt at the end of each conversion, which shows the number.
 fn running_free(random: &mut Random) -> (Vec<u16>, Scenario, String) {
-    let input = random.below(6);
+    let analog = Analog::of(random.rig);
+    let count = analog.pins.len().try_into().unwrap();
+    let (input, pin) = analog.pins[usize::from(random.below(count))];
     let rate = 3 + random.below(5);
     // A voltage both make the same eight bits of: simavr 1.6 has the supply
     // at 1023, where the chip has it at 1024.
@@ -491,9 +538,9 @@ fn running_free(random: &mut Random) -> (Vec<u16>, Scenario, String) {
         ldi(16, 0xff),
         out(DDRB, 16),
         out(DDRD, 16),
-        ldi(16, 0x60 | input),
+        ldi(16, 0x60 | input & 0x1f),
         sts(ADMUX, 16),
-        ldi(16, 0x00),
+        ldi(16, input >> 5 << 3),
         sts(ADCSRB, 16),
         ldi(16, 0x01),
         out(SMCR, 16),
@@ -505,9 +552,9 @@ fn running_free(random: &mut Random) -> (Vec<u16>, Scenario, String) {
     ];
     let scenario = Scenario {
         length: cycles((25 + 30 * 13) * (1 << rate) + 300),
-        inputs: vec![volts(0, pc(input), on_pin)],
+        inputs: vec![volts(0, pin, on_pin)],
     };
-    let what = format!("{on_pin} mV on PC{input}, the clock over {}", 1 << rate);
+    let what = format!("{on_pin} mV on input {input}, the clock over {}", 1 << rate);
     let shows = words![lds(17, ADCH), out(PORTD, 17)];
     (handled(random.rig, main, PORTB, &shows), scenario, what)
 }
@@ -529,7 +576,10 @@ fn running_free(random: &mut Random) -> (Vec<u16>, Scenario, String) {
 #[test]
 #[ignore = "needs tools/simavr-bridge"]
 fn the_converter_runs_free_at_the_pace_of_simavr() {
-    let rig = UNO;
+    on_each(runs_free);
+}
+
+fn runs_free(rig: Rig) {
     let (mut compared, mut worst) = (0, 0);
     for seed in 1..=120 {
         let mut random = rig.random(0xbb67_ae85_84ca_a73b ^ seed);
@@ -549,11 +599,19 @@ fn the_converter_runs_free_at_the_pace_of_simavr() {
 
 /// A program asleep in any of the six ways, woken by the watchdog or not,
 /// and then by the pins of port D it was told to mind.
+///
+/// On the larger chip, of port B: of its three groups of pins simavr 1.6 has
+/// the first alone.
 fn slept(random: &mut Random) -> (Vec<u16>, Scenario, String) {
+    let (group, minds, port, shows) = if random.rig.is_mega() {
+        (1, PCMSK0, B, D)
+    } else {
+        (4, PCMSK2, D, B)
+    };
     let mode = [0, 1, 2, 3, 6, 7][usize::from(random.below(6))];
     let minded = 1 + random.below(255);
     let barks = random.below(2) == 1;
-    let mut main = words![ldi(16, 0xff), out(DDRB, 16), out(DDRC, 16)];
+    let mut main = words![ldi(16, 0xff), out(Rig::ddr(shows), 16), out(DDRC, 16)];
     if barks {
         main.extend(words![
             ldi(16, 0x18),
@@ -564,8 +622,8 @@ fn slept(random: &mut Random) -> (Vec<u16>, Scenario, String) {
     }
     main.extend(words![
         ldi(16, minded),
-        sts(PCMSK2, 16),
-        ldi(16, 4),
+        sts(minds, 16),
+        ldi(16, group),
         sts(PCICR, 16),
         // Whatever the pins did up to here does not count.
         ldi(16, 7),
@@ -577,7 +635,9 @@ fn slept(random: &mut Random) -> (Vec<u16>, Scenario, String) {
         rjmp(-2),
     ]);
     let mut levels: Vec<bool> = (0..8).map(|_| random.below(2) == 1).collect();
-    let level = |pin: u16, high: bool| volts(0, pd(pin), if high { 5_000 } else { 0 }).1;
+    let rig = random.rig;
+    let on_port = |bit| rig.pin(port, bit).unwrap();
+    let level = |pin: u16, high: bool| volts(0, on_port(pin), if high { 5_000 } else { 0 }).1;
     let mut inputs: Vec<(Time, Input)> = (0..8)
         .map(|pin| (Time::ZERO, level(pin, levels[usize::from(pin)])))
         .collect();
@@ -604,7 +664,8 @@ fn slept(random: &mut Random) -> (Vec<u16>, Scenario, String) {
     // The watchdog asks once: simavr 1.6 takes WDIE down after an interrupt,
     // and here the handler does.
     let once = words![ldi(17, 0x00), sts(WDTCSR, 17)];
-    (handled(random.rig, main, PORTB, &once), scenario, what)
+    let program = handled(random.rig, main, Rig::ddr(shows) + 1, &once);
+    (program, scenario, what)
 }
 
 /// Every sleep against simavr, woken by what wakes them all: a pin that
@@ -618,7 +679,10 @@ fn slept(random: &mut Random) -> (Vec<u16>, Scenario, String) {
 #[test]
 #[ignore = "needs tools/simavr-bridge"]
 fn what_wakes_every_sleep_wakes_it_in_simavr() {
-    let rig = UNO;
+    on_each(wakes);
+}
+
+fn wakes(rig: Rig) {
     let mut compared = 0;
     for seed in 1..=120 {
         let mut random = rig.random(0xa54f_f53a_5f1d_36f1 ^ seed);
@@ -705,6 +769,8 @@ fn compared(random: &mut Random) -> (Vec<u16>, Scenario, Vec<u64>, String) {
 /// with the 1.1 V in the place of AIN0 and an input of the converter in the
 /// place of AIN1.
 ///
+/// On the smaller chip alone: simavr 1.6 has none on the other.
+///
 /// Looked at before each move of a voltage, not cycle by cycle: the output
 /// of the chip follows two cycles later, and simavr 1.6 has it one.
 #[test]
@@ -736,12 +802,17 @@ fn the_comparator_compares_as_in_simavr() {
     );
 }
 
-/// Timer 0 or timer 1 counting the rises or the falls of its pin, from a
-/// few counts short of going around, with a program that shows the count
-/// all the time and is interrupted when it goes around. And the cycles to
-/// look at the pins in: just before each edge.
+/// A timer counting the rises or the falls of its pin, from a few counts short
+/// of going around, with a program that shows the count all the time and is
+/// interrupted when it goes around. And the cycles to look at the pins in: just
+/// before each edge.
 fn counted(random: &mut Random) -> (Vec<u16>, Scenario, Vec<u64>, String) {
-    let timer = random.below(2);
+    let (timers, is_mega) = (random.rig.timers(), random.rig.is_mega());
+    // simavr 1.6 gives timer 1 of the larger chip no pin to count.
+    let has_pin = |timer: &&Timer| timer.clock.is_some() && !(is_mega && timer.n == 1);
+    let timers: Vec<_> = timers.iter().filter(has_pin).collect();
+    let timer = timers[usize::from(random.below(timers.len().try_into().unwrap()))];
+    let (control, count) = (timer.at + 1, timer.count());
     let select = 6 + random.below(2);
     // Never the top itself, which simavr 1.6 takes for zero.
     let short = 1 + random.below(8);
@@ -753,37 +824,38 @@ fn counted(random: &mut Random) -> (Vec<u16>, Scenario, Vec<u64>, String) {
         out(DDRD, 16),
         ldi(16, 0xff - short),
     ];
-    main.extend(if timer == 0 {
+    main.extend(if timer.wide {
+        words![
+            ldi(17, select),
+            sts(control, 17),
+            ldi(17, 0xff),
+            sts(count + 1, 17),
+            sts(count, 16),
+            ldi(16, 0x01),
+            sts(timer.mask(), 16),
+            SEI,
+            lds(17, count),
+            lds(18, count + 1),
+            out(PORTB, 17),
+            rjmp(-6),
+        ]
+    } else {
         // The count after the clock: simavr 1.6 starts a timer from zero,
         // whatever was written to it while it stood.
         words![
             ldi(17, select),
-            out(TCCR0B, 17),
-            out(TCNT0, 16),
+            sts(control, 17),
+            sts(count, 16),
             ldi(16, 0x01),
-            sts(TIMSK0, 16),
+            sts(timer.mask(), 16),
             SEI,
-            inp(17, TCNT0),
+            lds(17, count),
             out(PORTB, 17),
-            rjmp(-3),
-        ]
-    } else {
-        words![
-            ldi(17, select),
-            sts(TCCR1B, 17),
-            ldi(17, 0xff),
-            sts(TCNT1H, 17),
-            sts(TCNT1L, 16),
-            ldi(16, 0x01),
-            sts(TIMSK1, 16),
-            SEI,
-            lds(17, TCNT1L),
-            lds(18, TCNT1H),
-            out(PORTB, 17),
-            rjmp(-6),
+            rjmp(-4),
         ]
     });
-    let pin = pd(4 + timer);
+    let (port, bit) = timer.clock.unwrap();
+    let pin = random.rig.pin(port, bit).unwrap();
     let mut high = random.below(2) == 1;
     let mut inputs = vec![volts(0, pin, if high { 5_000 } else { 0 })];
     let (mut cycle, mut looks) = (300, Vec::new());
@@ -800,7 +872,8 @@ fn counted(random: &mut Random) -> (Vec<u16>, Scenario, Vec<u64>, String) {
         inputs,
     };
     let what = format!(
-        "timer {timer} counting the {} of its pin, {short} short of going around",
+        "timer {} counting the {} of its pin, {short} short of going around",
+        timer.n,
         if select == 7 { "rises" } else { "falls" }
     );
     (handled(random.rig, main, PORTD, &[]), scenario, looks, what)
@@ -814,11 +887,15 @@ fn counted(random: &mut Random) -> (Vec<u16>, Scenario, Vec<u64>, String) {
 ///
 /// Left out, and so checked against the datasheet alone: a match of such a
 /// timer, which simavr tells of a count late, and with it the count going
-/// back to zero at a match, and the pins a match turns over.
+/// back to zero at a match, and the pins a match turns over; and timer 1 of the
+/// larger chip.
 #[test]
 #[ignore = "needs tools/simavr-bridge"]
 fn a_timer_counts_its_pin_as_in_simavr() {
-    let rig = UNO;
+    on_each(counts);
+}
+
+fn counts(rig: Rig) {
     let mut interrupts = 0;
     for seed in 1..=200 {
         let mut random = rig.random(0x9b05_688c_2b3e_6c1f ^ seed);

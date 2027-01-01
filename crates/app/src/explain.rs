@@ -1,17 +1,18 @@
 //! What each thing on the desk is, what it does, and what goes on in it now.
 
-use protobench_project::{Along, Asked, Keys, Kind, Knob, Panel, Screen, Terminal};
+use protobench_project::{
+    Along, Asked, Keys, Kind, Knob, Panel, Range, Screen, Terminal, Unit, guide::Now,
+};
 use protobench_view::Thing;
 
 use crate::{
-    guide, points,
+    guide::{self, say, words_of},
+    points,
     select::row_name,
     sim::{STILL, Sim},
+    sound::Voice,
     text::{describe, quantity, short, tr},
 };
-
-/// The current from which a buzzer is heard, in amperes.
-pub(crate) const LOUD: f64 = 0.008;
 /// How many letters of the name of a part are said along with something else.
 const LETTERS: usize = 18;
 
@@ -81,9 +82,9 @@ pub(crate) fn tag(wire: usize, sim: &Sim) -> Option<String> {
         return Some(pin_name(pin));
     }
     // A resistor is on the way to something more interesting.
-    let is_resistor = |n: &usize| matches!(parts[*n].kind, Kind::Resistor { .. });
+    let is_on_the_way = |n: &usize| parts[*n].kind.package().guide.is_on_the_way;
     let near = sim.paths.parts_at(from);
-    let main = near.iter().copied().find(|n| !is_resistor(n));
+    let main = near.iter().copied().find(|n| !is_on_the_way(n));
     let main = main.or_else(|| {
         let legs = near.iter().flat_map(|n| parts[*n].legs.iter().copied());
         let power = |leg| {
@@ -94,74 +95,47 @@ pub(crate) fn tag(wire: usize, sim: &Sim) -> Option<String> {
         let mut beyond = legs
             .filter(|leg| !power(*leg))
             .flat_map(|leg| sim.paths.parts_at(leg));
-        beyond.find(|n| !is_resistor(n))
+        beyond.find(|n| !is_on_the_way(n))
     });
     let near = main.or(near.first().copied());
-    let name = near.map(|n| match parts[n].kind {
-        Kind::Resistor { .. } => parts[n].id.clone(),
-        Kind::Led { .. } => describe(parts[n].kind),
-        Kind::Button => tr("button", "botão").to_owned(),
-        Kind::Switch { .. } => tr("switch", "chave").to_owned(),
-        Kind::LightSensor { .. } => tr("light", "luz").to_owned(),
-        Kind::Buzzer | Kind::PassiveBuzzer => "buzzer".to_owned(),
-        Kind::Diode => tr("diode", "diodo").to_owned(),
-        Kind::Potentiometer { .. } => tr("knob", "potenciômetro").to_owned(),
-        Kind::Capacitor { .. } | Kind::Electrolytic { .. } => "capacitor".to_owned(),
-        Kind::Transistor => "transistor".to_owned(),
-        Kind::TemperatureSensor { .. } => tr("temperature", "temperatura").to_owned(),
-        Kind::DistanceSensor { .. } => tr("distance", "distância").to_owned(),
-        Kind::MotionSensor { .. } => tr("motion", "movimento").to_owned(),
-        Kind::RgbLed => "RGB".to_owned(),
-        Kind::SevenSegment => "display".to_owned(),
-        Kind::Servo => "servo".to_owned(),
-        Kind::Motor => "motor".to_owned(),
-        Kind::Relay => tr("relay", "relé").to_owned(),
-        Kind::Lcd => "LCD".to_owned(),
-        Kind::Oled => "OLED".to_owned(),
-        Kind::Dht11 { .. } => "DHT11".to_owned(),
-        Kind::Dht22 { .. } => "DHT22".to_owned(),
-        Kind::ShiftRegister | Kind::Encoder { .. } | Kind::Keypad | Kind::Ws2812 => {
-            // Which of its legs says more than its name.
+    // The name a person gave it says more than what it is, and which of its
+    // legs it is more than either, where it has many alike.
+    let name = near.map(|n| {
+        let part = &parts[n];
+        let guide = &part.kind.package().guide;
+        let leg = || {
             let net = sim.built.net(from);
-            let legs = parts[n].legs.iter();
-            let leg = legs
-                .zip(parts[n].kind.legs())
-                .find(|leg| sim.built.net(*leg.0) == net);
-            let whole = match parts[n].kind {
-                Kind::ShiftRegister => "74HC595",
-                Kind::Keypad => tr("keypad", "teclado"),
-                Kind::Ws2812 => tr("strip", "fita"),
-                _ => "encoder",
-            };
-            leg.map_or(whole, |leg| leg.1).to_owned()
+            let mut legs = part.legs.iter().zip(part.kind.legs());
+            legs.find(|leg| sim.built.net(*leg.0) == net)
+                .map(|leg| *leg.1)
+        };
+        let whole = || match &guide.tag {
+            _ if guide.is_on_the_way => part.id.clone(),
+            Some(tag) => say(words_of(tag)).to_owned(),
+            None => describe(part.kind),
+        };
+        let leg = guide.tag_by_leg.then(leg).flatten().map(str::to_owned);
+        match &part.name {
+            Some(own) if guide.tag_by_leg => {
+                format!("{} {}", short(own, LETTERS), leg.unwrap_or_else(whole))
+            }
+            Some(own) => short(own, LETTERS),
+            None => leg.unwrap_or_else(whole),
         }
     });
-    // The name a person gave it says more than what it is.
-    let own = near.and_then(|n| Some((parts[n].name.as_deref()?, parts[n].kind)));
-    let name = match own {
-        Some((own, Kind::ShiftRegister | Kind::Encoder { .. } | Kind::Keypad | Kind::Ws2812)) => {
-            name.map(|leg| format!("{} {leg}", short(own, LETTERS)))
-        }
-        Some((own, _)) => Some(short(own, LETTERS)),
-        None => name,
-    };
     let words: Vec<String> = pin.map(pin_name).into_iter().chain(name).collect();
     (!words.is_empty()).then(|| words.join(" – "))
 }
 
 /// What a sensor feels, to be read over it on the bench.
 pub(crate) fn reading(kind: Kind) -> Option<String> {
-    Some(match kind {
-        Kind::LightSensor { light } => format!("{:.0}%", light * 100.0),
-        Kind::TemperatureSensor { celsius } => format!("{celsius:.0} °C"),
-        Kind::DistanceSensor { cm } => format!("{cm:.0} cm"),
-        Kind::Dht11 { celsius, humidity } => format!("{celsius:.0} °C · {humidity:.0}%"),
-        Kind::Dht22 { celsius, humidity } => format!("{celsius:.1} °C · {humidity:.1}%"),
-        Kind::MotionSensor { moving: true } => tr("someone there", "tem gente").to_owned(),
-        Kind::Potentiometer { turn, .. } => format!("{:.0}%", turn * 100.0),
-        Kind::Encoder { position } => format!("{position:+}"),
-        _ => return None,
-    })
+    let reading = kind.package().guide.reading.as_ref()?;
+    let is_on = |name: &String| {
+        let mut settings = kind.settings().into_iter();
+        settings.any(|(known, at)| known == name && at != 0.0)
+    };
+    let is_there = reading.when.as_ref().is_none_or(is_on);
+    is_there.then(|| kind.filled(say(words_of(&reading.says))))
 }
 
 /// Where a wire ends, in words: a hole, a pin, or a leg of a part.
@@ -290,277 +264,32 @@ pub(crate) fn written(line: &str) -> String {
 /// The current and the voltage of a part as a meter shows them: one with no
 /// sides to it has no sign either, whichever way round it sits.
 pub(crate) fn metered(kind: Kind, current: f64, volts: f64) -> (f64, f64) {
-    let is_the_same_both_ways = matches!(
-        kind,
-        Kind::Resistor { .. }
-            | Kind::Potentiometer { .. }
-            | Kind::Button
-            | Kind::Keypad
-            | Kind::PassiveBuzzer
-            | Kind::Switch { .. }
-            | Kind::LightSensor { .. }
-            | Kind::TemperatureSensor { .. }
-    );
-    if is_the_same_both_ways {
+    if kind.package().is_unsigned {
         (current.abs(), volts.abs())
     } else {
         (current, volts)
     }
 }
 
-fn part_now(n: usize, kind: Kind, sim: &Sim) -> Vec<(&'static str, String)> {
+/// What is read off a part now, in the lines its guide lists, and then what a
+/// meter shows of it.
+fn part_now(n: usize, kind: Kind, sim: &Sim) -> Vec<Line> {
     // As a meter reads them: a pin that flickers shows its average.
-    let current = sim.current(n);
-    let volts = sim.voltage(n);
-    let currents = sim.currents(n);
-    let moves = sim.built.moves(n);
-    let amps = |at: usize| quantity(currents.get(at).copied().unwrap_or(0.0), "A");
-    let yes = |is, on, off| if is { on } else { off };
-    let mut now = match kind {
-        Kind::Led { .. } => vec![(
-            tr("State", "Estado"),
-            yes(current > 1e-4, tr("lit", "aceso"), tr("off", "apagado")).to_owned(),
-        )],
-        Kind::Button => vec![(
-            tr("State", "Estado"),
-            yes(
-                sim.is_held(n),
-                tr("pressed", "apertado"),
-                tr("released", "solto"),
-            )
-            .to_owned(),
-        )],
-        Kind::Switch { closed } => vec![(
-            tr("State", "Estado"),
-            yes(closed, tr("on", "ligada"), tr("off", "desligada")).to_owned(),
-        )],
-        Kind::Buzzer => vec![(
-            tr("State", "Estado"),
-            yes(
-                current > LOUD,
-                tr("beeping", "apitando"),
-                tr("quiet", "quieto"),
-            )
-            .to_owned(),
-        )],
-        Kind::PassiveBuzzer => vec![(
-            tr("Note", "Nota"),
-            match sim.voice(n) {
-                Some(voice) => format!("{:.0} Hz", voice.hertz),
-                None => tr("quiet", "quieto").to_owned(),
-            },
-        )],
-        Kind::Relay => vec![(
-            tr("State", "Estado"),
-            yes(
-                moves.is_pulled,
-                tr("pulled: COM on NO", "acionado: COM no NO"),
-                tr("at rest: COM on NC", "solto: COM no NC"),
-            )
-            .to_owned(),
-        )],
-        Kind::Servo => vec![(tr("Angle", "Ângulo"), format!("{:.0}°", moves.angle))],
-        Kind::Lcd => {
-            let screen = sim.built.screen(n);
-            let [first, second] = screen.map(Screen::lines).unwrap_or_default();
-            let is_lit = screen.is_some_and(Screen::is_lit);
-            vec![
-                (tr("First line", "Primeira linha"), written(&first)),
-                (tr("Second line", "Segunda linha"), written(&second)),
-                (
-                    tr("Light", "Luz de fundo"),
-                    yes(is_lit, tr("on", "acesa"), tr("off", "apagada")).to_owned(),
-                ),
-            ]
-        }
-        Kind::Keypad => {
-            let keys = sim.built.keys(n).unwrap_or_default();
-            let names = |keys: Keys| {
-                let all: Vec<String> = keys.held().map(|k| Keys::NAMES[k].to_string()).collect();
-                all.join(" ")
-            };
-            let held = names(keys);
-            let mut now = vec![(
-                tr("Keys held", "Teclas apertadas"),
-                if held.is_empty() {
-                    tr("none", "nenhuma").to_owned()
-                } else {
-                    held
-                },
-            )];
-            if keys.read() != keys {
-                now.push((tr("A program reads", "O programa lê"), names(keys.read())));
-            }
-            now
-        }
-        Kind::Encoder { position } => {
-            let knob = sim.built.knob(n);
-            let at = knob.map_or(i64::from(position), Knob::click);
-            let is_turning = knob.is_some_and(Knob::is_turning);
-            let [a, b] = knob.map_or([false; 2], Knob::contacts);
-            let wire = |closed| yes(closed, tr("low", "em baixo"), tr("high", "em cima"));
-            vec![
-                (
-                    tr("Click", "Clique"),
-                    if is_turning {
-                        format!("{at:+} → {position:+}")
-                    } else {
-                        format!("{at:+}")
-                    },
-                ),
-                ("CLK", wire(a).to_owned()),
-                ("DT", wire(b).to_owned()),
-                (
-                    tr("Button", "Botão"),
-                    yes(
-                        sim.is_held(n),
-                        tr("pressed", "apertado"),
-                        tr("released", "solto"),
-                    )
-                    .to_owned(),
-                ),
-            ]
-        }
-        Kind::Dht11 { .. } | Kind::Dht22 { .. } => {
-            let (celsius, percent) = kind.tells().unwrap_or_default();
-            let tells = if matches!(kind, Kind::Dht11 { .. }) {
-                format!("{celsius:.0} °C, {percent:.0}%")
-            } else {
-                format!("{celsius:.1} °C, {percent:.1}%")
-            };
-            let asked = sim.built.asked(n);
-            let answered = asked.map_or(0, Asked::answered);
-            let refused = asked.map_or(0, |a| a.too_short() + a.too_soon());
-            let mut now = vec![
-                (tr("It tells", "Ele informa"), tells),
-                (tr("Answers given", "Respostas dadas"), answered.to_string()),
-            ];
-            if refused > 0 {
-                let why = tr("Asked wrong", "Perguntas erradas");
-                now.push((why, refused.to_string()));
-            }
-            now
-        }
-        Kind::Ws2812 => {
-            let Some(pixels) = sim.built.pixels(n) else {
-                return Vec::new();
-            };
-            let colors = pixels.colors();
-            let lit = colors.iter().filter(|color| **color != [0; 3]).count();
-            let mut now = vec![
-                (
-                    tr("Lights on", "Luzes acesas"),
-                    format!("{lit} {} {}", tr("of", "de"), colors.len()),
-                ),
-                (
-                    tr("Told to show", "Mandaram mostrar"),
-                    format!("{} ×", pixels.shows()),
-                ),
-            ];
-            if let Some(high) = pixels.stray() {
-                #[allow(clippy::cast_precision_loss)]
-                let us = high.as_ps() as f64 / 1e6;
-                let what = format!("{} ({us:.2} µs)", pixels.strays());
-                now.push((tr("Pulses off time", "Pulsos fora do tempo"), what));
-            }
-            let names = [
-                ["Light 1", "Luz 1"],
-                ["Light 2", "Luz 2"],
-                ["Light 3", "Luz 3"],
-                ["Light 4", "Luz 4"],
-                ["Light 5", "Luz 5"],
-                ["Light 6", "Luz 6"],
-                ["Light 7", "Luz 7"],
-                ["Light 8", "Luz 8"],
-            ];
-            for ([english, portuguese], [red, green, blue]) in names.into_iter().zip(colors) {
-                let color = format!("#{red:02x}{green:02x}{blue:02x}");
-                now.push((tr(english, portuguese), color));
-            }
-            now
-        }
-        Kind::Oled => {
-            let panel = sim.built.panel(n);
-            let is_on = panel.is_some_and(Panel::is_on);
-            let count = panel.map_or(0, Panel::count);
-            let level = panel.map_or(0.0, Panel::brightness);
-            vec![
-                (
-                    tr("Glass", "Tela"),
-                    yes(is_on, tr("on", "ligada"), tr("off", "desligada")).to_owned(),
-                ),
-                (
-                    tr("Dots lit", "Pontos acesos"),
-                    format!("{count} {} 8192", tr("of", "de")),
-                ),
-                (tr("Brightness", "Brilho"), format!("{:.0}%", level * 100.0)),
-            ]
-        }
-        Kind::Transistor => vec![
-            (tr("Into the base", "Na base"), amps(1)),
-            (tr("Collector", "Coletor"), amps(0)),
-            (tr("From C to E", "De C a E"), quantity(volts, "V")),
-        ],
-        Kind::ShiftRegister => {
-            let legs = &sim.opened.project.parts[n].legs;
-            let is_high = |name: &str| {
-                let leg = kind.legs().iter().position(|leg| *leg == name);
-                let net = leg.and_then(|leg| sim.built.net(legs[leg]));
-                let volts = net.and_then(|net| sim.built.bench.voltage(net));
-                volts.is_some_and(|v| v.0 > halfway(sim, legs))
-            };
-            let bits = |from: u8, to: u8| -> String {
-                let bit = |n: u8| if is_high(&format!("Q{n}")) { '1' } else { '0' };
-                (from..=to).rev().map(bit).collect()
-            };
-            let outputs = if is_high("OE") {
-                tr("let go by OE", "soltas pelo OE").to_owned()
-            } else {
-                format!("{} {}", bits(4, 7), bits(0, 3))
-            };
-            // What it takes for itself, and what it hands on to its outputs.
-            return vec![
-                (tr("Outputs Q7 to Q0", "Saídas Q7 a Q0"), outputs),
-                (
-                    tr("From the supply", "Da alimentação"),
-                    quantity(current, "A"),
-                ),
-                (tr("Supply", "Alimentação"), quantity(volts, "V")),
-            ];
-        }
-        Kind::RgbLed => vec![
-            (tr("Red", "Vermelho"), amps(0)),
-            (tr("Green", "Verde"), amps(1)),
-            (tr("Blue", "Azul"), amps(2)),
-        ],
-        Kind::Resistor { .. }
-        | Kind::Diode
-        | Kind::LightSensor { .. }
-        | Kind::Potentiometer { .. }
-        | Kind::TemperatureSensor { .. }
-        | Kind::DistanceSensor { .. }
-        | Kind::MotionSensor { .. }
-        | Kind::SevenSegment
-        | Kind::Motor => Vec::new(),
-        Kind::Capacitor { farads } | Kind::Electrolytic { farads } => {
-            let taken = current * volts.signum();
-            let state = if taken > STILL {
-                tr("filling", "enchendo")
-            } else if taken < -STILL {
-                tr("giving back", "devolvendo")
-            } else {
-                tr("at rest", "parado")
-            };
-            vec![
-                (tr("State", "Estado"), state.to_owned()),
-                (
-                    tr("Energy stored", "Energia guardada"),
-                    quantity(farads * volts * volts / 2.0, "J"),
-                ),
-            ]
-        }
-    };
-    if matches!(kind, Kind::Transistor | Kind::RgbLed) {
+    let (current, volts) = (sim.current(n), sim.voltage(n));
+    let reads = &kind.package().guide.now;
+    let mut now: Vec<Line> = reads
+        .iter()
+        .flat_map(|read| read_now(read, n, kind, sim))
+        .collect();
+    let has = |is: fn(&Now) -> bool| reads.iter().any(is);
+    if has(|read| matches!(read, Now::Amps { .. })) {
+        return now;
+    }
+    if has(|read| matches!(read, Now::Outputs { .. })) {
+        // What it takes for itself, and what it hands on to its outputs.
+        let from = tr("From the supply", "Da alimentação");
+        now.push((from, quantity(current, "A")));
+        now.push((tr("Supply", "Alimentação"), quantity(volts, "V")));
         return now;
     }
     let (current, volts) = metered(kind, current, volts);
@@ -570,16 +299,283 @@ fn part_now(n: usize, kind: Kind, sim: &Sim) -> Vec<(&'static str, String)> {
     now
 }
 
-/// Halfway between the ground and the supply of a shift register: a pin of
-/// it above that is high.
-fn halfway(sim: &Sim, legs: &[Terminal]) -> f64 {
-    let at = |leg: usize| {
-        let net = legs.get(leg).and_then(|leg| sim.built.net(*leg));
-        net.and_then(|net| sim.built.bench.voltage(net))
-            .map_or(0.0, |v| v.0)
+/// Something that is read, and what it is at.
+type Line = (&'static str, String);
+
+fn read_now(read: &'static Now, n: usize, kind: Kind, sim: &Sim) -> Vec<Line> {
+    let state = |is: &str| vec![(tr("State", "Estado"), is.to_owned())];
+    let is_held = || {
+        let held = tr("pressed", "apertado");
+        if sim.is_held(n) {
+            held
+        } else {
+            tr("released", "solto")
+        }
     };
-    // GND is its pin 8, and VCC its pin 16.
-    f64::midpoint(at(7), at(15))
+    match read {
+        Now::Lit if sim.current(n) > 1e-4 => state(tr("lit", "aceso")),
+        Now::Lit => state(tr("off", "apagado")),
+        Now::Pressed => state(is_held()),
+        Now::Set => {
+            let mut settings = kind.package().settings.iter().zip(kind.settings());
+            let set = settings.find_map(|(range, (_, at))| {
+                let [off, on] = range.ends()?;
+                Some(if at == 0.0 { off } else { on })
+            });
+            set.map_or_else(Vec::new, |set| state(&say(words_of(set)).to_lowercase()))
+        }
+        Now::Sounds => {
+            let least = kind.package().sounds_from();
+            let is_loud = least.is_some_and(|least| sim.current(n) > least);
+            state(if is_loud {
+                tr("beeping", "apitando")
+            } else {
+                tr("quiet", "quieto")
+            })
+        }
+        Now::Note => {
+            let hertz = |voice: Voice| format!("{:.0} Hz", voice.hertz);
+            let quiet = || tr("quiet", "quieto").to_owned();
+            vec![(tr("Note", "Nota"), sim.voice(n).map_or_else(quiet, hertz))]
+        }
+        Now::Pull { rest, pulled, .. } => {
+            let is_pulled = sim.built.moves(n).is_pulled;
+            state(say(words_of(if is_pulled { pulled } else { rest })))
+        }
+        Now::Angle => {
+            let angle = sim.built.moves(n).angle;
+            vec![(tr("Angle", "Ângulo"), format!("{angle:.0}°"))]
+        }
+        Now::Lines => lines_now(n, sim),
+        Now::Keys => keys_now(n, sim),
+        Now::Clicks => {
+            let mut now = clicks_now(n, kind, sim);
+            now.push((tr("Button", "Botão"), is_held().to_owned()));
+            now
+        }
+        Now::Answers { .. } => answers_now(n, kind, sim),
+        Now::Pixels => pixels_now(n, sim),
+        Now::Dots => dots_now(n, sim),
+        Now::Outputs { let_go_by } => {
+            let told = match outputs(sim, n, let_go_by) {
+                None => format!("{} {let_go_by}", tr("let go by", "soltas pelo")),
+                Some(bits) => bits,
+            };
+            vec![(tr("Outputs Q7 to Q0", "Saídas Q7 a Q0"), told)]
+        }
+        Now::Amps { branch, told, .. } => {
+            let amps = sim.currents(n).get(branch - 1).copied();
+            let amps = quantity(amps.unwrap_or(0.0), "A");
+            vec![(say(words_of(told)), amps)]
+        }
+        Now::Volts { told } => vec![(say(words_of(told)), quantity(sim.voltage(n), "V"))],
+        Now::Stored => stored_now(n, kind, sim),
+        Now::Speed | Now::Segments => Vec::new(),
+    }
+}
+
+fn lines_now(n: usize, sim: &Sim) -> Vec<Line> {
+    let screen = sim.built.screen(n);
+    let [first, second] = screen.map(Screen::lines).unwrap_or_default();
+    let is_lit = screen.is_some_and(Screen::is_lit);
+    let light = if is_lit {
+        tr("on", "acesa")
+    } else {
+        tr("off", "apagada")
+    };
+    vec![
+        (tr("First line", "Primeira linha"), written(&first)),
+        (tr("Second line", "Segunda linha"), written(&second)),
+        (tr("Light", "Luz de fundo"), light.to_owned()),
+    ]
+}
+
+fn keys_now(n: usize, sim: &Sim) -> Vec<Line> {
+    let keys = sim.built.keys(n).unwrap_or_default();
+    let names = |keys: Keys| {
+        let all: Vec<String> = keys.held().map(|k| Keys::NAMES[k].to_string()).collect();
+        all.join(" ")
+    };
+    let held = names(keys);
+    let mut now = vec![(
+        tr("Keys held", "Teclas apertadas"),
+        if held.is_empty() {
+            tr("none", "nenhuma").to_owned()
+        } else {
+            held
+        },
+    )];
+    if keys.read() != keys {
+        now.push((tr("A program reads", "O programa lê"), names(keys.read())));
+    }
+    now
+}
+
+/// What the clicks of a knob are set to go to, for one that is turned.
+pub(crate) fn turned_to(kind: Kind) -> i64 {
+    let mut settings = kind.package().settings.iter().zip(kind.settings());
+    let clicks = settings.find(|(range, _)| range.unit == Some(Unit::Clicks));
+    // It is a whole number, and not a large one.
+    #[allow(clippy::cast_possible_truncation)]
+    clicks.map_or(0, |(_, (_, at))| at as i64)
+}
+
+fn clicks_now(n: usize, kind: Kind, sim: &Sim) -> Vec<Line> {
+    let position = turned_to(kind);
+    let knob = sim.built.knob(n);
+    let at = knob.map_or(position, Knob::click);
+    let is_turning = knob.is_some_and(Knob::is_turning);
+    let [a, b] = knob.map_or([false; 2], Knob::contacts);
+    let wire = |is_closed| {
+        let low = tr("low", "em baixo");
+        let level = if is_closed {
+            low
+        } else {
+            tr("high", "em cima")
+        };
+        level.to_owned()
+    };
+    vec![
+        (
+            tr("Click", "Clique"),
+            if is_turning {
+                format!("{at:+} → {position:+}")
+            } else {
+                format!("{at:+}")
+            },
+        ),
+        ("CLK", wire(a)),
+        ("DT", wire(b)),
+    ]
+}
+
+fn answers_now(n: usize, kind: Kind, sim: &Sim) -> Vec<Line> {
+    let one = |range: &Range| {
+        let (digits, told) = (usize::from(range.decimals), kind.told(&range.name));
+        let unit = match range.unit {
+            Some(Unit::Celsius) => " °C",
+            Some(Unit::Percent) => "%",
+            _ => "",
+        };
+        format!("{:.digits$}{unit}", told.unwrap_or_default())
+    };
+    let tells: Vec<_> = kind.package().settings.iter().map(one).collect();
+    let asked = sim.built.asked(n);
+    let answered = asked.map_or(0, Asked::answered);
+    let refused = asked.map_or(0, |a| a.too_short() + a.too_soon());
+    let mut now = vec![
+        (tr("It tells", "Ele informa"), tells.join(", ")),
+        (tr("Answers given", "Respostas dadas"), answered.to_string()),
+    ];
+    if refused > 0 {
+        let why = tr("Asked wrong", "Perguntas erradas");
+        now.push((why, refused.to_string()));
+    }
+    now
+}
+
+fn pixels_now(n: usize, sim: &Sim) -> Vec<Line> {
+    let Some(pixels) = sim.built.pixels(n) else {
+        return Vec::new();
+    };
+    let colors = pixels.colors();
+    let lit = colors.iter().filter(|color| **color != [0; 3]).count();
+    let mut now = vec![
+        (
+            tr("Lights on", "Luzes acesas"),
+            format!("{lit} {} {}", tr("of", "de"), colors.len()),
+        ),
+        (
+            tr("Told to show", "Mandaram mostrar"),
+            format!("{} ×", pixels.shows()),
+        ),
+    ];
+    if let Some(high) = pixels.stray() {
+        #[allow(clippy::cast_precision_loss)]
+        let us = high.as_ps() as f64 / 1e6;
+        let what = format!("{} ({us:.2} µs)", pixels.strays());
+        now.push((tr("Pulses off time", "Pulsos fora do tempo"), what));
+    }
+    let names = [
+        ["Light 1", "Luz 1"],
+        ["Light 2", "Luz 2"],
+        ["Light 3", "Luz 3"],
+        ["Light 4", "Luz 4"],
+        ["Light 5", "Luz 5"],
+        ["Light 6", "Luz 6"],
+        ["Light 7", "Luz 7"],
+        ["Light 8", "Luz 8"],
+    ];
+    for ([english, portuguese], [red, green, blue]) in names.into_iter().zip(colors) {
+        let color = format!("#{red:02x}{green:02x}{blue:02x}");
+        now.push((tr(english, portuguese), color));
+    }
+    now
+}
+
+fn dots_now(n: usize, sim: &Sim) -> Vec<Line> {
+    let panel = sim.built.panel(n);
+    let is_on = panel.is_some_and(Panel::is_on);
+    let count = panel.map_or(0, Panel::count);
+    let level = panel.map_or(0.0, Panel::brightness);
+    let glass = if is_on {
+        tr("on", "ligada")
+    } else {
+        tr("off", "desligada")
+    };
+    vec![
+        (tr("Glass", "Tela"), glass.to_owned()),
+        (
+            tr("Dots lit", "Pontos acesos"),
+            format!("{count} {} 8192", tr("of", "de")),
+        ),
+        (tr("Brightness", "Brilho"), format!("{:.0}%", level * 100.0)),
+    ]
+}
+
+fn stored_now(n: usize, kind: Kind, sim: &Sim) -> Vec<Line> {
+    let volts = sim.voltage(n);
+    let taken = sim.current(n) * volts.signum();
+    let state = if taken > STILL {
+        tr("filling", "enchendo")
+    } else if taken < -STILL {
+        tr("giving back", "devolvendo")
+    } else {
+        tr("at rest", "parado")
+    };
+    let farads = kind.capacitance().unwrap_or_default();
+    let energy = quantity(farads * volts * volts / 2.0, "J");
+    vec![
+        (tr("State", "Estado"), state.to_owned()),
+        (tr("Energy stored", "Energia guardada"), energy),
+    ]
+}
+
+/// What the bits a part puts out are at, the last one first, and `None` while
+/// the leg that lets go of them does. A bit is high above halfway from the
+/// ground to the supply of the part.
+pub(crate) fn outputs(sim: &Sim, n: usize, let_go_by: &str) -> Option<String> {
+    let part = &sim.opened.project.parts[n];
+    let volts = |leg: usize| {
+        let net = part.legs.get(leg).and_then(|leg| sim.built.net(*leg));
+        let volts = net.and_then(|net| sim.built.bench.voltage(net));
+        volts.map_or(0.0, |volts| volts.0)
+    };
+    let names = part.kind.legs();
+    let named = |name: &str| names.iter().position(|leg| *leg == name).map_or(0.0, volts);
+    let half = f64::midpoint(named("GND"), named("VCC"));
+    if named(let_go_by) > half {
+        return None;
+    }
+    let bits = &part.kind.package().bits;
+    let mut told = String::new();
+    for (n, leg) in bits.iter().enumerate().rev() {
+        told.push(if volts(*leg) > half { '1' } else { '0' });
+        if n > 0 && n % 4 == 0 {
+            told.push(' ');
+        }
+    }
+    Some(told)
 }
 
 /// The voltage at a terminal, and the parts it reaches.
