@@ -90,7 +90,7 @@ pub enum Trouble {
     /// Legs that have to be joined to something, and are not.
     LooseLegs {
         /// Which, a bit for each in the order of [`Kind::legs`].
-        legs: u16,
+        legs: u64,
     },
     /// A part no wire reaches yet.
     Unjoined,
@@ -384,7 +384,7 @@ impl Search<'_> {
         if missing.is_empty() {
             return false;
         }
-        let legs = missing.iter().fold(0_u16, |all, leg| all | 1_u16 << *leg);
+        let legs = missing.iter().fold(0_u64, |all, leg| all | 1_u64 << *leg);
         let all = self.legs_of(part);
         let at = missing.iter().filter_map(|leg| all.get(*leg).copied());
         let at = at.collect();
@@ -790,7 +790,7 @@ impl Search<'_> {
         }
         // What it is left to chance by: a contact that opens.
         let contacts = wiring.ways.iter().filter(|way| way.how == How::Contact);
-        let contact = contacts.filter_map(|way| {
+        let contacts = contacts.filter_map(|way| {
             let beyond = match (near.contains(&way.from), near.contains(&way.to)) {
                 (true, false) => way.to,
                 (false, true) => way.from,
@@ -798,13 +798,41 @@ impl Search<'_> {
             };
             let far = wiring.reach(beyond, holds, passes);
             let to_ground = far.contains(&wiring.ground);
-            (to_ground || far.contains(&wiring.five)).then_some((way.part, to_ground))
+            (to_ground || far.contains(&wiring.five)).then_some((way, to_ground))
         });
+        let contacts: Vec<(&Way, bool)> = contacts.collect();
+        // Of a part that takes one leg to either of two others, one contact
+        // closes as the other opens: with both at something, it holds the pin.
+        let is_held = contacts.iter().any(|(way, _)| {
+            let own = contacts.iter().filter(|(other, _)| other.part == way.part);
+            let own: Vec<usize> = own.map(|(other, _)| other.branch).collect();
+            self.takes_turns(way.part, &own)
+        });
+        if is_held {
+            return;
+        }
+        let contact = contacts
+            .iter()
+            .map(|(way, to_ground)| (way.part, *to_ground));
         let (trouble, parts) = match contact.min_by_key(|(part, to_ground)| (!to_ground, *part)) {
             Some((part, to_ground)) => (Trouble::NoPull { pin, to_ground }, vec![part]),
             None => (Trouble::Floating { pin }, others),
         };
         self.add(Severity::Fails, trouble, parts, vec![pin]);
+    }
+
+    /// Whether one of these two contacts of a part closes as the other opens:
+    /// they share a leg, and as the part is, one of them is closed.
+    fn takes_turns(&self, part: usize, contacts: &[usize]) -> bool {
+        let [one, other] = contacts else {
+            return false;
+        };
+        let kind = self.wiring.project.parts[part].kind;
+        let (package, settings) = (kind.package(), kind.settings());
+        let ends = [one, other].map(|n| package.ends[*n]);
+        let [(a, b), (c, d)] = ends;
+        let is_closed = |n: &usize| package.branches[*n].closed.holds(&settings);
+        (a == c || a == d || b == c || b == d) && is_closed(one) != is_closed(other)
     }
 
     /// What was measured over a limit, where what makes it so was not found

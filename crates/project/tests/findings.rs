@@ -541,6 +541,27 @@ fn a_button_with_nothing_to_hold_its_pin_is_told_when_the_program_reads_it() {
 }
 
 #[test]
+fn a_contact_that_closes_as_the_other_opens_holds_its_pin() {
+    let pin = Terminal::Digital(2);
+    let wires = [
+        ["5V", "K1.S1"],
+        ["GND", "K1.S2"],
+        ["D2", "K1.COM"],
+        ["K1.NC", "GND"],
+        ["K1.NO", "5V"],
+    ];
+    let relay = [("K1", Kind::ours("relay"))];
+    let both = table(&relay, &wires);
+    is_right(&both, Some(&ran(&both, &[reads(2)], 5)));
+
+    // With one of the two at nothing, it is a contact like any other.
+    let one = table(&relay, &wires[..4]);
+    let found = only(&one, Some(&ran(&one, &[reads(2)], 5)));
+    let to_ground = true;
+    assert_eq!(found.trouble, Trouble::NoPull { pin, to_ground });
+}
+
+#[test]
 fn a_pin_that_is_read_and_goes_nowhere_floats() {
     let to = |far: &str| table(&[("R1", ohms(1e3))], &[["D2", "R1.1"], ["R1.2", far]]);
     let project = to("D3");
