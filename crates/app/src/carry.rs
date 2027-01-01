@@ -280,11 +280,16 @@ impl App {
 
     fn put(&mut self, opened: Opened) -> bool {
         self.trail_change(&opened.project);
+        let board = self.sim.opened.project.board;
         if let Err(error) = self.sim.open(opened) {
             self.tell(&error);
             return false;
         }
         self.settle();
+        if self.sim.opened.project.board != board {
+            // It is another bench, and not where the eye was.
+            self.see_all();
+        }
         true
     }
 

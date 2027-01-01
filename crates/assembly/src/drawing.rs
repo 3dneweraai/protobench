@@ -3,10 +3,13 @@
 
 use std::{collections::BTreeMap, fmt::Write as _};
 
-use protobench_library::drawing::{Case, Color, Drawn, Rgb};
-use protobench_project::{COLUMNS, Kind, Part, Terminal, bands};
+use protobench_library::{
+    PieceKind,
+    drawing::{Case, Color, Drawn, Rgb},
+};
+use protobench_project::{Board, COLUMNS, Kind, Part, Terminal, bands};
 
-use crate::{Assembly, What};
+use crate::{Assembly, What, words::corners};
 
 /// Between one hole and the next.
 const PITCH: f64 = 2.54;
@@ -300,7 +303,9 @@ impl<'a> Table<'a> {
         const APART: f64 = 6.0;
         let mut ends = BTreeMap::new();
         let mut cases = Vec::new();
-        let [mut x, mut y] = [0.0, DESK];
+        // Under the boards: with none beside it, the breadboard alone.
+        let left = left_of(assembly.project().board);
+        let [mut x, mut y] = [left, DESK];
         for part in &assembly.project().parts {
             if !part.is_loose() {
                 cases.push(None);
@@ -310,8 +315,8 @@ impl<'a> Table<'a> {
             let apart = PITCH * 2.4;
             let count = u32::try_from(part.legs.len()).unwrap_or(1);
             let wide = (f64::from(count) * apart + 3.0).max(24.0);
-            if x > 0.0 && x + wide > EDGE {
-                (x, y) = (0.0, y + DEEP + 12.0);
+            if x > left && x + wide > EDGE {
+                (x, y) = (left, y + DEEP + 12.0);
             }
             let first = x + (wide - f64::from(count.saturating_sub(1)) * apart) / 2.0;
             let mut at = first;
@@ -341,7 +346,10 @@ impl<'a> Table<'a> {
                 column: c,
             } => [column(c), rail(top, plus)],
             loose @ Terminal::Loose(_) => self.ends.get(&loose).copied().unwrap_or([0.0, DESK]),
-            pin => on_board(pin),
+            pin => match self.assembly.project().board.seat(pin) {
+                Some(hole) => self.at(hole),
+                None => on_board(pin),
+            },
         }
     }
 
@@ -362,10 +370,12 @@ impl<'a> Table<'a> {
             from: BREADBOARD,
             to: [EDGE, BREADBOARD[1] + BREADBOARD_SIZE[1]],
         };
-        let mut all = board;
-        if self.assembly.project().breadboard {
-            all = all.and(breadboard);
-        }
+        let project = self.assembly.project();
+        let all = match standing(project.board) {
+            Some(board) => breadboard.and(board),
+            None if project.breadboard => board.and(breadboard),
+            None => board,
+        };
         let cases = self.cases.iter().flatten();
         cases.fold(all, |all, case| all.and(*case)).grown(3.0)
     }
@@ -384,6 +394,7 @@ impl<'a> Table<'a> {
                 let wire = self.assembly.project().wires.get(n)?;
                 Area::around([self.at(wire.from), self.at(wire.to)])
             }
+            What::Board => standing(self.assembly.project().board),
             _ => None,
         }
     }
@@ -392,6 +403,39 @@ impl<'a> Table<'a> {
     fn reach(&self, n: usize) -> f64 {
         let part = self.assembly.project().parts.get(n);
         part.map_or(2.0, |part| part.kind.package().drawing.above.reach)
+    }
+
+    /// A board that stands on the breadboard, over the holes its pins are in.
+    fn standing(pen: &mut Pen, board: Board, body: Area) {
+        pen.rect(body, 0.8, "#12454f", "#0b2e35");
+        let [x, y] = body.middle();
+        for piece in &board.package().pieces {
+            let fill = match piece.is {
+                PieceKind::Usb => "#c6c8cc",
+                PieceKind::Chip | PieceKind::Programming => "#1d1e20",
+                PieceKind::Reset => "#e9e6df",
+                _ => continue,
+            };
+            // The front is where the person is, and down on the picture.
+            let at = [x + piece.at[0], y + piece.at[2]];
+            let half = [piece.room[0], piece.room[2]];
+            let area = Area {
+                from: [at[0] - half[0], at[1] - half[1]],
+                to: [at[0] + half[0], at[1] + half[1]],
+            };
+            pen.rect(area, 0.4, fill, "#55565b");
+        }
+        for (pin, hole) in board.stands_in() {
+            let Terminal::Hole { row: r, column: c } = hole else {
+                continue;
+            };
+            let at = [column(c), row(r)];
+            pen.circle(at, 0.75, "#d2a855", "none", 0.0);
+            // On the side of the middle, as it is printed.
+            let inward = if at[1] < y { 1.9 } else { -1.9 };
+            let size = if pin.print.len() > 2 { 1.05 } else { 1.3 };
+            pen.words([at[0], at[1] + inward], size, "#ffffff", true, &pin.print);
+        }
     }
 
     fn board(pen: &mut Pen) {
@@ -704,13 +748,21 @@ impl<'a> Table<'a> {
         pen.path(&path, ink(&wire.color), 1.15);
     }
 
+    /// Where the plug of the cable ends, and how high up.
+    fn socket(&self) -> Point {
+        let board = self.assembly.project().board;
+        standing(board).map_or([-5.0, 15.4], |body| [body.from[0], body.middle()[1]])
+    }
+
     /// The cable, in its socket.
-    fn cable(pen: &mut Pen) {
+    fn cable(&self, pen: &mut Pen) {
+        let [x, y] = self.socket();
         let plug = Area {
-            from: [-13.0, 11.0],
-            to: [-5.0, 19.8],
+            from: [x - 8.0, y - 4.4],
+            to: [x, y + 4.4],
         };
-        pen.path("M-13 15.4H-24", "#3b3d42", 3.0);
+        let [from, to, high] = [x - 8.0, x - 19.0, y].map(number);
+        pen.path(&format!("M{from} {high}H{to}"), "#3b3d42", 3.0);
         pen.rect(plug, 0.8, "#3b3d42", "#1c1d20");
     }
 
@@ -720,7 +772,7 @@ impl<'a> Table<'a> {
         let near = what.and_then(|what| self.area(what));
         near.map_or_else(
             || match what {
-                Some(What::Cable) => whole.with([-22.0, 0.0]).framed(),
+                Some(What::Cable) => whole.with([self.socket()[0] - 17.0, 0.0]).framed(),
                 _ => whole.framed(),
             },
             // The names around it have to fit.
@@ -751,6 +803,10 @@ impl<'a> Table<'a> {
                         places.push((self.at(end), self.end_name(end)));
                     }
                 }
+            }
+            What::Board => {
+                let corners = corners(self.assembly.project().board).into_iter();
+                places.extend(corners.map(|(_, hole)| (self.at(hole), short(hole))));
             }
             _ => {}
         }
@@ -836,12 +892,39 @@ fn short(at: Terminal) -> String {
     }
 }
 
+/// Where a board that stands on the breadboard is over it.
+fn standing(board: Board) -> Option<Area> {
+    let holes = board.stands_in().filter_map(|(_, hole)| match hole {
+        Terminal::Hole { row: r, column: c } => Some([column(c), row(r)]),
+        _ => None,
+    });
+    let [x, y] = Area::around(holes)?.middle();
+    // In mils, as wide as it is.
+    let half = board.package().size.map(|side| f64::from(side) * 0.0127);
+    Some(Area {
+        from: [x - half[0], y - half[1]],
+        to: [x + half[0], y + half[1]],
+    })
+}
+
+/// Where the table begins, on the left.
+fn left_of(board: Board) -> f64 {
+    if board.is_on_breadboard() {
+        BREADBOARD[0]
+    } else {
+        0.0
+    }
+}
+
 /// The marks that every picture has the boards from, for a page with many of
 /// them to have each only once.
-pub(crate) fn boards() -> String {
+pub(crate) fn boards(board: Board) -> String {
     let mut pen = Pen::default();
-    pen.put("<g id=\"uno\">");
-    Table::board(&mut pen);
+    pen.put("<g id=\"board\">");
+    match standing(board) {
+        Some(body) => Table::standing(&mut pen, board, body),
+        None => Table::board(&mut pen),
+    }
     pen.put("</g><g id=\"breadboard\">");
     Table::breadboard(&mut pen);
     pen.put("</g>");
@@ -854,7 +937,7 @@ impl Assembly {
     /// what goes in now is whole, with the name of each place it goes to. Past
     /// the last step, it is all of it.
     pub fn drawing(&self, at: usize) -> String {
-        self.picture(at, &boards())
+        self.picture(at, &boards(self.project().board))
     }
 
     /// The same, with the boards from `boards`, or from elsewhere on the page
@@ -883,7 +966,7 @@ impl Assembly {
         // The boards are what all else is found by, and never faint.
         for what in before.iter().copied().chain(now) {
             match what {
-                What::Board => pen.put("<use href=\"#uno\"/>"),
+                What::Board => pen.put("<use href=\"#board\"/>"),
                 What::Breadboard => pen.put("<use href=\"#breadboard\"/>"),
                 _ => {}
             }
@@ -909,7 +992,7 @@ impl Assembly {
         match now {
             Some(What::Part(n)) => table.part(&mut pen, n),
             Some(What::Wire(n)) => table.wire(&mut pen, n, true),
-            Some(What::Cable) | None => Table::cable(&mut pen),
+            Some(What::Cable) | None => table.cable(&mut pen),
             _ => {}
         }
         if let Some(what) = now {

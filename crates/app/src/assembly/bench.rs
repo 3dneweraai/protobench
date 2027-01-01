@@ -3,7 +3,7 @@
 
 use eframe::egui::{Color32, Pos2, Rect, Shape, Stroke, Ui, vec2};
 use protobench_assembly::{Assembly, Step, What};
-use protobench_project::Terminal;
+use protobench_project::{Part, Terminal};
 use protobench_view::{Body, Camera, Thing};
 
 use super::panel::{Guide, room};
@@ -37,24 +37,36 @@ pub(super) fn thing(step: Step) -> Thing {
 /// What does not show at the step of that number: what comes after it.
 pub(super) fn not_yet(assembly: &Assembly, at: usize) -> Vec<Thing> {
     let after = assembly.steps().iter().skip(at + 1);
-    let after = after.filter(|step| !matches!(step.what, What::Board | What::Cable));
+    // A board beside the breadboard is where all is seen from: it always shows.
+    let stands = assembly.project().board.is_on_breadboard();
+    let after = after.filter(|step| match step.what {
+        What::Board => stands,
+        What::Cable => false,
+        _ => true,
+    });
     after.map(|step| thing(*step)).collect()
 }
 
 /// Whether something of what is built before the step of that number gets to a
 /// pin that a real board feels. Pins 0 and 1 carry the talk with it.
 pub(super) fn is_felt(assembly: &Assembly, at: usize) -> bool {
-    let is_felt = |end: Terminal| match end {
+    let project = assembly.project();
+    let is_felt = |end: Terminal| match project.board.pin_by(end).unwrap_or(end) {
         Terminal::Digital(n) => n > 1,
         Terminal::Analog(_) => true,
         _ => false,
     };
     let done = assembly.steps().iter().take(at);
-    let mut wires = done.filter_map(|step| match step.what {
-        What::Wire(n) => assembly.project().wires.get(n),
-        _ => None,
+    // A leg goes straight to a pin of a board that stands on the breadboard.
+    let mut ends = done.flat_map(|step| match step.what {
+        What::Wire(n) => {
+            let wire = project.wires.get(n);
+            wire.map_or_else(Vec::new, |wire| vec![wire.from, wire.to])
+        }
+        What::Part(n) => project.parts.get(n).map_or_else(Vec::new, Part::holes),
+        _ => Vec::new(),
     });
-    wires.any(|wire| is_felt(wire.from) || is_felt(wire.to))
+    ends.any(is_felt)
 }
 
 /// Where a step puts something: which leg goes there, if it matters, and the
@@ -121,7 +133,7 @@ impl App {
         if let What::Wire(n) = step.what {
             points.extend(scene.wire_path(n).unwrap_or_default());
         }
-        if step.what == What::Breadboard {
+        if step.what == What::Breadboard && !self.sim.opened.project.board.is_on_breadboard() {
             // It goes beside the board, which is seen with it.
             let board = scene.body(Thing::Board);
             points.extend(board.into_iter().flat_map(|body| [body.min, body.max]));

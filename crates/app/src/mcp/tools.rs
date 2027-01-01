@@ -70,6 +70,13 @@ const TOOLS: &[Tool] = &[
                         is, or as the file.",
         ),
         Takes::new(
+            "board",
+            Given::OneOf(&["uno", "nano"]),
+            "The board it is on. Left out, the one the project has, or an Uno. Told another with \
+             no `parts`, the circuit in the file goes to it as it is joined, placed and wired \
+             again; with `parts` that have `legs`, those holes have to be free on it.",
+        ),
+        Takes::new(
             "parts",
             Given::Objects,
             "Each {\"id\": \"R1\", \"kind\": \"resistor\", \
@@ -114,7 +121,8 @@ const TOOLS: &[Tool] = &[
             "layout",
             Given::OneOf(&["breadboard", "loose"]),
             "Where parts with no `legs` go: in a breadboard (the \
-                            default), or loose on the desk with wires from leg to leg.",
+                            default), or loose on the desk with wires from leg to leg. With a Nano, which stands \
+             on it, always in the breadboard.",
         ),
         Takes::new(
             "notes",

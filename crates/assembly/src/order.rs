@@ -6,10 +6,16 @@ use crate::{Stage, Step, What};
 
 /// The steps of a project that is as it is built.
 pub(crate) fn steps(project: &Project) -> Vec<Step> {
-    let boards = Some(What::Board)
-        .into_iter()
-        .chain(project.uses_breadboard().then_some(What::Breadboard));
+    // What stands on the other goes after it.
+    let boards = if project.board.is_on_breadboard() {
+        vec![What::Breadboard, What::Board]
+    } else if project.uses_breadboard() {
+        vec![What::Board, What::Breadboard]
+    } else {
+        vec![What::Board]
+    };
     let mut steps: Vec<Step> = boards
+        .into_iter()
         .map(|what| Step {
             stage: Stage::Boards,
             what,
@@ -48,7 +54,9 @@ pub(crate) fn steps(project: &Project) -> Vec<Step> {
         let ends = [wire.from, wire.to];
         // What reaches the board comes last of its stage: until the wire of
         // the 5V pin is in, nothing on the breadboard can have power.
-        let reaches = ends.iter().any(|end| end.is_on_board());
+        let board = project.board;
+        let reaches = |end: &Terminal| end.is_on_board() || board.pin_by(*end).is_some();
+        let reaches = ends.iter().any(reaches);
         // The wires of one display are done together.
         let of_part = project.parts.iter().position(|part| {
             part.legs
@@ -86,11 +94,11 @@ fn place(at: Terminal) -> (u8, u8) {
         Terminal::Rail { column, .. } => (column, 10),
         // The pins, in the order they are numbered.
         Terminal::Digital(n) => (100 + n, 0),
-        Terminal::Analog(n) => (120 + n, 0),
-        Terminal::Ground | Terminal::GroundAlso(_) => (130, 0),
-        Terminal::Five => (131, 0),
-        Terminal::Three => (132, 0),
-        Terminal::Loose(n) => (133, u8::try_from(n).unwrap_or(u8::MAX)),
+        Terminal::Analog(n) => (180 + n, 0),
+        Terminal::Ground | Terminal::GroundAlso(_) => (200, 0),
+        Terminal::Five => (201, 0),
+        Terminal::Three => (202, 0),
+        Terminal::Loose(n) => (203, u8::try_from(n).unwrap_or(u8::MAX)),
     }
 }
 
