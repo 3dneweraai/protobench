@@ -68,7 +68,7 @@ fn way(thing: Thing, sim: &Sim) -> Option<Vec<String>> {
 pub(crate) fn pin_name(pin: Terminal) -> String {
     match pin {
         Terminal::Ground | Terminal::GroundAlso(_) => "GND".to_owned(),
-        Terminal::Five => "5V".to_owned(),
+        Terminal::Five | Terminal::FiveAlso(_) => "5V".to_owned(),
         other => other.to_string(),
     }
 }
@@ -175,6 +175,7 @@ pub(crate) fn name(thing: Thing, sim: &Sim) -> String {
         Thing::Pin(at) | Thing::Hole(at) => points::told(at, sim),
         Thing::OtherPin(name) => other_pin(name).to_owned(),
         Thing::Board => board_name(project.board).to_owned(),
+        Thing::Chip => of_chip(project.board, fixed(thing).0),
         _ => fixed(thing).0.to_owned(),
     }
 }
@@ -235,7 +236,7 @@ pub(crate) fn explain(thing: Thing, sim: &Sim) -> Explanation {
                 tr("Running for", "Rodando há"),
                 format!("{:.2} s", sim.seconds()),
             )];
-            (fixed(thing).1.to_owned(), now)
+            (of_chip(project.board, fixed(thing).1), now)
         }
         _ => (fixed(thing).1.to_owned(), Vec::new()),
     };
@@ -672,7 +673,7 @@ fn about_pin(board: Board, pin: Terminal) -> String {
             )
             .to_owned();
         }
-        Terminal::Five => {
+        Terminal::Five | Terminal::FiveAlso(_) => {
             return tr(
                 "5 V all the time, to power what you plug in. Joined straight to GND, it is a \
                  short circuit.",
@@ -855,18 +856,28 @@ fn about_hole(hole: Terminal) -> String {
     }
 }
 
+/// What is told of the chip of a board, with its name and how much it holds.
+fn of_chip(board: Board, words: &str) -> String {
+    let chip = board.chip();
+    let name = crate::board::way_to(board).chip.to_string();
+    words
+        .replace("{chip}", &name)
+        .replace("{flash}", &(chip.flash() / 1024).to_string())
+        .replace("{ram}", &(chip.ram().len() / 1024).to_string())
+}
+
 /// The name and the explanation of what is always on the desk.
 fn fixed(thing: Thing) -> (&'static str, &'static str) {
     match thing {
         Thing::Chip => (
-            tr("ATmega328P microcontroller", "Microcontrolador ATmega328P"),
+            tr("{chip} microcontroller", "Microcontrolador {chip}"),
             tr(
                 "The brain. It runs your program, about 16 million steps a second, reading and \
-                 driving the pins. It holds 32 KB of program and 2 KB of memory. Here it runs the \
-                 same compiled program a real one would.",
+                 driving the pins. It holds {flash} KB of program and {ram} KB of memory. Here it \
+                 runs the same compiled program a real one would.",
                 "O cérebro. Roda o seu programa, uns 16 milhões de passos por segundo, lendo e \
-                 acionando os pinos. Guarda 32 KB de programa e 2 KB de memória. Aqui ele roda o \
-                 mesmo programa compilado que rodaria num de verdade.",
+                 acionando os pinos. Guarda {flash} KB de programa e {ram} KB de memória. Aqui ele \
+                 roda o mesmo programa compilado que rodaria num de verdade.",
             ),
         ),
         Thing::Breadboard => (
@@ -1105,7 +1116,6 @@ fn tiny(n: usize) -> (&'static str, &'static str) {
 #[cfg(test)]
 pub(crate) mod tests {
     use protobench_contracts::Span;
-    use protobench_project::Board;
 
     use super::*;
     use crate::Opened;

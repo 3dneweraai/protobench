@@ -173,15 +173,21 @@ fn seat(board: &protobench_library::Board, front: char) -> Result<Seat, String> 
     Ok(seat)
 }
 
+/// Those that are on the bench and nobody is offered yet, for something of
+/// them is missing elsewhere: how each is assembled, drawn as a schematic, and
+/// given a program.
+const COMING: [&str; 1] = ["mega"];
+
 impl Board {
     /// The board with this name, such as `uno`.
     pub fn named(id: &str) -> Option<Self> {
         OUR_BOARDS.iter().position(|one| *one == id).map(Self)
     }
 
-    /// Every board there is.
+    /// Every board a project can be made for.
     pub fn all() -> impl Iterator<Item = Self> {
-        (0..OUR_BOARDS.len()).map(Self)
+        let all = (0..OUR_BOARDS.len()).map(Self);
+        all.filter(|board| !COMING.contains(&board.id()))
     }
 
     /// Its name in a project, such as `uno`.
@@ -363,7 +369,8 @@ impl<'de> Deserialize<'de> for Board {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let id = String::deserialize(deserializer)?;
         Self::named(&id).ok_or_else(|| {
-            let all = OUR_BOARDS.join(", ");
+            let all: Vec<&str> = Self::all().map(Self::id).collect();
+            let all = all.join(", ");
             de::Error::custom(format!("no board is called {id:?}: there are {all}"))
         })
     }
@@ -441,6 +448,11 @@ mod tests {
         let last = |id| Board::named(id).unwrap().last_analog();
         assert_eq!([last("uno"), last("nano")], ["A5", "A7"].map(at));
         assert_eq!(Board::named("due"), None);
+        // One that is coming is found by its name, and is offered to nobody.
+        for id in COMING {
+            let board = Board::named(id).unwrap();
+            assert!(Board::all().all(|offered| offered != board), "{id}");
+        }
         assert_eq!(Board::default().id(), "uno");
     }
 
@@ -471,6 +483,40 @@ mod tests {
         assert_eq!(uno.listens(), Terminal::Digital(0));
         assert_eq!(uno.clock().0.get(), 16_000_000);
         assert_eq!(uno.supply(), (Volt(5.0), Ohm(0.05)));
+    }
+
+    #[test]
+    fn a_mega_has_each_of_its_pins() {
+        let mega = Board::named("mega").unwrap();
+        assert_eq!((mega.chip(), mega.flash()), (Model::Atmega2560, 253_952));
+        assert_eq!(mega.pins().len(), 54 + 16);
+        for (name, port, bit) in [
+            ("D0", 'E', 0),
+            ("D4", 'G', 5),
+            ("D13", 'B', 7),
+            ("D21", 'D', 0),
+            ("D44", 'L', 5),
+            ("D53", 'B', 0),
+            ("A7", 'F', 7),
+            ("A15", 'K', 7),
+        ] {
+            let pin = mega.chip().pin(port, bit).unwrap();
+            assert_eq!(mega.chip_pin(at(name)), Some(pin), "{name}");
+            assert_eq!(mega.at(pin), Some(at(name)), "{name}");
+        }
+        for (one, other) in [("5V", "5V3"), ("GND", "GND5")] {
+            assert!(mega.has(at(one)) && mega.has(at(other)));
+            assert!(at(one).is_joined_to(at(other)), "joined inside the board");
+        }
+        assert!(!at("5V").is_joined_to(at("GND")));
+        assert!(!mega.is_on_breadboard() && !mega.has(at("5V4")));
+        // The two rows at its right go up, an odd pin beside each even one.
+        let place = |name| mega.package().pin(name).unwrap().at;
+        assert_eq!(
+            (place("D22"), place("D23")),
+            ([3_700, 1_900], [3_800, 1_900])
+        );
+        assert_eq!((place("D52"), place("D53")), ([3_700, 400], [3_800, 400]));
     }
 
     #[test]

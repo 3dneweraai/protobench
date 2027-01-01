@@ -10,7 +10,7 @@
 use protobench_project::{
     COLUMNS, Facts, Finding, Kind, Part, Pick, Project, Severity, Terminal, Trouble, Wire, findings,
 };
-use protobench_view::{Body, Ghost, Scene};
+use protobench_view::{Body, Ghost, Scene, place_on};
 
 use crate::facing::tied;
 
@@ -347,7 +347,7 @@ fn plugged(
 ) -> Option<(Project, usize)> {
     let legs = vec![near, far];
     project.allows(&legs, None).ok()?;
-    if Ghost::new(kind, &legs, true, &[]).is_inside(bodies) {
+    if Ghost::on(project.board, kind, &legs, true, &[]).is_inside(bodies) {
         return None;
     }
     let part = project.add_part(kind, legs);
@@ -419,8 +419,8 @@ fn free_hole(
         }
         _ => return None,
     };
-    let to = protobench_view::place(like);
-    let far = |at: &Terminal| protobench_view::place(*at).distance(to);
+    let to = place_on(project.board, like);
+    let far = |at: &Terminal| place_on(project.board, *at).distance(to);
     all.sort_by(|a, b| far(a).total_cmp(&far(b)));
     all.into_iter()
         .find(|at| !but.contains(at) && project.allows(&[*at], None).is_ok())
@@ -429,20 +429,12 @@ fn free_hole(
 /// Where a wire can be plugged for the supply: the nearest free hole that has
 /// it, or else a pin of the board, or a loose leg.
 fn port(project: &Project, fed: &[Terminal], supply: Terminal, to: Terminal) -> Option<Terminal> {
-    let place = protobench_view::place(to);
+    let place = place_on(project.board, to);
     let holes = fed.iter().filter_map(|at| free_hole(project, *at, to, &[]));
-    let far = |at: &Terminal| protobench_view::place(*at).distance(place);
+    let far = |at: &Terminal| place_on(project.board, *at).distance(place);
     let near = holes.min_by(|a, b| far(a).total_cmp(&far(b)));
-    let pins: &[Terminal] = if supply == Terminal::Five {
-        &[Terminal::Five]
-    } else {
-        &[
-            Terminal::Ground,
-            Terminal::GroundAlso(2),
-            Terminal::GroundAlso(3),
-        ]
-    };
-    let mut pins = pins.iter().copied();
+    let all = project.board.takes().iter().copied();
+    let mut pins = all.filter(|pin| pin.strip() == supply.strip());
     near.or_else(|| pins.find(|pin| project.allows(&[*pin], None).is_ok()))
         .or_else(|| {
             let mut fed = fed.iter().copied();

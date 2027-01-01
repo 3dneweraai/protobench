@@ -339,13 +339,28 @@ impl Sheet<'_> {
         }
         let first = outline.tips.iter().find(|tip| tip.of == Some(ground))?;
         let first = on(first.at);
-        let mut last = first;
-        for tip in &outline.tips {
-            if let Some(PinOf::Board(Terminal::GroundAlso(_))) = tip.of {
-                let at = on(tip.at);
-                body.line(at, first);
-                last = last.max(at);
+        let more = outline.tips.iter().filter_map(|tip| match tip.of {
+            Some(PinOf::Board(Terminal::GroundAlso(_))) => Some(on(tip.at)),
+            _ => None,
+        });
+        let more: Vec<Spot> = more.collect();
+        let last = more.iter().copied().fold(first, Spot::max);
+        for at in &more {
+            // Each to the next one on the way to the first: a wire that went by
+            // over a pin would not be joined to it.
+            let between = more.iter().filter(|next| {
+                let [low, high] = [*at.min(&first), *at.max(&first)];
+                low < **next && **next < high
+            });
+            let next = if *at < first {
+                between.min().copied()
+            } else {
+                between.max().copied()
+            };
+            if next.is_some_and(|next| next != last) {
+                body.dots.extend(next);
             }
+            body.line(*at, next.unwrap_or(first));
         }
         let end = (last.0 + 5, last.1);
         body.line(last, end);
@@ -557,6 +572,17 @@ impl Sheet<'_> {
             if pins.len() > 1 {
                 nets.push((self.name_of(n, net.kind, &pins), pins));
             }
+        }
+        // A board with its 5 V at more than one pin has them joined inside, and
+        // they are a net with nothing else on it too.
+        let five = parts::board_pins(self.project.board, Terminal::Five);
+        let is_used = self.netlist.of_terminal(Terminal::Five).is_some();
+        if !is_used && five.len() > 1 {
+            let pins = five.into_iter();
+            let pins = pins.filter_map(|pin| Joined::of(look::BOARD, &self.kit.board.1, pin));
+            let pins: Vec<Joined> = pins.collect();
+            let name = pins.first().map(|pin| pin.net_name("unconnected"));
+            nets.push((name.unwrap_or_default(), pins));
         }
         nets
     }

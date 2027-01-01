@@ -577,6 +577,10 @@ fn a_circuit_that_is_not_safe_is_refused() {
     let part = project.add_part(Kind::ours("button"), vec![at("a24"), at("a27")]);
     project.add_wire(at("D1"), at("b24"));
     assert_eq!(Plan::new(&project), Err(Refusal::Cable(vec![part])));
+
+    // The program that feels the wires is for the chip of an Uno.
+    let mega = Project::empty("one", "one.hex").on(Board::named("mega").unwrap());
+    assert_eq!(Plan::new(&mega), Err(Refusal::Chip));
 }
 
 #[test]

@@ -221,6 +221,47 @@ fn what_is_on_a_nano_is_built_around_it() {
 }
 
 #[test]
+fn what_is_on_a_mega_is_built_beside_it() {
+    let mega = Board::named("mega").unwrap();
+    for (name, project) in examples() {
+        let there = change_board(&project, mega);
+        let there = there.unwrap_or_else(|why| panic!("{name}: {why:?}"));
+        let assembly = holds(&name, &there.project);
+        let steps = assembly.steps();
+        assert!(steps.is_sorted_by_key(|step| step.stage), "{name}");
+        assert_eq!(steps[0].what, What::Board, "{name}");
+        for at in 0..steps.len() {
+            let picture = assembly.drawing(at);
+            assert!(!picture.contains(">UNO<"), "{name}: {at}");
+            assert!(!picture.contains("NaN"), "{name}: {at}");
+        }
+        if let Some(folder) = std::env::var_os("PROTOBENCH_PICTURES") {
+            let file = format!("steps-{name}-on-a-Mega-0.html");
+            let page = assembly.page(&there.project, 0);
+            std::fs::write(std::path::Path::new(&folder).join(file), page).unwrap();
+        }
+    }
+}
+
+#[test]
+fn each_ground_of_a_mega_is_told_by_the_pin_beside_it() {
+    let mut project = Project::empty("Power", "a.hex").on(Board::named("mega").unwrap());
+    project.add_wire(at("GND4"), at("a20"));
+    project.add_wire(at("5V2"), at("a21"));
+    project.add_wire(at("GND3"), at("a22"));
+    project.add_wire(at("D53"), at("a23"));
+    let told = told(&project).join("\n");
+    for place in [
+        "GND, beside pin 52",
+        "5V, beside pin 22",
+        "GND, beside pin 13",
+        "pin 53",
+    ] {
+        assert!(told.contains(place), "{place}: {told}");
+    }
+}
+
+#[test]
 fn a_hole_beside_a_pin_of_a_nano_is_told_with_the_pin() {
     let nano = Board::named("nano").unwrap();
     let mut project = Project::empty("Light", "a.hex").on(nano);
