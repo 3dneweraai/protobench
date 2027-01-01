@@ -46,7 +46,11 @@ pub(crate) fn find(library: &str, name: &str) -> Option<Drawing> {
     let start = file.find(&format!("\t(symbol \"{name}\"\n"))?;
     let text = file.get(start..)?;
     let end = text.find("\n\t)\n")? + "\n\t)".len();
-    let text = text.get(..end)?;
+    read(text.get(..end)?)
+}
+
+/// What the lines of a symbol say.
+pub(super) fn read(text: &'static str) -> Option<Drawing> {
     let all = Sx::read(text)?;
     let pins = all.all("symbol").flat_map(|unit| unit.all("pin"));
     let pins: Option<Vec<LibraryPin>> = pins.map(pin).collect();
