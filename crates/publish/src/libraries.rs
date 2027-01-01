@@ -193,32 +193,26 @@ pub(crate) const MOST: u64 = LARGEST as u64;
 mod tests {
     use std::collections::BTreeMap;
 
-    use protobench_library::pack;
+    use protobench_library::{pack, pack_folder, unpack};
 
     use super::*;
     use crate::fake::GitHub;
 
     const LAMPS: &str = "ada/lamps";
 
-    /// A library with nothing in it but its name, which is enough to come.
+    /// The library of the tests, under another name.
     fn library(name: &str) -> Vec<u8> {
-        let said = serde_json::json!({
-            "format": 1, "name": [name, name], "what": [name, name],
-            "license": "MIT", "parts": ["resistor"],
-        });
-        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../library/parts/resistor");
-        let mut files =
-            BTreeMap::from([("library.json".to_owned(), said.to_string().into_bytes())]);
-        for file in [
-            "part.json",
-            "symbol.json",
-            "drawing.json",
-            "guide.json",
-            "practice.ino",
-        ] {
-            let text = std::fs::read(format!("{folder}/{file}")).unwrap();
-            files.insert(format!("parts/resistor/{file}"), text);
-        }
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../library/tests/lamps");
+        let packed = pack_folder(folder.as_ref()).unwrap();
+        let files = unpack(&packed).unwrap().into_iter();
+        let mut files: BTreeMap<String, Vec<u8>> = files
+            .map(|(path, bytes)| (path.to_owned(), bytes.to_vec()))
+            .collect();
+        let said = files.get_mut("library.json").unwrap();
+        *said = String::from_utf8(said.clone())
+            .unwrap()
+            .replace("Lamps", name)
+            .into_bytes();
         pack(&files).unwrap()
     }
 

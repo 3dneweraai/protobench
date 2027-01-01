@@ -7,7 +7,7 @@ use protobench_contracts::{
     Time, Unfit, Value, Volt, state,
 };
 
-use crate::modules::{describe, hear};
+use crate::pins::{describe, hear};
 
 /// What a device does with a pin of its own, beside the two wires.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

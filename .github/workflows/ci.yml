@@ -310,7 +310,7 @@ jobs:
       - run: cargo run -p protobench-project --example digest --locked > windows.txt
       - run: diff --strip-trailing-cr linux/digest.txt windows.txt
 
-  # The bootloaders of a real Uno and of a real Nano, in the simulated chip, are
+  # The bootloaders of a real Uno, Nano and Mega, in the simulated chip, are
   # sent a program. They are GPL, so they are fetched here and not kept in the
   # repository.
   bootloader:
@@ -328,10 +328,13 @@ jobs:
           from=https://raw.githubusercontent.com/arduino/ArduinoCore-avr/1.8.8/bootloaders
           curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/optiboot.hex" "$from/optiboot/optiboot_atmega328.hex"
           curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/atmegaboot.hex" "$from/atmega/ATmegaBOOT_168_atmega328.hex"
+          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/stk500boot.hex" "$from/stk500v2/stk500boot_v2_mega2560.hex"
           echo "3fe5f1e25110ba20ca8ec7b520c1146417bcf864c80ebd960edeb16efa5b9a61  $RUNNER_TEMP/optiboot.hex" | sha256sum --check
           echo "947270356140fc43db70e0bf86dee020df5f2117d8fc0c303fbae76dff957876  $RUNNER_TEMP/atmegaboot.hex" | sha256sum --check
+          echo "081bd53f385df747b03bdafe7e154c1f72589f490be8138f3c4cc5517c93253b  $RUNNER_TEMP/stk500boot.hex" | sha256sum --check
       - run: |
           PROTOBENCH_OPTIBOOT="$RUNNER_TEMP/optiboot.hex" PROTOBENCH_ATMEGABOOT="$RUNNER_TEMP/atmegaboot.hex" \
+            PROTOBENCH_STK500BOOT="$RUNNER_TEMP/stk500boot.hex" \
             cargo test -p protobench-flash --locked -- --ignored
 
   msrv:
