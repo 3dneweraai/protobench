@@ -340,7 +340,6 @@ impl Element {
                     .then_some(())
                     .ok_or_else(|| "its `transistor` is none that exists".into())
             }
-            Self::Base | Self::Pushes => Ok(()),
             Self::Base | Self::Pushes | Self::Shares(_) => Ok(()),
         }
     }
