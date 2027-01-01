@@ -426,6 +426,7 @@ pub fn value(kind: Kind) -> String {
             Some(Unit::Ohm) => size::ohms(at),
             Some(Unit::Farad) => size::farads(at),
             Some(Unit::Volt) => format!("{at} V"),
+            Some(Unit::Ampere) => format!("{at} A"),
             _ => continue,
         };
         text = text.replace(&format!("{{{name}}}"), &told);
