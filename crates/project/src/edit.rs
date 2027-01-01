@@ -1,8 +1,8 @@
 //! Changing a project, and what can go where.
 
 use crate::{
-    Board, COLUMNS, FORMAT, FORMAT_OF_BOARDS, Kind, LedColor, License, Part, Project, Terminal,
-    Wire, build::strip,
+    Board, COLUMNS, FORMAT, FORMAT_OF_BOARDS, FORMAT_OF_LIBRARIES, Kind, LedColor, License, Part,
+    Project, Terminal, Wire, build::strip,
 };
 
 /// Colors for wires, in the order they are handed out. Red and black are for
@@ -112,7 +112,12 @@ impl Project {
 
     /// The text of its file.
     pub fn write(&self) -> Result<String, serde_json::Error> {
-        serde_json::to_string_pretty(self)
+        if self.libraries.is_empty() {
+            return serde_json::to_string_pretty(self);
+        }
+        let mut file = self.clone();
+        file.format = FORMAT_OF_LIBRARIES;
+        serde_json::to_string_pretty(&file)
     }
 
     /// Each pin of a board that stands on the breadboard that has something

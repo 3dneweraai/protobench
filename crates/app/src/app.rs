@@ -6,7 +6,7 @@ use eframe::{
     egui_wgpu::RenderState,
     wgpu,
 };
-use protobench_project::{Along, Copied, Terminal};
+use protobench_project::{Along, Copied, Kind, Terminal};
 use protobench_view::{Camera, Frame, Ghost, Look, Renderer, Thing};
 
 pub(crate) use crate::carry::{Carry, Shown};
@@ -182,27 +182,45 @@ impl std::fmt::Debug for App {
     }
 }
 
+/// The picture of a part for the lists, as it comes out of the box.
+fn portrait_of(gpu: &RenderState, renderer: &Renderer, kind: Kind) -> TextureId {
+    let hole = Terminal::Hole { row: 3, column: 15 };
+    let middle = protobench_view::place(hole);
+    let legs = protobench_view::legs(kind, middle, 0).unwrap_or_default();
+    let ghost = Ghost::new(kind, &legs, true, &[]);
+    let view = renderer.portrait(&gpu.device, &gpu.queue, &ghost, PORTRAIT);
+    let linear = wgpu::FilterMode::Linear;
+    let mut shown = gpu.renderer.write();
+    shown.register_native_texture(&gpu.device, &view, linear)
+}
+
 impl App {
+    /// The parts of the libraries of the project, and those that stand for
+    /// one that is missing, are these from now on: the lists have them.
+    pub(crate) fn lend(&mut self, lent: Vec<Kind>) {
+        let ours = library::ours();
+        for old in self.portraits.drain(ours..) {
+            self.gpu.renderer.write().free_texture(&old);
+        }
+        library::lend(lent);
+        for kind in library::pictured().split_off(ours) {
+            let picture = portrait_of(&self.gpu, &self.renderer, kind);
+            self.portraits.push(picture);
+        }
+    }
+
     /// A window on a project.
     pub fn new(cc: &eframe::CreationContext<'_>, opened: Opened) -> Result<Self, String> {
         let gpu = cc.wgpu_render_state.clone();
         let gpu = gpu.ok_or("the window has no graphics device")?;
         theme::apply(&cc.egui_ctx);
-        let sim = Sim::new(opened)?;
+        let sim = Sim::to_see(opened)?;
         let renderer = Renderer::new(&gpu.device, &gpu.queue, &sim.scene);
-        let hole = |row, column| Terminal::Hole { row, column };
-        let portraits = library::kinds()
-            .into_iter()
-            .map(|kind| {
-                let middle = protobench_view::place(hole(3, 15));
-                let legs = protobench_view::legs(kind, middle, 0).unwrap_or_default();
-                let ghost = Ghost::new(kind, &legs, true, &[]);
-                let view = renderer.portrait(&gpu.device, &gpu.queue, &ghost, PORTRAIT);
-                let linear = wgpu::FilterMode::Linear;
-                let mut shown = gpu.renderer.write();
-                shown.register_native_texture(&gpu.device, &view, linear)
-            })
-            .collect();
+        // Those of the libraries come after, in the first frame.
+        library::lend(Vec::new());
+        let kinds = library::pictured().into_iter();
+        let portraits = kinds.map(|kind| portrait_of(&gpu, &renderer, kind));
+        let portraits = portraits.collect();
         let parts = &sim.opened.project.parts;
         let led = parts.iter().position(|p| p.kind.package().is_one_light());
         Ok(Self {

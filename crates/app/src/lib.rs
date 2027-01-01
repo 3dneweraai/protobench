@@ -71,6 +71,7 @@ mod newcomers;
 mod newer;
 mod notes;
 mod overlay;
+mod packs;
 mod palette;
 mod panels;
 mod past;
@@ -126,7 +127,7 @@ mod why;
 mod wiring;
 
 use protobench_engine_avr::parse_hex;
-use protobench_project::{Built, Project, build};
+use protobench_project::{Built, Project, build, build_to_see};
 
 pub use app::App;
 pub use bundle::Bundle;
@@ -514,6 +515,12 @@ impl Opened {
     pub fn build(&self) -> Result<Built, String> {
         build(&self.project, &self.program).map_err(|e| e.to_string())
     }
+
+    /// The same, for a window to show it even while the parts of a library
+    /// are not here. Nothing goes on on it then.
+    pub(crate) fn build_to_see(&self) -> Result<Built, String> {
+        build_to_see(&self.project, &self.program).map_err(|e| e.to_string())
+    }
 }
 
 /// Opens the window and blocks until it is closed. A project that came from
@@ -627,7 +634,7 @@ mod web {
             && let Some(program) = program(&project)
         {
             let kept = Opened { project, program };
-            if kept.build().is_ok() {
+            if kept.build_to_see().is_ok() {
                 opened = kept;
             }
         }

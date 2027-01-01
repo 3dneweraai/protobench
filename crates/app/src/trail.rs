@@ -14,7 +14,7 @@ use protobench_view::Thing;
 
 use crate::{
     app::{App, Carry},
-    feature, text,
+    feature, library, text,
 };
 
 /// The commit this was built from, when whoever built it said so. GitHub
@@ -218,9 +218,11 @@ fn own() -> Vec<String> {
     own.collect()
 }
 
-/// What a kind of part is called in a report, and in a project file.
+/// What a kind of part is called in a report, and in a project file. Which
+/// libraries of others somebody uses is nobody's business: a part of one is
+/// only that.
 fn word(kind: Kind) -> &'static str {
-    &kind.package().id
+    library::origin(kind).map_or(kind.package().id.as_str(), |_| "a part of a library")
 }
 
 /// What was done to a project to make it the other, each thing as what was
@@ -509,6 +511,23 @@ mod tests {
         library,
         text::tr,
     };
+
+    #[test]
+    fn a_part_of_somebodys_library_goes_with_no_name() {
+        use protobench_library::{pack_folder, shelve};
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../library/tests/lamps");
+        let file = pack_folder(folder.as_ref()).unwrap();
+        let (sha256, _) = shelve("kim/lamps", &file).unwrap();
+        let text = serde_json::json!({
+            "format": 2, "name": "Lamp", "license": "MIT", "firmware": "blink.hex",
+            "libraries": [{"from": "kim/lamps", "commit": "1".repeat(40), "sha256": sha256}],
+            "parts": [{"id": "E1", "kind": "kim/lamps:lamp", "ohms": 470.0, "legs": ["c11", "c16"]}],
+            "wires": [],
+        });
+        let project = Project::read(&text.to_string()).unwrap();
+        assert!(project.is_whole());
+        assert_eq!(word(project.parts[0].kind), "a part of a library");
+    }
 
     #[test]
     fn a_part_is_called_in_a_report_as_in_a_project() {

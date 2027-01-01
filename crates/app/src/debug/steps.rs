@@ -260,7 +260,7 @@ impl Sim {
 
     /// Does one instruction, or goes into the interrupt that comes before it.
     pub(crate) fn step_instruction(&mut self) {
-        if self.error.is_some() {
+        if self.error.is_some() || self.waits() {
             return;
         }
         self.forget_goal();

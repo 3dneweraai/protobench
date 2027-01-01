@@ -687,9 +687,11 @@ impl App {
     /// likely to be wanted now, and then every action, with its key.
     fn lines_of_all(&self) -> Vec<Line> {
         let can = |choice: &Choice| choice.stop(self).is_none();
+        let project = &self.sim.opened.project;
         let used = self.palette.used.iter();
-        let used = used.filter_map(|id| Choice::read(id)).filter(can);
-        let used: Vec<Choice> = used.take(4).collect();
+        // A part of a library is known where the project names that library.
+        let used = used.filter_map(|id| project.within(|| Choice::read(id)));
+        let used: Vec<Choice> = used.filter(can).take(4).collect();
         let is_used = |choice: &Choice| {
             let id = choice.id();
             used.iter().any(|other| other.id() == id)
@@ -922,7 +924,7 @@ impl App {
         let mut right = rect.right() - 12.0;
         let detail = match (stop, &item.choice) {
             (Some(why), _) => why.to_owned(),
-            (None, Choice::Take(kind)) => library::entry(*kind).hint.to_owned(),
+            (None, Choice::Take(kind)) => library::with_origin(*kind, library::entry(*kind).hint),
             (None, Choice::Open(example)) => {
                 let [english, portuguese] = example.about;
                 tr(english, portuguese).to_owned()
