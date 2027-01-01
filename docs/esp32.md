@@ -16,17 +16,17 @@ cargo run --release -p protobench-engine-esp --bin esp -- blink.ino.merged.bin -
 ```
 
 The beginning of the file says which of the two it is for. It prints what the
-program says on its serial port, and with `--pins` each change
-of a pin. `--type`, `--down` and `--up` do what a person does; `--network`,
-`--password`, `--name` and `--page` put a Wi-Fi network around the board. With no
-argument it says them all. It ends with an error at the first thing a program
-does that is not simulated, and names it.
+program says on its serial port, and with `--pins` each change of a pin.
+`--type`, `--down` and `--up` do what a person does; `--network`, `--password`,
+`--name` and `--page` put a Wi-Fi network around the board. With no argument it
+says them all. It ends with an error at the first thing a program does that is
+not simulated, and names it.
 
 ## How it is made
 
 The processors, in `riscv` and `xtensa`, know nothing of what is around them but
-a bus. Each takes a program to pieces that run with no question in between, up to the next
-jump, and keeps them until the memory they came from changes.
+a bus. Each takes a program to pieces that run with no question in between, up to
+the next jump, and keeps them until the memory they came from changes.
 
 What is the same in both chips is written once, in `blocks`, and takes the map of
 its registers from the chip: `c3.rs`, or `esp32.rs` and what is beside it.
