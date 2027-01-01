@@ -41,6 +41,7 @@ Só `interface` é obrigatório.
   | `pulses` | Quanto durou cada pulso numa perna, todos de uma vez quando o fio fica baixo por `rests` segundos; `volts` ou `share` como acima | `burst` |
   | `i2c` | Uma conversa no barramento, no endereço que está no `i2c` da peça | `called`, `take`, `give`, `released` |
   | `held` | Algo passou a segurar uma perna, `leg`, ou soltou. Uma que nada segura não está em tensão nenhuma, o que o bloco diz como 0. Quantos quiser; todas começam soltas, e são ditas de novo quando a energia chega. | `held` |
+  | `leaves` | Uma tensão não está entre as duas que a peça disse por último, onde ela não é nada pra peça: a de uma perna, `leg`; a que há entre duas, `between`; ou a de um `pull`, quanto aquela perna fica abaixo de onde a peça a puxa, que pelos ohms disso é quanto sai por ela. Quem compara é a bancada, e a peça não é chamada, por mais que a tensão ande. Até 8 deles; uma chamada só para tudo o que andou junto. | `wake` |
   | `volts` | A tensão de uma perna mudou, por pouco que seja | `moved` |
 
   O último é a saída para o que os outros não dizem: com ele uma peça acompanha
@@ -78,7 +79,7 @@ para outra diz isso antes de rodar. O resto pode ficar de fora, menos o que
 | `take(at: i64, byte: i32) -> i32` | Chegou um byte; 0 recusa |
 | `give(at: i64) -> i32` | O próximo byte para quem lê |
 | `released(at: i64)` | Quem o chamou terminou |
-| `wake(at: i64)` | Chegou a hora que ele pediu |
+| `wake(at: i64)` | Chegou a hora que ele pediu, ou uma tensão de que ele ouve o `leaves` saiu de onde estava antes dela. O que ele pediu já não vale: ele pede de novo. |
 | `pass(span: i64, volts: f64)` | Passou tanto tempo, com tantos volts sobre o primeiro dos ramos dele |
 
 Os tempos são em picossegundos desde que a bancada começou. Ele não importa nada:
@@ -88,7 +89,8 @@ que não volta no tempo com o resto.
 
 ## O bloco
 
-1.952 bytes da memória dele, onde ele quiser, num múltiplo de 8. Os números são
+1.952 bytes da memória dele, ou mais, pela última linha desta tabela, onde ele
+quiser, num múltiplo de 8. Os números são
 little endian. Uma perna e um ramo são ditos pelo lugar deles no `part.json`; uma
 máscara tem o bit de cada um, o primeiro no mais baixo.
 
@@ -107,6 +109,7 @@ máscara tem o bit de cada um, o primeiro no mais baixo.
 | 1928 | `i32`, onde está o que ela mostra; `u32`, um a mais cada vez que mostra algo novo | a peça |
 | 1936 | `i32` e `i32`: onde está um texto e o comprimento dele, para dizer por que não vai adiante. Com qualquer comprimento a simulação para e diz. | a peça |
 | 1944 | `i32` e `i32`: onde vão os pulsos de uma rajada, e lugar para quantos. Cada um é um `u64`, em picossegundos. | a peça |
+| 1952 | Só em quem ouve `leaves`: para cada um, na ordem deles, 24 bytes de três `f64`. O primeiro é onde a tensão está agora, e quem escreve é a bancada; depois, de onde até onde ela não é nada pra peça, e quem escreve é a peça. Enquanto ela não diz, isso só vale em 0. | os dois |
 
 Uma perna é puxada para outra perna, e não para uma tensão: aonde a alimentação
 vai, ela vai, sem ninguém perguntar à peça. Os ohms ficam acima de 0: com

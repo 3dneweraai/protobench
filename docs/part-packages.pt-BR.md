@@ -82,6 +82,7 @@ chama o módulo com algo inteiro:
 | `level` | Uma perna foi para alto ou baixo, por limites em volts ou como parte da alimentação |
 | `step` | A tensão entre duas pernas andou tanto |
 | `held` | Algo passou a segurar uma perna, ou soltou |
+| `leaves` | Uma tensão saiu de onde a peça disse que ela não é nada |
 | `volts` | Toda mudança: o ouvido cru, para o que os outros não dizem |
 | `i2c` | Um byte de uma conversa no endereço dele, e o começo e o fim dela |
 | `pulses` | Todos os pulsos de uma rajada, quando o fio descansa |

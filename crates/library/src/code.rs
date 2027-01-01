@@ -15,6 +15,9 @@ use crate::{
 /// which one it was written for by the name of what it exports.
 pub const INTERFACE: u32 = 1;
 
+/// The most voltages a part can hear leave where they are nothing to it.
+const LEAVES: usize = 8;
+
 /// The longest the wire of a burst rests before its end, in seconds.
 const RESTS: f64 = 0.1;
 
@@ -54,6 +57,18 @@ pub struct Fed {
     pub volts: f64,
 }
 
+/// Which voltage leaves where it is nothing to a part.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Across {
+    /// That of a leg.
+    Leg(usize),
+    /// That between two legs, the one told as positive first.
+    Legs([usize; 2]),
+    /// How far a leg stays below what the part pulls it to, which by the ohms of
+    /// that is how much goes out of it. 0 while it is let go of.
+    Pull(usize),
+}
+
 /// What is worth a call.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Ear {
@@ -78,6 +93,9 @@ pub enum Ear {
         /// The leg.
         leg: usize,
     },
+    /// A voltage is not between the two it told last, in which it is nothing to
+    /// it. The part is woken once for all that moved together.
+    Leaves(Across),
     /// Something begins to hold a leg, or lets go of it. One that nothing holds
     /// is at no voltage at all, which is not 0 V.
     Held {
@@ -184,6 +202,11 @@ enum WrittenEar {
     Volts {
         leg: Which,
     },
+    Leaves {
+        leg: Option<Which>,
+        between: Option<[Which; 2]>,
+        pull: Option<Which>,
+    },
     Held {
         leg: Which,
     },
@@ -280,6 +303,20 @@ impl Written {
                 WrittenEar::Volts { leg } => Ear::Volts {
                     leg: leg.among(legs)?,
                 },
+                WrittenEar::Leaves { leg, between, pull } => {
+                    Ear::Leaves(match (leg, between, pull) {
+                        (Some(leg), None, None) => Across::Leg(leg.among(legs)?),
+                        (None, Some([one, other]), None) => {
+                            Across::Legs([one.among(legs)?, other.among(legs)?])
+                        }
+                        (None, None, Some(leg)) => Across::Pull(leg.among(legs)?),
+                        _ => {
+                            let one =
+                                "`leaves` is of a `leg`, of a `pull` or of what is `between` two";
+                            return Err(one.into());
+                        }
+                    })
+                }
                 WrittenEar::Held { leg } => Ear::Held {
                     leg: leg.among(legs)?,
                 },
@@ -306,6 +343,14 @@ impl Written {
             || same(|ear| matches!(ear, Ear::I2c(_)))
         {
             return Err("it hears one `step`, one `pulses` and one `i2c` at most".into());
+        }
+        if hears
+            .iter()
+            .filter(|ear| matches!(ear, Ear::Leaves(_)))
+            .count()
+            > LEAVES
+        {
+            return Err(format!("it hears {LEAVES} `leaves` at most"));
         }
         if !(0.0..=HAIR).contains(&self.hair) {
             return Err(format!(
@@ -341,9 +386,12 @@ mod tests {
     fn what_was_added_is_there_to_be_left_out() {
         let code = read(r#"{"interface": 1}"#).unwrap();
         assert_eq!((code.hair.to_bits(), code.shows), (0.0_f64.to_bits(), None));
-        let hears = r#""hears": [{"held": {"leg": "OUT"}}, {"held": {"leg": 3}}]"#;
+        let hears = r#""hears": [{"held": {"leg": "OUT"}}, {"leaves": {"pull": 3}}]"#;
         let code = read(&format!(r#"{{"interface": 1, "hair": 0.001, {hears}}}"#)).unwrap();
-        assert_eq!(code.hears, [Ear::Held { leg: 1 }, Ear::Held { leg: 2 }]);
+        assert_eq!(
+            code.hears,
+            [Ear::Held { leg: 1 }, Ear::Leaves(Across::Pull(2))]
+        );
         assert!((code.hair - 1e-3).abs() < 1e-12);
         for (name, face) in [("steps", Face::Steps), ("hours", Face::Hours)] {
             let code = read(&format!(r#"{{"interface": 1, "shows": "{name}"}}"#)).unwrap();

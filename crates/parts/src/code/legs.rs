@@ -9,9 +9,9 @@ use protobench_contracts::{
     Capability, Descriptor, Drive, Engine, EngineError, Input, Ohm, Output, PinId, Span, Stop,
     Time, Unfit, Value, Volt,
 };
-use protobench_library::{Code, Ear, Fed, OnBus, Threshold};
+use protobench_library::{Across, Code, Ear, Fed, OnBus, Threshold};
 
-use super::{Guest, lock, ps};
+use super::{Guest, Leave, lock, ps};
 use crate::{
     Device, I2c,
     pins::{describe, hear},
@@ -114,6 +114,10 @@ pub(super) struct Legs {
     hair: f64,
     levels: Vec<(usize, Threshold)>,
     volts_of: Vec<usize>,
+    /// The voltages it hears leave where they are nothing to it, and when one
+    /// of its legs last moved, until it is woken for that.
+    leaves: Vec<Across>,
+    moved: Option<Time>,
     holds: Holds,
     volts: Vec<f64>,
     is_fed: bool,
@@ -182,6 +186,8 @@ impl Legs {
             hair: code.hair,
             levels: Vec::new(),
             volts_of: Vec::new(),
+            leaves: Vec::new(),
+            moved: None,
             holds: Holds::default(),
             volts: vec![0.0; legs],
             is_fed: code.fed.is_none(),
@@ -200,6 +206,7 @@ impl Legs {
                 Ear::Level { leg, at } => all.levels.push((leg, at)),
                 Ear::Step { legs, volts } => all.step = Some((legs, volts)),
                 Ear::Volts { leg } => all.volts_of.push(leg),
+                Ear::Leaves(across) => all.leaves.push(across),
                 Ear::Held { leg } => all.holds.of.push(leg),
                 Ear::Pulses { leg, at, rests } => {
                     all.burst = Some(Burst {
@@ -244,6 +251,27 @@ impl Legs {
             at.is_high(self.above(*leg), supply, was)
         });
         high.fold(0, |all, (leg, _)| all | 1 << leg)
+    }
+
+    /// Writes where the voltages it hears leave are now.
+    fn tell_leaves(&self, guest: &mut Guest) {
+        for (leave, across) in guest.leaves.iter_mut().zip(&self.leaves) {
+            leave.is = match *across {
+                Across::Leg(leg) => self.above(leg),
+                Across::Legs([one, other]) => self.volts[one] - self.volts[other],
+                Across::Pull(leg) => match self.shown[leg] {
+                    Drive::Source { voltage, .. } => voltage.0 - self.volts[leg],
+                    Drive::HighZ => 0.0,
+                },
+            };
+        }
+    }
+
+    /// Since when a voltage is where it is something to it, if one is. That is
+    /// known once all that moves at a time has.
+    fn left(&self, guest: &Guest) -> Option<Time> {
+        let left = self.is_fed && guest.leaves.iter().any(Leave::is_left);
+        self.moved.filter(|_| left)
     }
 
     /// Whether what a leg does is not what it should.
@@ -318,10 +346,14 @@ impl Legs {
         let turned = is_fed != std::mem::replace(&mut self.is_fed, is_fed);
         let levels = if is_fed { self.levels() } else { 0 };
         let heard = levels ^ std::mem::replace(&mut self.high, levels);
+        if !self.leaves.is_empty() {
+            self.moved = Some(at);
+        }
         {
             let mut guest = lock(&self.guest);
             guest.volts[..self.volts.len()].copy_from_slice(&self.volts);
             guest.levels = levels;
+            self.tell_leaves(&mut guest);
             if turned || (is_fed && heard != 0) {
                 guest.at(at)?;
             }
@@ -424,9 +456,10 @@ impl Engine for Legs {
         let guest = lock(&self.guest);
         let pulls = self.is_behind(&guest).then(|| self.changed + self.after);
         let wakes = guest.wakes;
+        let left = self.left(&guest);
         drop(guest);
         let bus = self.bus.as_ref().and_then(|(_, talk)| talk.next_event());
-        let all = [pulls, wakes, bus, self.rests_at()];
+        let all = [pulls, wakes, left, bus, self.rests_at()];
         all.into_iter().flatten().min().map(|at| at.max(self.now))
     }
 
@@ -448,7 +481,15 @@ impl Engine for Legs {
                 }
                 continue;
             }
-            let guest = lock(&self.guest);
+            let mut guest = lock(&self.guest);
+            if self.left(&guest).is_some() {
+                drop(guest);
+                self.moved = None;
+                let before = self.wants();
+                lock(&self.guest).wake(at)?;
+                self.note(&before, at);
+                continue;
+            }
             if self.is_behind(&guest) && self.changed + self.after <= at {
                 for (leg, shown) in self.shown.iter_mut().enumerate() {
                     let drive = wanted(&guest, &self.volts, self.is_fed, leg);
@@ -458,6 +499,9 @@ impl Engine for Legs {
                         out.push(Output::Drive { pin, drive });
                     }
                 }
+                // What its legs make of that is still to come.
+                self.moved = None;
+                self.tell_leaves(&mut guest);
                 return Ok(Stop::Output);
             }
             drop(guest);
@@ -499,7 +543,7 @@ impl Engine for Legs {
         let legs = self.volts.len();
         self.volts.fill(0.0);
         self.is_fed = self.fed.is_none();
-        (self.high, self.was) = (0, 0.0);
+        (self.high, self.was, self.moved) = (0, 0.0, None);
         (self.holds.now, self.holds.told) = (0, 0);
         if let Some(burst) = &mut self.burst {
             burst.pulses.clear();
@@ -513,6 +557,7 @@ impl Engine for Legs {
         let mut guest = lock(&self.guest);
         guest.volts.fill(0.0);
         guest.levels = 0;
+        self.tell_leaves(&mut guest);
         // It started once: it does again.
         let _ = guest.restart();
     }
@@ -535,6 +580,9 @@ impl Engine for Legs {
         if !self.holds.of.is_empty() {
             self.holds.now.to_state(to);
             self.holds.told.to_state(to);
+        }
+        if !self.leaves.is_empty() {
+            self.moved.to_state(to);
         }
         self.shown.to_state(to);
         self.changed.to_state(to);
@@ -561,6 +609,9 @@ impl Engine for Legs {
             self.holds.now = Value::from_state(from)?;
             self.holds.told = Value::from_state(from)?;
         }
+        if !self.leaves.is_empty() {
+            self.moved = Value::from_state(from)?;
+        }
         self.shown = Value::from_state(from)?;
         self.changed = Value::from_state(from)?;
         self.now = Value::from_state(from)?;
@@ -571,6 +622,7 @@ impl Engine for Legs {
         let mut guest = lock(&self.guest);
         guest.volts[..legs].copy_from_slice(&self.volts);
         guest.levels = self.high;
+        self.tell_leaves(&mut guest);
         Ok(())
     }
 }

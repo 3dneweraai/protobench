@@ -1,7 +1,7 @@
 use protobench_contracts::{
     Drive, Engine, EngineError, Input, Ohm, Output, PinId, Span, State, Time, Volt,
 };
-use protobench_library::{Code, Ear, Face, Fed, Threshold};
+use protobench_library::{Across, Code, Ear, Face, Fed, Threshold};
 
 use super::{Coded, EACH, MODULE};
 use crate::works::Works;
@@ -437,6 +437,88 @@ fn what_holds_a_leg_is_told_apart_from_its_voltage() {
     assert_eq!(runs(engine, 70).unwrap(), does(Drive::HighZ));
     volts(engine, 80, 0, 5.0).unwrap();
     assert_eq!(runs(engine, 80).unwrap(), pulled(9.0));
+}
+
+/// It says between which voltages one is nothing to it, and is woken when that
+/// is anywhere else: once for all that moves together.
+#[test]
+fn a_part_is_woken_when_a_voltage_leaves_where_it_is_nothing_to_it() {
+    // It pulls leg 3 above the supply, by a volt more each time it is woken and
+    // by what it hears leave. That is nothing to it from there to 2 V more.
+    let counts = "
+        (func (export \"wake\") (param i64)
+          (i64.store (i32.const 1432) (i64.const -1))
+          (i64.store (i32.const 1464) (i64.const 8))
+          (i32.store (i32.const 1552) (i32.const 1))
+          (i32.store (i32.const 4096)
+            (i32.add (i32.load (i32.const 4096)) (i32.const 1)))
+          (f64.store (i32.const 1560)
+            (f64.add (f64.convert_i32_u (i32.load (i32.const 4096)))
+              (f64.load (i32.const 2976))))
+          (f64.store (i32.const 1568) (f64.const 100))
+          (f64.store (i32.const 2984) (f64.load (i32.const 2976)))
+          (f64.store (i32.const 2992)
+            (f64.add (f64.load (i32.const 2976)) (f64.const 2))))";
+    let made = |across| {
+        let (coded, mut engine) = new(code(counts, vec![Ear::Leaves(across)], false));
+        volts(&mut *engine, 20, 0, 5.0).unwrap();
+        runs(&mut *engine, 20).unwrap();
+        (coded, engine)
+    };
+    let to = |outputs: Vec<Output>| match outputs[..] {
+        [
+            Output::Drive {
+                drive: Drive::Source { voltage, .. },
+                ..
+            },
+        ] => Some(voltage.0),
+        [] => None,
+        _ => panic!("{outputs:?}"),
+    };
+    let (mut coded, mut engine) = made(Across::Legs([1, 3]));
+    let engine = &mut *engine;
+    // What is from 0 to 0 until it says so is anywhere but 0, and both legs
+    // moved by when it is woken.
+    volts(engine, 30, 1, 40.0).unwrap();
+    volts(engine, 30, 3, 20.0).unwrap();
+    let first = to(runs(engine, 30).unwrap()).unwrap();
+    // Together by any voltage, or apart by less than 2 V more, is nothing.
+    volts(engine, 40, 1, 31.0).unwrap();
+    volts(engine, 40, 3, 11.0).unwrap();
+    assert_eq!(to(runs(engine, 40).unwrap()), None);
+    volts(engine, 50, 1, 33.0).unwrap();
+    assert_eq!(to(runs(engine, 50).unwrap()), None);
+    let mut then = Vec::new();
+    coded.save(&mut then);
+    engine.snapshot(&mut then).unwrap();
+    for _ in 0..2 {
+        volts(engine, 60, 1, 33.5).unwrap();
+        assert_eq!(engine.next_event(), Some(Time::from_ps(60)));
+        assert_eq!(to(runs(engine, 60).unwrap()), Some(first + 1.0 + 2.5));
+        volts(engine, 70, 1, 33.0).unwrap();
+        assert_eq!(to(runs(engine, 70).unwrap()), Some(first + 2.0 + 2.0));
+        // And it goes back in time with what it said.
+        let mut from = &then[..];
+        coded.restore(&mut from).unwrap();
+        engine.rewind(&mut from).unwrap();
+        assert_eq!(from.len(), 0);
+    }
+
+    // Of a leg, from its ground.
+    let (_leg, mut engine) = made(Across::Leg(1));
+    let engine = &mut *engine;
+    volts(engine, 30, 1, 0.5).unwrap();
+    volts(engine, 30, 2, 0.5).unwrap();
+    assert_eq!(to(runs(engine, 30).unwrap()), None);
+    volts(engine, 40, 1, 0.0).unwrap();
+    assert_eq!(to(runs(engine, 40).unwrap()), Some(5.0 + 2.0 - 0.5));
+    // And of what it pulls, here to 6 V: how far the leg stays below that.
+    let (_pull, mut engine) = made(Across::Pull(3));
+    let engine = &mut *engine;
+    volts(engine, 30, 3, 4.0).unwrap();
+    assert_eq!(to(runs(engine, 30).unwrap()), None);
+    volts(engine, 40, 3, 3.0).unwrap();
+    assert_eq!(to(runs(engine, 40).unwrap()), Some(5.0 + 2.0 + 3.0));
 }
 
 #[test]

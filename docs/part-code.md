@@ -41,6 +41,7 @@ Only `interface` has to be there.
   | `pulses` | How long each pulse on a `leg` was, all of them once the wire is low for `rests` seconds; `volts` or `share` as above | `burst` |
   | `i2c` | A talk on the bus, at the address in the `i2c` of the part | `called`, `take`, `give`, `released` |
   | `held` | Something began to hold a `leg`, or let go of it. One that nothing holds is at no voltage at all, which the block says as 0. Any number of them; all start let go of, and are told again when power comes. | `held` |
+  | `leaves` | A voltage is not between the two the part said last, where it is nothing to it: that of a `leg`; that `between` two; or of a `pull`, how far that leg stays below what the part pulls it to, which by the ohms of that is how much goes out of it. The bench compares and the part is not called, however often it moves. Up to 8 of them; one call for all that moved together. | `wake` |
   | `volts` | The voltage of a `leg` changed, however little | `moved` |
 
   The last is the way out for what the others cannot say: with it a part follows
@@ -76,7 +77,7 @@ what `code` says it hears.
 | `take(at: i64, byte: i32) -> i32` | A byte came; 0 refuses it |
 | `give(at: i64) -> i32` | The next byte for who reads |
 | `released(at: i64)` | Who called it is done |
-| `wake(at: i64)` | The time it asked for came |
+| `wake(at: i64)` | The time it asked for came, or a voltage it hears leave did before it. What it asked for is over by then: it asks again. |
 | `pass(span: i64, volts: f64)` | So much time went by, with so many volts across the first of its branches |
 
 Times are in picoseconds from when the bench started. It imports nothing: a
@@ -86,7 +87,8 @@ a memory that does not go back in time with the rest.
 
 ## The block
 
-1,952 bytes of its memory, wherever it likes, at a multiple of 8.
+1,952 bytes of its memory, or more by the last line of this table, wherever it
+likes, at a multiple of 8.
 Numbers are little endian. A leg and a branch are told by their place in
 `part.json`; a mask has the bit of each, the first in the lowest.
 
@@ -105,6 +107,7 @@ Numbers are little endian. A leg and a branch are told by their place in
 | 1928 | `i32`, where what it shows is; `u32`, one more each time it shows something new | the part |
 | 1936 | `i32` and `i32`: where a text is and how long, for why it goes no further. With any length the run stops and says it. | the part |
 | 1944 | `i32` and `i32`: where the pulses of a burst go, and room for how many. Each is a `u64`, in picoseconds. | the part |
+| 1952 | Only in one that hears what `leaves`: for each of those, in their order, 24 bytes of three `f64`. The first is what it is at now, by the bench; then from where to where it is nothing to the part, by the part. Until it says so, that is at 0 alone. | both |
 
 A leg is pulled to another leg, and not to a voltage: where the supply goes, it
 goes, with nobody asking the part. Ohms are above 0: with anything else the run

@@ -82,6 +82,7 @@ calls the module with something whole:
 | `level` | A leg went high or low, by thresholds in volts or as a share of the supply |
 | `step` | The voltage between two legs moved by so much |
 | `held` | Something began to hold a leg, or let go of it |
+| `leaves` | A voltage went out of where the part said it is nothing to it |
 | `volts` | Every change: the raw ear, for what the others cannot say |
 | `i2c` | A byte of a talk at its address, and its start and end |
 | `pulses` | All the pulses of a burst, once the wire rests |
