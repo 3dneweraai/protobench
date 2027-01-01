@@ -90,6 +90,7 @@ macro_rules! kept {
     ) => {
         impl<C: $crate::chip::Chip> protobench_contracts::State for $name<C> {
             fn save(&self, to: &mut Vec<u8>) {
+                #[allow(unused_imports, reason = "one may have nothing in `many`")]
                 use $crate::chip::Many;
                 // Never called: it does not compile while a field is missing.
                 let _ = |all: Self| {
@@ -104,6 +105,7 @@ macro_rules! kept {
             }
 
             fn restore(&mut self, from: &mut &[u8]) -> Result<(), protobench_contracts::Unfit> {
+                #[allow(unused_imports, reason = "one may have nothing in `many`")]
                 use $crate::chip::Many;
                 $(protobench_contracts::State::restore(&mut self.$kept, from)?;)*
                 $(protobench_contracts::State::restore(self.$many.all_mut(), from)?;)*
@@ -154,6 +156,33 @@ pub(crate) struct Measured {
     pub(crate) pins: u8,
     /// The input that bit 0 of the port is.
     pub(crate) first: usize,
+}
+
+/// What the converter measures, as `MUX` picks it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Channel {
+    /// An input with a pin, by its number.
+    Pin(u8),
+    /// The 1.1 V of the chip.
+    Bandgap,
+    Ground,
+    /// These are there, and not simulated.
+    Thermometer,
+    Difference,
+    /// The chip has none here.
+    Nothing,
+}
+
+/// What the converter measures against, as `REFS` picks it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Scale {
+    /// `AREF`.
+    Outside,
+    Supply,
+    /// A voltage the chip makes.
+    Own(f64),
+    /// The chip has none here.
+    Nothing,
 }
 
 /// The pins of the SPI, all on one port, as masks there.
@@ -369,6 +398,13 @@ pub(crate) trait Chip: Item {
     const UNCLOCKED: u8;
     const CHANGES: &'static [Group];
     const MEASURED: &'static [Measured];
+    /// The bits `ADMUX` and `ADCSRB` have.
+    const MUX: u8;
+    const ADCSRB: u8;
+    /// `REFS`, in order.
+    const SCALES: [Scale; 4];
+    /// What a number of `MUX` picks, `MUX5` the highest of its bits.
+    fn channel(mux: u8) -> Channel;
     /// `AIN0` and `AIN1`.
     const COMPARED: [Spot; 2];
     const SPI: SpiPins;
