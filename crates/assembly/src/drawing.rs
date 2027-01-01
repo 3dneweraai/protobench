@@ -4,7 +4,7 @@
 use std::{collections::BTreeMap, fmt::Write as _};
 
 use protobench_library::{
-    PieceKind,
+    BoardPin, PieceKind,
     drawing::{Case, Color, Drawn, Rgb},
 };
 use protobench_project::{Board, COLUMNS, Kind, Part, Terminal, bands};
@@ -166,18 +166,17 @@ fn pin(x: f64, y: f64) -> Point {
     [x * 0.0254, BOARD[1] - y * 0.0254]
 }
 
-/// Where a pin of the board is.
-fn on_board(at: Terminal) -> Point {
-    match at {
-        Terminal::Digital(n @ 0..8) => pin(2500.0 - f64::from(n) * 100.0, 2000.0),
-        Terminal::Digital(n) => pin(1640.0 - f64::from(n.saturating_sub(8)) * 100.0, 2000.0),
-        Terminal::Analog(n) => pin(2000.0 + f64::from(n) * 100.0, 100.0),
-        Terminal::Five => pin(1500.0, 100.0),
-        Terminal::Three => pin(1400.0, 100.0),
-        Terminal::Ground => pin(1600.0, 100.0),
-        Terminal::GroundAlso(3) => pin(1040.0, 2000.0),
-        _ => pin(1700.0, 100.0),
-    }
+/// A point of a board that is beside the breadboard, in mils from its own
+/// corner in front: every one of them ends where an Uno does.
+fn beside(board: Board, [x, y]: [u16; 2]) -> Point {
+    let [uno, wide] = [Board::default(), board].map(|board| f64::from(board.package().size[0]));
+    pin(uno - wide + f64::from(x), f64::from(y))
+}
+
+/// Where a pin of a board that is beside the breadboard is.
+fn on_board(board: Board, at: Terminal) -> Point {
+    let pin = board.package().pin(&at.to_string());
+    pin.map_or([0.0, BOARD[1]], |pin| beside(board, pin.at))
 }
 
 /// The pins that have a name on the board, and how it is printed.
@@ -348,7 +347,7 @@ impl<'a> Table<'a> {
             loose @ Terminal::Loose(_) => self.ends.get(&loose).copied().unwrap_or([0.0, DESK]),
             pin => match self.assembly.project().board.seat(pin) {
                 Some(hole) => self.at(hole),
-                None => on_board(pin),
+                None => on_board(self.assembly.project().board, pin),
             },
         }
     }
@@ -362,15 +361,16 @@ impl<'a> Table<'a> {
     }
 
     fn whole(&self) -> Area {
+        let project = self.assembly.project();
+        // With its sockets, that stick out.
         let board = Area {
-            from: [-7.0, -5.0],
+            from: [left_of(project.board) - 7.0, -5.0],
             to: [BOARD[0], BOARD[1] + 5.0],
         };
         let breadboard = Area {
             from: BREADBOARD,
             to: [EDGE, BREADBOARD[1] + BREADBOARD_SIZE[1]],
         };
-        let project = self.assembly.project();
         let all = match standing(project.board) {
             Some(board) => breadboard.and(board),
             None if project.breadboard => board.and(breadboard),
@@ -405,14 +405,17 @@ impl<'a> Table<'a> {
         part.map_or(2.0, |part| part.kind.package().drawing.above.reach)
     }
 
-    /// A board that stands on the breadboard, over the holes its pins are in.
-    fn standing(pen: &mut Pen, board: Board, body: Area) {
+    /// What there is on a board that is drawn from its folder.
+    fn pieces(pen: &mut Pen, board: Board, body: Area) {
         pen.rect(body, 0.8, "#12454f", "#0b2e35");
         let [x, y] = body.middle();
         for piece in &board.package().pieces {
             let fill = match piece.is {
                 PieceKind::Usb => "#c6c8cc",
-                PieceKind::Chip | PieceKind::Programming => "#1d1e20",
+                PieceKind::Chip
+                | PieceKind::Programming
+                | PieceKind::PowerJack
+                | PieceKind::UsbChip => "#1d1e20",
                 PieceKind::Reset => "#e9e6df",
                 _ => continue,
             };
@@ -425,6 +428,53 @@ impl<'a> Table<'a> {
             };
             pen.rect(area, 0.4, fill, "#55565b");
         }
+    }
+
+    /// A board that is beside the breadboard, with its sockets.
+    fn beside(pen: &mut Pen, board: Board) {
+        let package = board.package();
+        let [wide, deep] = package.size;
+        let body = Area::around([[0, 0], [wide, deep]].map(|corner| beside(board, corner)));
+        let Some(body) = body else {
+            return;
+        };
+        Self::pieces(pen, board, body);
+        for pin in &package.pins {
+            let socket = Area::around([beside(board, pin.at)]);
+            if let Some(socket) = socket {
+                pen.rect(socket.grown(PITCH / 2.0), 0.0, "#1c1d20", "#1c1d20");
+            }
+        }
+        for pin in &package.pins {
+            let [x, y] = beside(board, pin.at);
+            let hole = Area::around([[x, y]]).map(|hole| hole.grown(0.45));
+            if let Some(hole) = hole {
+                pen.rect(hole, 0.0, "#55575d", "none");
+            }
+            // A socket that goes up the board has the names at its side, away
+            // from the one that is next to it.
+            let next = |other: &BoardPin| other.at[1] == pin.at[1] && other.at[0] != pin.at[0];
+            let goes_up = package.pins.iter().filter(|other| other.at[0] == pin.at[0]);
+            let to = if goes_up.count() > 2 {
+                let beside = package.pins.iter().find(|other| next(other));
+                let is_left = beside.is_some_and(|beside| beside.at[0] > pin.at[0]);
+                [if is_left { -2.5 } else { 2.5 }, 0.0]
+            } else {
+                [0.0, if y < BOARD[1] / 2.0 { 2.4 } else { -2.4 }]
+            };
+            let size = match pin.print.len() {
+                0..=2 => 1.4,
+                3 => 1.1,
+                _ => 0.75,
+            };
+            pen.words([x + to[0], y + to[1]], size, "#ffffff", true, &pin.print);
+        }
+    }
+
+    /// A board that stands on the breadboard, over the holes its pins are in.
+    fn standing(pen: &mut Pen, board: Board, body: Area) {
+        Self::pieces(pen, board, body);
+        let y = body.middle()[1];
         for (pin, hole) in board.stands_in() {
             let Terminal::Hole { row: r, column: c } = hole else {
                 continue;
@@ -464,7 +514,7 @@ impl<'a> Table<'a> {
             pen.rect(socket, 0.3, "#1c1d20", "#1c1d20");
         }
         for (pin, name) in pins() {
-            let [x, y] = on_board(pin);
+            let [x, y] = on_board(Board::default(), pin);
             let hole = area(x - 0.45, y - 0.45, 0.9, 0.9);
             pen.rect(hole, 0.0, "#55575d", "none");
             let inward = if y < BOARD[1] / 2.0 { 3.0 } else { -3.0 };
@@ -751,7 +801,9 @@ impl<'a> Table<'a> {
     /// Where the plug of the cable ends, and how high up.
     fn socket(&self) -> Point {
         let board = self.assembly.project().board;
-        standing(board).map_or([-5.0, 15.4], |body| [body.from[0], body.middle()[1]])
+        standing(board).map_or([left_of(board) - 5.0, 15.4], |body| {
+            [body.from[0], body.middle()[1]]
+        })
     }
 
     /// The cable, in its socket.
@@ -887,6 +939,7 @@ fn short(at: Terminal) -> String {
     match at {
         Terminal::Digital(n) => n.to_string(),
         Terminal::Ground | Terminal::GroundAlso(_) => "GND".to_owned(),
+        Terminal::Five | Terminal::FiveAlso(_) => "5V".to_owned(),
         Terminal::Rail { plus, .. } => if plus { "+" } else { "−" }.to_owned(),
         at => at.to_string(),
     }
@@ -912,7 +965,7 @@ fn left_of(board: Board) -> f64 {
     if board.is_on_breadboard() {
         BREADBOARD[0]
     } else {
-        0.0
+        beside(board, [0, 0])[0]
     }
 }
 
@@ -923,6 +976,7 @@ pub(crate) fn boards(board: Board) -> String {
     pen.put("<g id=\"board\">");
     match standing(board) {
         Some(body) => Table::standing(&mut pen, board, body),
+        None if board.package().drawing.is_some() => Table::beside(&mut pen, board),
         None => Table::board(&mut pen),
     }
     pen.put("</g><g id=\"breadboard\">");

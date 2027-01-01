@@ -24,8 +24,8 @@
 //! holes, and other holes are for a hand to choose.
 
 use glam::Vec3;
-use protobench_project::{Kind, Pole, Project, Reversed, Terminal};
-use protobench_view::{Body, Ghost, legs, place};
+use protobench_project::{Board, Kind, Pole, Project, Reversed, Terminal};
+use protobench_view::{Body, Ghost, legs, place_on};
 
 use crate::carry::{middle, turned};
 
@@ -87,14 +87,14 @@ pub(crate) fn best(
     last: Option<(u8, bool)>,
 ) -> Option<Way> {
     let mut found: Option<(f32, Way)> = None;
-    for way in ways(kind, over) {
+    for way in ways(bench.project.board, kind, over) {
         let mut score = FRONT * front(kind, way.turn, bench.yaw);
         if !way.legs.is_empty() {
             if bench.project.takes(kind, &way.legs, bench.moving).is_err() {
                 continue;
             }
             if !kind.stands_apart() {
-                let ghost = Ghost::new(kind, &way.legs, true, &[]);
+                let ghost = Ghost::on(bench.project.board, kind, &way.legs, true, &[]);
                 if ghost.is_inside(in_the_way(bench)) {
                     continue;
                 }
@@ -114,12 +114,12 @@ pub(crate) fn best(
 
 /// The same part in the same place, end for end: each leg where the one across
 /// from it was.
-pub(crate) fn flipped(kind: Kind, now: &[Terminal]) -> Vec<Terminal> {
+pub(crate) fn flipped(on: Board, kind: Kind, now: &[Terminal]) -> Vec<Terminal> {
     // Those with legs on two sides are not the same from both ends.
     let half = kind
         .package()
         .is_two_sided()
-        .then(|| legs(kind, middle(now), turned(kind, now) + 2))
+        .then(|| legs(kind, middle(on, now), turned(on, kind, now) + 2))
         .flatten();
     half.unwrap_or_else(|| now.iter().rev().copied().collect())
 }
@@ -131,7 +131,7 @@ pub(crate) fn is_the_same_around(kind: Kind) -> bool {
 }
 
 /// Every way a part goes there, the way it comes first.
-fn ways(kind: Kind, over: Over<'_>) -> Vec<Way> {
+fn ways(on: Board, kind: Kind, over: Over<'_>) -> Vec<Way> {
     let quarters = |flip: bool, legs: &[Terminal]| {
         let legs = legs.to_vec();
         (0..4).map(move |turn| Way {
@@ -144,8 +144,8 @@ fn ways(kind: Kind, over: Over<'_>) -> Vec<Way> {
         Over::Desk => return quarters(false, &[]).collect(),
         Over::Holes(now) => now,
     };
-    let turn = turned(kind, now);
-    let back = flipped(kind, now);
+    let turn = turned(on, kind, now);
+    let back = flipped(on, kind, now);
     if kind.stands_apart() {
         // Which way its cable goes in, and which way it stands at the end of
         // it, are apart from each other.
@@ -192,7 +192,9 @@ fn front(kind: Kind, turn: u8, yaw: f32) -> f32 {
 /// How much of the other parts and of the wires a part would hide: its body,
 /// and as far behind it, away from the camera, as it is tall.
 fn covered(bench: &Bench<'_>, legs: &[Terminal], body: &Body) -> f32 {
-    let base = legs.first().map_or(0.0, |leg| place(*leg).y);
+    let base = legs
+        .first()
+        .map_or(0.0, |leg| place_on(bench.project.board, *leg).y);
     let tall = (body.max.y - base).max(0.0) + NAME;
     let away = Vec3::new(-bench.yaw.sin(), 0.0, -bench.yaw.cos()) * tall;
     let (low, high) = (body.min.min(body.min + away), body.max.max(body.max + away));
@@ -203,6 +205,7 @@ fn covered(bench: &Bench<'_>, legs: &[Terminal], body: &Body) -> f32 {
         let whole = other.max - other.min;
         both.x * both.z / (whole.x * whole.z).max(1.0)
     });
+    let place = |end: Terminal| place_on(bench.project.board, end);
     let is_on = |end: &Terminal| !matches!(end, Terminal::Loose(_));
     let wires = bench.project.wires.iter();
     let wires = wires.filter(|wire| is_on(&wire.from) && is_on(&wire.to));

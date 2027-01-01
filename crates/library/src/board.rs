@@ -52,7 +52,8 @@ pub struct Board {
     pub size: [u16; 2],
     /// Where it is on the desk.
     pub stands: OnDesk,
-    /// Its pins, header by header, each from the left to the right.
+    /// Its pins, header by header, each from the left to the right or from the
+    /// front to the back.
     pub pins: Vec<BoardPin>,
     /// How high its top is over the holes it stands in, in millimeters.
     pub top: f64,
@@ -115,6 +116,12 @@ pub enum PieceKind {
     SendsLight,
     /// The one that blinks as data comes from it.
     HearsLight,
+    /// The round socket of a power supply.
+    PowerJack,
+    /// The chip between the USB and the microcontroller.
+    UsbChip,
+    /// What makes 5 V of the power supply.
+    Regulator,
 }
 
 /// The program a board takes, and how one is compiled for it.
@@ -273,6 +280,10 @@ struct Written {
 struct Header {
     /// Where the first of them is.
     at: [u16; 2],
+    /// Whether they go from the front of the board to its back, and not from
+    /// its left to its right.
+    #[serde(default)]
+    up: bool,
     pins: Vec<WrittenPin>,
 }
 
@@ -476,8 +487,9 @@ fn laid(headers: Vec<Header>, size: [u16; 2]) -> Result<Vec<BoardPin>, String> {
                     return Err(format!("two pins are `{chip}` of the chip"));
                 }
             }
-            let across = u16::try_from(usize::from(header.at[0]) + n * PITCH);
-            let at = [across.unwrap_or(u16::MAX), header.at[1]];
+            let mut at = header.at;
+            let along = &mut at[usize::from(header.up)];
+            *along = u16::try_from(usize::from(*along) + n * PITCH).unwrap_or(u16::MAX);
             if at[0] > size[0] || at[1] > size[1] {
                 return Err(format!("{name} is off the board"));
             }
@@ -543,6 +555,17 @@ mod tests {
         // One that does nothing is there to be seen, and takes no wire.
         let used: Vec<_> = tiny.pins.iter().map(BoardPin::is_used).collect();
         assert_eq!(used, [true, true, true, true, false, true]);
+    }
+
+    #[test]
+    fn a_header_goes_to_the_right_or_up() {
+        let up = r#"{"at": [100, 50], "up": true, "pins""#;
+        let tiny = with(r#"{"at": [100, 50], "pins""#, up).unwrap();
+        assert_eq!(tiny.pin("D0").unwrap().at, [100, 50]);
+        assert_eq!(tiny.pin("D2").unwrap().at, [100, 250]);
+        // And not off the board: it is 400 mils deep.
+        let far = with(r#"{"at": [100, 350], "pins""#, &up.replace("50]", "350]"));
+        assert!(far.unwrap_err().contains("off the board"));
     }
 
     #[test]

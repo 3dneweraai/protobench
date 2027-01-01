@@ -214,12 +214,16 @@ impl Sheet {
                 Some(PinOf::Board(terminal)) => Some(terminal),
                 _ => None,
             };
+            if matches!(terminal, Some(Terminal::FiveAlso(_))) {
+                // It is drawn where the first of them is.
+                continue;
+            }
             let own = terminal.and_then(|terminal| Some((terminal, net_of(terminal)?)));
             let Some((terminal, net)) = own else {
                 self.end(draft, Some(Sign::Open), 0, end, tip.face);
                 continue;
             };
-            if look::is_ground_again(terminal) {
+            if look::is_again(terminal) {
                 // It is joined to the first of them there.
                 continue;
             }
@@ -262,9 +266,11 @@ impl Sheet {
         let label = [look::BOARD, called].map(|line| (line.to_owned(), Tone::Strong));
         let y = body.from.y - 0.3 - LINE * f64::from(count(label.len())) / 2.0;
         maker.beside(draft, &label, at.x + 7.0, y);
+        // What it is called may go farther than its pins do.
+        let label = maker.room.last().map_or(0, |room| up(room.to.x));
         self.symbols.push(maker.finish());
 
-        let half = (names + up(widest + 0.6) + 2).max(24);
+        let half = (names.max(label) + up(widest + 0.6) + 2).max(24);
         for (pile, end, way) in [(left, -half, -1), (right, half, 1)] {
             for (cluster, drop) in pile {
                 for (pin, row) in cluster.pins.iter().zip(&cluster.rows) {

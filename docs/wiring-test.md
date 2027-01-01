@@ -3,7 +3,8 @@
 With an Uno or a Nano on the cable and the circuit built on a real breadboard, a small
 program of ours feels what is wired to each pin, and Protobench tells where it
 is not what the project says. The engine is `crates/selftest`; nothing in it
-opens a port, and it runs in the desktop app and in a browser alike.
+opens a port, and it runs in the desktop app and in a browser alike. There is no
+test for a Mega yet: the program that feels the pins is for the chip of the other two.
 
 To ask for it, press **U** for the panel of the real board, pick the port, and
 press **Test the wiring**. The board gets the program of the project at the end.

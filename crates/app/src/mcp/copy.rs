@@ -71,7 +71,7 @@ fn duplicate(place: Place, args: &Value, act: &mut Act) -> Result<String, String
     parts.dedup();
     let scene = Scene::new(&was);
     let copied = was.copied(&parts, |part| scene.stand(part));
-    let laid = copied.and_then(|copied| Copies::new(copied).beside(&was, &scene));
+    let laid = copied.and_then(|copied| Copies::new(copied, was.board).beside(&was, &scene));
     let laid = laid.ok_or(
         "there is no free place where copies of them fit as they are: `build` the circuit with \
          more parts, and all of it is laid again",
