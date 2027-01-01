@@ -6,6 +6,7 @@
   "shopping": ["Arduino Uno R3, with its USB cable", "Arduino Uno R3, com o cabo USB"],
   "chip": "atmega328p",
   "clock": 16000000,
+  "program": {"flash": 32256, "ram": 2048, "fqbn": "arduino:avr:uno", "define": "ARDUINO_AVR_UNO", "variant": "standard"},
   "supply": {"volts": 5, "ohms": 0.05},
   "light": {"pin": "D13", "color": "yellow", "ohms": 1000},
   "usb": {"hears": "D1", "tells": "D0"},

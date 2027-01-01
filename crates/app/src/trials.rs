@@ -331,7 +331,7 @@ fn build(file: &Path, how: Build) -> Result<(), String> {
         ));
     }
     eprintln!("Compiling {name}…");
-    let (hex, said) = firmware::compile(&code).map_err(|why| {
+    let (hex, said) = firmware::compile(project.board, &code).map_err(|why| {
         let after = if how == Build::Always {
             String::new()
         } else {

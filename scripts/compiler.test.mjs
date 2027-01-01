@@ -108,6 +108,17 @@ test("every sketch compiles, with nothing to warn of, and fits", async (t) => {
   }
 });
 
+test("a sketch for a Nano has the pins of a Nano", async () => {
+  const pins = "void setup() { Serial.begin(9600); Serial.println(NUM_ANALOG_INPUTS); }\n"
+    + "#ifdef ARDUINO_AVR_NANO\nvoid loop() { Serial.println(analogRead(A7)); }\n#endif\n";
+  const nano = await all.compile(pins, true, "ARDUINO_AVR_NANO", "eightanaloginputs");
+  assert.ok(nano.elf, nano.said);
+  assert.equal(nano.said, "");
+  // For an Uno it has no loop(), and one that is not here is not guessed.
+  assert.equal((await all.compile(pins, true)).elf, null);
+  assert.match((await all.compile(pins, true, "ARDUINO_AVR_MEGA2560", "mega")).said, /no variant mega/);
+});
+
 test("what is wrong is said of its line", async () => {
   const c = await all.compile("int main(void) {\n  return half;\n}\n", false);
   assert.equal(c.elf, null);

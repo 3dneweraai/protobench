@@ -1,5 +1,5 @@
-//! The program goes through the bootloader Arduino puts in an Uno, the real
-//! one, running in the simulated chip.
+//! The program goes through the bootloaders Arduino puts in an Uno and in a
+//! Nano, the real ones, running in the simulated chip.
 //!
 //! What is said to it is put on the pin `RXD` bit by bit, as the chip on the
 //! USB side of the board puts it, and what it answers is read off `TXD` in the
@@ -7,13 +7,21 @@
 //! that. The flash is written by its own SPM instructions, and it is its
 //! watchdog that starts the program.
 //!
-//! optiboot is GPL-2.0-or-later, so it is not in this repository. These tests
-//! read it from the file `PROTOBENCH_OPTIBOOT` names,
-//! `optiboot_atmega328.hex` of the Arduino core for AVR:
+//! The bootloader Nanos had before 2018 speaks at 57600, and starts the program
+//! by a jump. optiboot is what they have had since, in a chip that starts 1.5 KB
+//! before it.
+//!
+//! Both are GPL-2.0-or-later, so they are not in this repository. These tests
+//! read them from the files `PROTOBENCH_OPTIBOOT` and `PROTOBENCH_ATMEGABOOT`
+//! name, `optiboot_atmega328.hex` and `ATmegaBOOT_168_atmega328.hex` of the
+//! Arduino core for AVR:
 //!
 //! ```sh
-//! curl -fsSLo optiboot.hex https://raw.githubusercontent.com/arduino/ArduinoCore-avr/1.8.8/bootloaders/optiboot/optiboot_atmega328.hex
-//! PROTOBENCH_OPTIBOOT=$PWD/optiboot.hex cargo test -p protobench-flash -- --ignored
+//! from=https://raw.githubusercontent.com/arduino/ArduinoCore-avr/1.8.8/bootloaders
+//! curl -fsSLo optiboot.hex $from/optiboot/optiboot_atmega328.hex
+//! curl -fsSLo atmegaboot.hex $from/atmega/ATmegaBOOT_168_atmega328.hex
+//! PROTOBENCH_OPTIBOOT=$PWD/optiboot.hex PROTOBENCH_ATMEGABOOT=$PWD/atmegaboot.hex \
+//!     cargo test -p protobench-flash -- --ignored
 //! ```
 
 use std::{collections::VecDeque, time::Duration};
@@ -21,12 +29,12 @@ use std::{collections::VecDeque, time::Duration};
 use pollster::block_on;
 use protobench_contracts::{Drive, Engine, Hertz, Input, Output, PinId, Time, Volt};
 use protobench_engine_avr::{Atmega328p, parse_hex, pb, pd};
-use protobench_flash::{Board, Chip, Image, LARGEST, Lost, Transport, identify, send};
+use protobench_flash::{BAUD, Board, Chip, Image, Lost, Transport, Way, identify, send};
 
 const RXD: PinId = pd(0);
 const TXD: PinId = pd(1);
-/// A bit at 115200 baud, and a millisecond, in picoseconds.
-const BIT: u64 = 8_680_556;
+/// A second and a millisecond, in picoseconds.
+const SECOND: u64 = 1_000_000_000_000;
 const MS: u64 = 1_000_000_000;
 /// How long the chip waits after a reset, as an Uno is fused.
 const STARTS: u64 = 65 * MS;
@@ -36,6 +44,8 @@ const BLINK: &str = include_str!("../../../examples/blink/blink.hex");
 /// The simulated chip, and the cable to it.
 struct Uno {
     chip: Atmega328p,
+    /// How long a bit lasts at the speed the port is at.
+    bit: u64,
     /// The levels on `TXD` that were not read yet, and the one before them.
     levels: VecDeque<(u64, bool)>,
     level: bool,
@@ -63,15 +73,22 @@ fn high(drive: Drive) -> Option<bool> {
 impl Uno {
     /// With `program` in it, and optiboot, some time after it was plugged in.
     fn new(program: &[u16]) -> Self {
-        let path = std::env::var("PROTOBENCH_OPTIBOOT")
-            .expect("PROTOBENCH_OPTIBOOT names optiboot_atmega328.hex");
+        Self::with("PROTOBENCH_OPTIBOOT", 0x200, program)
+    }
+
+    /// With the bootloader in the file this names, in a chip that starts so many
+    /// bytes from its end.
+    fn with(bootloader: &str, bytes: usize, program: &[u16]) -> Self {
+        let path = std::env::var(bootloader)
+            .unwrap_or_else(|_| panic!("{bootloader} names no file: see the top of this one"));
         let mut flash = parse_hex(&std::fs::read_to_string(path).unwrap()).unwrap();
         flash[..program.len()].copy_from_slice(program);
         let chip = Atmega328p::new(&flash, Hertz::new(16_000_000).unwrap(), Volt(5.0))
             .unwrap()
-            .with_bootloader();
+            .with_bootloader_of(bytes);
         let mut uno = Self {
             chip,
+            bit: SECOND / u64::from(BAUD),
             levels: VecDeque::new(),
             level: true,
             read: 0,
@@ -131,7 +148,7 @@ impl Uno {
                 continue;
             }
             // To the middle of the stop bit.
-            let end = at + BIT * 19 / 2;
+            let end = at + self.bit * 19 / 2;
             if end > self.now() {
                 return;
             }
@@ -139,9 +156,10 @@ impl Uno {
                 let before = self.levels.iter().take_while(|(at, _)| *at <= time);
                 before.last().map_or(self.level, |(_, level)| *level)
             };
-            assert!(level_at(end), "a frame with no stop bit, from {at}");
+            // One with no stop bit is of another speed: noise, as a chip on USB
+            // takes it too.
             let byte = (0..8)
-                .map(|n| u8::from(level_at(at + BIT * (2 * n + 3) / 2)) << n)
+                .map(|n| u8::from(level_at(at + self.bit * (2 * n + 3) / 2)) << n)
                 .sum();
             self.answers.push_back(byte);
             self.read = end;
@@ -157,7 +175,7 @@ impl Transport for Uno {
             let bits = (0..8).map(|n| (byte >> n) & 1 == 1);
             for level in [false].into_iter().chain(bits).chain([true]) {
                 self.put(RXD, level);
-                self.run(BIT);
+                self.run(self.bit);
             }
         }
         Ok(())
@@ -189,6 +207,11 @@ impl Transport for Uno {
         Ok(())
     }
 
+    async fn rate(&mut self, baud: u32) -> Result<(), Lost> {
+        self.bit = SECOND / u64::from(baud);
+        Ok(())
+    }
+
     fn clock(&self) -> Duration {
         Duration::from_nanos(self.now() / 1_000)
     }
@@ -202,6 +225,9 @@ fn flash(uno: &Uno) -> Vec<u8> {
     (0..0x8000).map(|at| uno.chip.flash(at)).collect()
 }
 
+/// Where a program ends at most.
+const LARGEST: usize = Way::UNO.largest;
+
 /// A program that jumps to itself.
 const STAYS: [u16; 1] = [0xcfff];
 
@@ -209,6 +235,7 @@ const STAYS: [u16; 1] = [0xcfff];
 const UNO: Board = Board {
     chip: Chip::UNO,
     bootloader: (4, 4),
+    baud: BAUD,
 };
 
 #[test]
@@ -218,7 +245,7 @@ fn the_blink_goes_through_the_real_bootloader_and_runs() {
     // Power came on: optiboot started the program at once.
     assert!(uno.chip.program_counter() < 0x7e00);
     let bootloader = flash(&uno)[LARGEST..].to_vec();
-    let image = Image::from_hex(BLINK).unwrap();
+    let image = Image::from_hex(Way::UNO, BLINK).unwrap();
 
     let sent = block_on(send(&mut uno, &image, |_| {})).unwrap();
     assert_eq!((sent.board, sent.bytes), (UNO, image.size()));
@@ -250,7 +277,7 @@ fn another_program_takes_the_place_of_one_that_is_running() {
     uno.run(300 * MS);
     assert_ne!(uno.pin8, []);
     // Turns the LED of the board on, and stays there.
-    let lit = Image::from_words(&[0x9a25, 0x9a2d, 0xcfff]).unwrap();
+    let lit = Image::from_words(Way::UNO, &[0x9a25, 0x9a2d, 0xcfff]).unwrap();
     block_on(send(&mut uno, &lit, |_| {})).unwrap();
     uno.pin8.clear();
     uno.run(1_100 * MS);
@@ -263,7 +290,7 @@ fn a_board_says_what_it_is_and_goes_on_with_its_program() {
     let blink = parse_hex(BLINK).unwrap();
     let mut uno = Uno::new(&blink);
     let before = flash(&uno);
-    assert_eq!(block_on(identify(&mut uno)), Ok(UNO));
+    assert_eq!(block_on(identify(&mut uno, Way::UNO)), Ok(UNO));
     assert_eq!(flash(&uno), before);
     uno.pin8.clear();
     uno.run(600 * MS);
@@ -281,10 +308,67 @@ fn the_largest_program_there_can_be_gets_there_whole() {
         .map(|n| u16::try_from(n * 7919 % 0xfff1).unwrap())
         .collect();
     words[0] = STAYS[0];
-    let image = Image::from_words(&words).unwrap();
+    let image = Image::from_words(Way::UNO, &words).unwrap();
     let sent = block_on(send(&mut uno, &image, |_| {})).unwrap();
     assert_eq!(sent.bytes, LARGEST);
     let there = flash(&uno);
     assert!(there[..LARGEST] == *image.bytes());
     assert_eq!(there[LARGEST..], bootloader);
+}
+
+/// The two a Nano may have, and what each says it is.
+const NANOS: [(&str, Board); 2] = [
+    ("PROTOBENCH_OPTIBOOT", UNO),
+    (
+        "PROTOBENCH_ATMEGABOOT",
+        Board {
+            chip: Chip::UNO,
+            bootloader: (1, 16),
+            baud: 57_600,
+        },
+    ),
+];
+
+#[test]
+#[ignore = "needs both bootloaders, named by PROTOBENCH_OPTIBOOT and PROTOBENCH_ATMEGABOOT"]
+fn the_blink_goes_to_a_nano_with_either_of_its_bootloaders() {
+    let last = Way::NANO.largest;
+    for (bootloader, is) in NANOS {
+        let mut nano = Uno::with(bootloader, 0x800, &STAYS);
+        let kept = flash(&nano)[last..].to_vec();
+        let image = Image::from_hex(Way::NANO, BLINK).unwrap();
+        let sent = block_on(send(&mut nano, &image, |_| {}));
+        let sent = sent.unwrap_or_else(|failure| panic!("{bootloader}: {failure}"));
+        assert_eq!((sent.board, sent.bytes), (is, image.size()), "{bootloader}");
+        let there = flash(&nano);
+        assert_eq!(&there[..image.size()], image.bytes());
+        assert!(there[last..] == kept, "{bootloader} was written over");
+        // What the program says is heard at the speed it was heard at before.
+        assert_eq!(nano.bit, SECOND / u64::from(BAUD));
+
+        // It starts by itself, however long the bootloader waits for more.
+        nano.run(2_500 * MS);
+        nano.pin8.clear();
+        nano.run(1_600 * MS);
+        let times: Vec<_> = nano.pin8.iter().map(|(at, _)| at / MS).collect();
+        assert!(times.len() >= 6, "{bootloader}: {times:?}");
+        for pair in times.windows(2).skip(1) {
+            assert!((245..260).contains(&(pair[1] - pair[0])), "{times:?}");
+        }
+
+        // And another takes its place, as large as there can be.
+        let mut words: Vec<u16> = (0..last / 2)
+            .map(|n| u16::try_from(n * 7919 % 0xfff1).unwrap())
+            .collect();
+        words[0] = STAYS[0];
+        let image = Image::from_words(Way::NANO, &words).unwrap();
+        assert_eq!(
+            block_on(send(&mut nano, &image, |_| {})).unwrap().bytes,
+            last
+        );
+        let there = flash(&nano);
+        assert!(there[..last] == *image.bytes() && there[last..] == kept);
+        assert_eq!(block_on(identify(&mut nano, Way::NANO)), Ok(is));
+        assert!(flash(&nano) == there);
+    }
 }

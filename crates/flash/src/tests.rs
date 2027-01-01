@@ -5,7 +5,7 @@ use std::time::Duration;
 use pollster::block_on;
 
 use crate::{
-    Board, Chip, Failure, Image, LARGEST, Lost, Problem, Progress, Sent, Transport,
+    BAUD, Board, Chip, Failure, Image, Lost, Problem, Progress, Sent, Transport, Way,
     fake::{Fake, Trouble},
     identify, send,
 };
@@ -15,7 +15,17 @@ fn image(bytes: usize) -> Image {
     let words: Vec<u16> = (0..bytes / 2)
         .map(|n| u16::try_from(n * 7919 % 0xfff1).unwrap())
         .collect();
-    Image::from_words(&words).unwrap()
+    Image::from_words(Way::UNO, &words).unwrap()
+}
+
+/// The same program for a Nano.
+fn for_nano(bytes: usize) -> Image {
+    let words: Vec<u16> = image(bytes)
+        .bytes()
+        .chunks(2)
+        .map(|two| u16::from_le_bytes([two[0], two[1]]))
+        .collect();
+    Image::from_words(Way::NANO, &words).unwrap()
 }
 
 /// Sends a program, and answers what came of it and what was told on the way.
@@ -39,6 +49,7 @@ fn is_untouched(board: &Fake) -> bool {
 const UNO: Board = Board {
     chip: Chip::UNO,
     bootloader: (4, 4),
+    baud: BAUD,
 };
 
 #[test]
@@ -71,17 +82,23 @@ fn a_program_gets_there_whole_and_runs() {
 
 #[test]
 fn the_largest_program_leaves_the_bootloader_where_it_is() {
-    let mut board = Fake::new();
-    let image = image(LARGEST);
-    assert_eq!(sent(&mut board, &image).0.unwrap().bytes, LARGEST);
-    assert_eq!(&board.flash()[..LARGEST], image.bytes());
-    assert!(board.flash()[LARGEST..].iter().all(|byte| *byte == 0xa5));
+    let of_nano = for_nano(Way::NANO.largest);
+    for (mut board, image) in [
+        (Fake::new(), image(Way::UNO.largest)),
+        (Fake::new(), of_nano.clone()),
+        (Fake::older(), of_nano),
+    ] {
+        let most = image.way().largest;
+        assert_eq!(sent(&mut board, &image).0.unwrap().bytes, most);
+        assert_eq!(&board.flash()[..most], image.bytes());
+        assert!(board.flash()[most..].iter().all(|byte| *byte == 0xa5));
+    }
 }
 
 #[test]
 fn a_board_says_what_it_is_and_keeps_its_program() {
     let mut board = Fake::new();
-    assert_eq!(block_on(identify(&mut board)), Ok(UNO));
+    assert_eq!(block_on(identify(&mut board, Way::UNO)), Ok(UNO));
     assert!(is_untouched(&board));
     block_on(board.pause(Duration::from_millis(20)));
     assert!(board.is_running());
@@ -151,6 +168,54 @@ fn the_chip_of_another_board_is_refused_and_keeps_its_program() {
 }
 
 #[test]
+fn a_nano_is_met_with_either_of_its_bootloaders() {
+    let image = for_nano(924);
+    let older = Board {
+        chip: Chip::UNO,
+        bootloader: (1, 16),
+        baud: 57_600,
+    };
+    for (mut board, is, calls) in [(Fake::new(), UNO, 1), (Fake::older(), older, 2)] {
+        assert_eq!(block_on(identify(&mut board, Way::NANO)), Ok(is));
+        assert!(is_untouched(&board));
+        // The port is as it was, for whoever listens to the program.
+        assert_eq!(board.baud(), BAUD);
+        block_on(board.pause(Duration::from_millis(1_100)));
+        assert!(board.is_running());
+
+        let (result, told) = sent(&mut board, &image);
+        assert_eq!(result.unwrap().board, is);
+        assert_eq!(&board.flash()[..924], image.bytes());
+        assert_eq!(board.baud(), BAUD);
+        let called = told
+            .iter()
+            .filter(|one| matches!(one, Progress::Calling(_)));
+        assert_eq!(called.count(), calls);
+    }
+    // An Uno has only the one, and the older one is not looked for.
+    let mut board = Fake::older();
+    assert!(block_on(identify(&mut board, Way::UNO)).is_err());
+}
+
+#[test]
+fn a_nano_that_does_not_answer_is_given_up_as_soon_as_an_uno() {
+    for (trouble, problem) in [
+        (Trouble::Silent, Problem::NoAnswer),
+        (Trouble::Chatty, Problem::Stranger),
+    ] {
+        let mut board = Fake::new().with(trouble);
+        let (result, _) = sent(&mut board, &for_nano(200));
+        assert_eq!(result.unwrap_err().problem, problem);
+        assert!(
+            board.clock() < Duration::from_secs(8),
+            "{:?}",
+            board.clock()
+        );
+        assert_eq!(board.baud(), BAUD);
+    }
+}
+
+#[test]
 fn a_page_that_reads_back_different_is_found_at_its_address() {
     // A byte of the program that has its lowest bit up.
     let bytes = image(1_000);
@@ -216,6 +281,10 @@ impl Transport for Counted {
 
     async fn lines(&mut self, on: bool) -> Result<(), Lost> {
         self.board.lines(on).await
+    }
+
+    async fn rate(&mut self, baud: u32) -> Result<(), Lost> {
+        self.board.rate(baud).await
     }
 
     fn clock(&self) -> Duration {

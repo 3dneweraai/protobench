@@ -92,6 +92,17 @@ macro_rules! chip {
                 Self(self.0.with_bootloader())
             }
 
+            /// The same with fuses that leave this many bytes for it: a Nano
+            /// comes with 2048, whichever of the two it has.
+            ///
+            /// # Panics
+            ///
+            /// When no fuse of the chips says so many.
+            #[must_use]
+            pub fn with_bootloader_of(self, bytes: usize) -> Self {
+                Self(self.0.with_bootloader_of(bytes))
+            }
+
             /// Pulls its pin RESET low and lets it go, now: what the button of
             /// the board does, and the computer at the other end of its cable.
             /// The program starts again with `EXTRF` up in `MCUSR`, which is how

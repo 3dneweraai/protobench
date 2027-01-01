@@ -289,7 +289,7 @@ impl Copies {
         }
         let has_breadboard = project.breadboard;
         let is_over = has_breadboard && is_over_breadboard(middle(&legs.concat()) + want);
-        let shift = shift_to(&legs, want, has_breadboard);
+        let shift = shift_to(&legs, want, project);
         let shift = shift.filter(|shift| is_over || shift.by.distance(want) < PULL);
         if let Some(shift) = shift {
             return self.lay(project, scene, shift);
@@ -328,7 +328,7 @@ impl Copies {
             let is_rail = matches!(leg, Terminal::Rail { .. });
             is_rail || !used.iter().any(|end| end.is_joined_to(*leg))
         };
-        shifts(&legs, project.breadboard)
+        shifts(&legs, project)
             .into_iter()
             .filter(|shift| {
                 let parts = self.copied.parts().iter().filter(|part| !part.is_loose());
