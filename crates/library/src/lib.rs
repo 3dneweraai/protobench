@@ -43,6 +43,6 @@ pub use package::{
 pub use packed::pack_folder;
 pub use packed::{FILE, LARGEST, Library, MOST_PARTS, pack, paths, unpack};
 pub use shelf::{
-    MOST_LIBRARIES, NotThis, Pin, find, hash, is_repository, is_version, shelve, shelve_pinned,
-    shelved,
+    MOST_LIBRARIES, NotThis, Pin, check_pinned, find, hash, is_repository, is_version, shelve,
+    shelve_pinned, shelved,
 };
