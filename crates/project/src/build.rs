@@ -14,12 +14,15 @@ use protobench_core::{Bench, BenchError, EngineId, NetId, PartId, ProbeId};
 use protobench_engine_avr::{AnyAvr, FlashError};
 use protobench_library::{Element as Is, How, OPEN};
 use protobench_parts::{
-    Asked, Framing, Keys, Knob, Line, Load, Panel, Pixels, Screen, Tone, UsbSerial, Works,
+    Asked, Framing, Hours, Keys, Knob, Line, Load, Panel, Pixels, Screen, Steps, Tone, UsbSerial,
+    Works,
 };
 
 pub use protobench_parts::Moves;
 
-use crate::{Board, Kind, LedColor, Part, Project, Terminal, harm::Harms, heed::Heeds};
+use crate::{
+    Board, Kind, LedColor, Part, Project, Terminal, findings::given, harm::Harms, heed::Heeds,
+};
 
 /// A project ready to run.
 #[derive(Debug)]
@@ -393,19 +396,36 @@ impl Built {
         self.works(part)?.asked()
     }
 
+    /// How the steps of a motor go, where it goes by steps.
+    pub fn steps(&self, part: usize) -> Option<Steps> {
+        self.works(part)?.steps()
+    }
+
+    /// The clock in a part, where it keeps the time.
+    pub fn clock(&self, part: usize) -> Option<&Hours> {
+        self.works(part)?.clock()
+    }
+
     /// The keys of a keypad that are held down.
     pub fn keys(&self, part: usize) -> Option<Keys> {
         self.parts.get(part)?.keys
     }
 
     fn push_key(&mut self, part: usize, key: usize, pressed: bool) -> Result<(), BenchError> {
+        let now = self.bench.now();
         let made = self.parts.get_mut(part).ok_or(BenchError::UnknownPin)?;
-        let (Some(keys), Some(branch)) = (&mut made.keys, made.branches.get(key).copied()) else {
-            return Err(BenchError::UnknownPin);
-        };
-        if !keys.press(key, pressed) {
+        let printed = &made.kind.package().keys;
+        let keys = made.keys.as_mut().filter(|_| key < printed.len());
+        if !keys.ok_or(BenchError::UnknownPin)?.press(key, pressed) {
             return Ok(());
         }
+        if printed.is_heard {
+            let works = made.works.as_mut().ok_or(BenchError::UnknownPin)?;
+            let heard = works.press(now, key, pressed);
+            return heard.map_err(|error| broken(made.kind, error));
+        }
+        let branch = made.branches.get(key).copied();
+        let branch = branch.ok_or(BenchError::UnknownPin)?;
         let to = contact(made.kind, key, pressed);
         self.bench.set_resistance(branch, to)
     }
@@ -497,9 +517,11 @@ impl Built {
     }
 
     fn turn(&mut self, part: usize, kind: Kind) -> Result<(), BenchError> {
+        let now = self.bench.now();
         let made = self.parts.get_mut(part).ok_or(BenchError::UnknownPin)?;
         made.kind = kind;
         if let Some(works) = &mut made.works {
+            works.reach(now);
             let set = works.set(&kind.for_code());
             set.map_err(|error| broken(made.kind, error))?;
         }
@@ -733,10 +755,10 @@ fn assemble(mut bench: Bench, project: &Project, program: &[u16]) -> Result<Buil
 
     let mut heeds = Heeds::of_chip(&mut bench, chip, &pins, &nets, board_led);
     let mut parts = Vec::new();
-    for part in &project.parts {
+    for (part, gives) in project.parts.iter().zip(given(project)) {
         let legs: Vec<NetId> = part.legs.iter().map(|leg| on(*leg)).collect();
         let made = make(&mut bench, part, &legs)?;
-        heeds.part(&mut bench, part.kind, &made.branches, made.engine);
+        heeds.part(&mut bench, part.kind, &made.branches, made.engine, gives);
         parts.push(made);
     }
     // After all else, so that a bench with none is the one it always was.

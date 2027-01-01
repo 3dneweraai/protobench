@@ -289,11 +289,48 @@ impl About {
             Trouble::PartOver {
                 most,
                 limit: Some(limit),
+            } if self.feeds() => self.over(
+                "{part} gave {most}, and gives {limit} at most: it turns itself off.",
+                "{part} deu {most}, e dá no máximo {limit}: ela se desliga.",
+                most,
+                limit,
+            ),
+            Trouble::PartOver {
+                most,
+                limit: Some(limit),
             } => self.over(
                 "{part} took {most}, and burns above {limit}.",
                 "Passaram {most} por {part}, que queima acima de {limit}.",
                 most,
                 limit,
+            ),
+            Trouble::TooManyVolts { most, limit } => {
+                let (most, limit) = (quantity(most, "V"), nominal(limit, "V"));
+                let all = [("most", &*most), ("limit", &*limit)];
+                if self.pins.is_empty() {
+                    self.with(
+                        "{part} is fed with {most}, and stands {limit} at most.",
+                        "{part} está recebendo {most}, e aguenta no máximo {limit}.",
+                        &all,
+                    )
+                } else {
+                    self.with(
+                        "Pin {pins} is at {most}, and a pin of the chip stands {limit} at most.",
+                        "O pino {pins} está com {most}, e um pino do chip aguenta no máximo \
+                         {limit}.",
+                        &all,
+                    )
+                }
+            }
+            Trouble::NoCommonGround => self.say(
+                "The - of {part} is not joined to the GND of the board.",
+                "O - de {part} não está ligado no GND da placa.",
+            ),
+            Trouble::CrossedCoils => self.say(
+                "The wires of {part} are mixed up: a coil has each of its ends on another pair of \
+                 its driver.",
+                "Os fios de {part} estão misturados: uma bobina está com cada ponta num par \
+                 diferente do driver.",
             ),
             Trouble::PartOver { most, limit: None } => self.over(
                 "{part} took {most}, and the board gives {limit} at most: a short circuit \
@@ -395,6 +432,12 @@ impl About {
                 "Nada leva o trilho azul até o GND, e tem algo ligado nele: {part}.",
             ),
         }
+    }
+
+    /// Whether what it is about feeds the others.
+    fn feeds(&self) -> bool {
+        self.kind
+            .is_some_and(|kind| kind.package().feeds().is_some())
     }
 
     /// What a part says of itself, or else what is said of most.
@@ -514,6 +557,33 @@ impl About {
                  same leg, and heats it until it burns.",
                 "Cada pino está dentro do próprio limite, mas essa corrente toda entra no chip \
                  pela mesma perna, e ele esquenta até queimar.",
+            ),
+            Trouble::TooManyVolts { .. } => (
+                "What works at 5 V burns with more than that, and does it at once: there is no \
+                 time to pull the wire out.",
+                "O que trabalha em 5 V queima com mais que isso, e na hora: não dá tempo de tirar \
+                 o fio.",
+            ),
+            Trouble::NoCommonGround => (
+                "Its volts are from its own -, and those of a pin are from the GND of the board. \
+                 With the two apart nothing holds one to the other, and what they share hears \
+                 nothing right. On this bench it gives nothing until they are joined.",
+                "A tensão dela conta do próprio -, e a de um pino conta do GND da placa. Com os \
+                 dois separados, nada prende uma na outra, e o que elas dividem não entende nada \
+                 direito. Nesta bancada ela não dá nada até os dois estarem juntos.",
+            ),
+            Trouble::CrossedCoils => (
+                "The driver gives each pair of its legs a current of its own, first one way and \
+                 then the other. With a coil between two pairs the field goes back and forth in \
+                 place of around, and the motor hums and does not turn.",
+                "O driver dá a cada par de pernas uma corrente só dele, ora num sentido, ora no \
+                 outro. Com uma bobina entre dois pares, o campo vai e volta em vez de girar, e o \
+                 motor zumbe e não sai do lugar.",
+            ),
+            Trouble::PartOver { limit: Some(_), .. } if self.feeds() => (
+                "It turns itself off so as not to burn, and tries again after a while, over and \
+                 over.",
+                "Ela se desliga pra não queimar, e tenta de novo depois de um tempo, sem parar.",
             ),
             Trouble::PartOver { limit: Some(_), .. } => (
                 "More current than a part takes heats it until it burns.",
@@ -655,6 +725,24 @@ impl About {
                 "Turn fewer things on at once, use larger resistors, or let transistors feed them.",
                 "Ligue menos coisas ao mesmo tempo, use resistores maiores, ou alimente por \
                  transistores.",
+            ),
+            Trouble::TooManyVolts { .. } => self.say(
+                "Take the + of the supply away from there: it goes only to what takes that \
+                 voltage, and this goes to the 5V of the board.",
+                "Tire o + da fonte dali: ele vai só no que aguenta essa tensão, e isso aqui vai \
+                 no 5V da placa.",
+            ),
+            Trouble::NoCommonGround => self.say(
+                "Take a wire from the - of {part} to a GND of the board.",
+                "Leve um fio do - de {part} até um GND da placa.",
+            ),
+            Trouble::CrossedCoils => self.say(
+                "Take the two ends of one coil to 1A and 1B, and those of the other to 2A and 2B.",
+                "Leve as duas pontas de uma bobina em 1A e 1B, e as da outra em 2A e 2B.",
+            ),
+            Trouble::PartOver { .. } if self.feeds() => self.say(
+                "Look for what takes that much on its +, or for a + joined to a -.",
+                "Procure o que puxa tudo isso no + dela, ou um + junto de um -.",
             ),
             Trouble::PartOver { .. } => self.say(
                 "Put a resistor on its way, or a larger one.",
@@ -814,6 +902,12 @@ mod tests {
             },
             Trouble::Floating { pin },
             Trouble::Untouched,
+            Trouble::TooManyVolts {
+                most: 12.0,
+                limit: 5.5,
+            },
+            Trouble::NoCommonGround,
+            Trouble::CrossedCoils,
             Trouble::NothingOn,
             Trouble::WireToNothing,
             Trouble::OffBus { is_swapped: true },

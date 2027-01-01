@@ -683,6 +683,22 @@ impl Drawing {
         first(&self.shapes)
     }
 
+    /// How many keys are drawn: what goes down when it is pressed, and has room
+    /// of its own to be.
+    pub(crate) fn keys(&self) -> usize {
+        fn count(shapes: &[Shape]) -> usize {
+            let all = shapes.iter().map(|shape| match shape {
+                Shape::Pressed { key, shapes, .. } => usize::from(key.is_some()) + count(shapes),
+                Shape::Each { at, shapes } => count(shapes) * at.len(),
+                Shape::Legs { of, shapes } => count(shapes) * of.len(),
+                Shape::Turns { shapes, .. } | Shape::Still { shapes, .. } => count(shapes),
+                _ => 0,
+            });
+            all.sum()
+        }
+        count(&self.shapes)
+    }
+
     /// Reads a `drawing.json`.
     pub(crate) fn read(text: &str, known: &Known) -> Result<Self, String> {
         let mut drawing: Self = serde_json::from_str(text).map_err(|wrong| wrong.to_string())?;

@@ -11,7 +11,7 @@ use crate::{
     EXAMPLES, Example,
     app::{App, Carry, NARROW, SCOPE},
     bars::{Bar, OnBar, Under},
-    boards, card, explain,
+    boards, card, dated, explain,
     feature::{Action, Feature, Section, Sign},
     files::one_line,
     guide::{say, words_of},
@@ -451,6 +451,13 @@ impl App {
                 self.values(ui, part, range, at);
             }
         }
+        // Keys there is nowhere on the bench to press.
+        let drawn = self.sim.scene.keys_of.get(part).copied().flatten();
+        if !package.keys.is_empty() && drawn.is_none() {
+            ui.add_space(4.0);
+            let title = self.sim.opened.project.parts[part].titled();
+            ui.scope(|ui| self.keys(ui, part, kind, &title));
+        }
     }
 
     /// One of a few, by its color where that shows it.
@@ -814,6 +821,8 @@ fn measured(range: &Range, at: f64) -> String {
     match range.unit {
         Some(Unit::Farad) => capacitance(at),
         Some(Unit::Ohm) => nominal(at, "Ω"),
+        Some(Unit::Volt) => nominal(at, "V"),
+        Some(Unit::Ampere) => nominal(at, "A"),
         _ => format!("{at}"),
     }
 }
@@ -840,6 +849,11 @@ fn by_hand(ui: &mut Ui, range: &'static Range, hand: &'static Hand, at: f64) -> 
                 }
             });
             to
+        }
+        Some(Unit::Date) => {
+            let name = say(words_of(&hand.name));
+            ui.label(egui::RichText::new(name).small().color(t.ink_dim));
+            dated::field(ui, name, at, range.reach()?)
         }
         unit => {
             let [from, to] = range.reach()?;

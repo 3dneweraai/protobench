@@ -1,6 +1,6 @@
 {
   "from": "3dneweraai/protobench-parts",
-  "version": "v1.0.0",
-  "commit": "d036c76c645a74935bcc8f84cfc7c0fd4d4ebdee",
-  "sha256": "d021eb8a37a91e19f0e22496109b6f6dbd5b45faeb7674a0140584214babfc16"
+  "version": "v1.2.0",
+  "commit": "68ad8baa736266352eac00dc114e5ce28b9d6c69",
+  "sha256": "0fb594a74f44d508d219c3045fda11294826a6b3d826fefb3d8032e54cbce213"
 }

@@ -9,7 +9,7 @@
 //! kept in the browser, and nothing is asked of GitHub.
 
 use eframe::egui::{self, Rect, Theme, Ui};
-use protobench_project::{Good, Keys};
+use protobench_project::Good;
 use protobench_view::Camera;
 use serde_json::{Value, json};
 
@@ -25,8 +25,9 @@ fn controls(sim: &Sim) -> Value {
     let parts = sim.opened.project.parts.iter().enumerate();
     let all = parts.flat_map(|(part, what)| {
         let title = what.titled();
-        let kind = Good::Part(what.kind).name();
-        ways(what.kind)
+        let made = what.kind;
+        let kind = Good::Part(made).name();
+        ways(made)
             .into_iter()
             .enumerate()
             .map(move |(n, way)| {
@@ -36,11 +37,12 @@ fn controls(sim: &Sim) -> Value {
                 let look = match way.look {
                     Look::Hold => json!({"look": "hold"}),
                     Look::Keys => {
-                        let keys = Keys::NAMES.map(String::from);
-                        json!({"look": "keys", "keys": keys, "across": Keys::ACROSS})
+                        let keys = &made.package().keys;
+                        json!({"look": "keys", "keys": keys.names, "across": keys.across})
                     }
                     Look::Tick(at) => json!({"look": "tick", "at": at}),
                     Look::Clicks(at) => json!({"look": "clicks", "at": at}),
+                    Look::Date { at, ends } => json!({"look": "date", "at": at, "ends": ends}),
                     Look::Slide {
                         at,
                         ends,
@@ -133,7 +135,7 @@ impl Stage {
 
     /// Holds a button down, or a key of a keypad, or lets go of it.
     pub(crate) fn press(&mut self, part: usize, key: usize, down: bool) {
-        let is_one = self.app.sim.is_button(part) && key < Keys::COUNT;
+        let is_one = key < self.app.sim.keys_of(part);
         self.app.visit.pressed = (down && is_one).then_some((part, key));
         self.ctx.request_repaint();
     }
@@ -398,7 +400,7 @@ mod tests {
         assert_eq!(keypad["title"], "KP1");
         assert_eq!(keypad["name"], json!(["Keys", "Teclas"]));
         assert_eq!(keypad["look"], "keys");
-        assert_eq!(keypad["keys"].as_array().unwrap().len(), Keys::COUNT);
+        assert_eq!(keypad["keys"].as_array().unwrap().len(), 16);
 
         let sim = Sim::new(example("crossing.hex")).unwrap();
         let told = controls(&sim);
@@ -411,6 +413,14 @@ mod tests {
         assert_eq!(looks, ["hold", "slide"]);
         assert_eq!(told[1]["unit"], "%");
         assert_eq!(told[1]["what"].as_array().unwrap().len(), 2);
+
+        let sim = Sim::new(example("alarm.hex")).unwrap();
+        let told = controls(&sim);
+        let all = told.as_array().unwrap();
+        let date = all.iter().find(|c| c["look"] == "date").unwrap();
+        // Seconds since 2000, as its page takes them.
+        assert_eq!(date["at"], 852_101_995.0);
+        assert_eq!(date["ends"][0], 0.0);
     }
 
     fn stage(size: egui::Vec2) -> Harness<'static, Stage> {

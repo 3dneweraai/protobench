@@ -50,7 +50,7 @@ pub use edit::{Refusal, WIRE_COLORS};
 pub use findings::{Finding, Pick, Severity, Trouble, Words, fill, findings, nominal, quantity};
 pub use generators::Generator;
 pub use harm::{Harm, Hurt, Suffers};
-pub use heed::{CHIP_LIMIT, Did, PIN_LIMIT, PartDid, PinDid, SUPPLY_LIMIT};
+pub use heed::{CHIP_LIMIT, Did, PIN_LIMIT, PIN_VOLTS, PartDid, PinDid, SUPPLY_LIMIT};
 pub use kind::Kind;
 pub use merge::{Changes, Last, Merged};
 pub use needs::{Deed, Need, Talk};
@@ -61,10 +61,12 @@ pub use protobench_core::Tally;
 pub use protobench_engine_avr::{PinUse, Reads};
 pub use protobench_instruments::Wave;
 pub use protobench_library::{
-    Choice, Hand, Note as Advice, OUR_BOARDS, Pin, Range, Reversed, Shows, Side as Pole, Unit,
-    guide,
+    Choice, Hand, Keypad, Note as Advice, OUR_BOARDS, Pin, Range, Reversed, Shows, Side as Pole,
+    Unit, date, guide,
 };
-pub use protobench_parts::{Asked, Framing, Keys, Knob, Line, Panel, Pixels, Screen, Tone};
+pub use protobench_parts::{
+    Asked, Framing, Hours, Keys, Knob, Line, Panel, Pixels, Screen, Steps, Tone,
+};
 pub use record::{Facts, Record};
 pub use recording::Recording;
 pub use replay::Replay;

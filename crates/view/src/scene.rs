@@ -142,7 +142,7 @@ pub struct Scene {
     pub(crate) spinners: Vec<Vec3>,
     /// Which of them each part of the project has, if any.
     pub spin_of: Vec<Option<usize>>,
-    /// Where each key of each keypad is, sixteen to a keypad.
+    /// Where each key that is drawn is, those of a part together.
     pub(crate) key_bodies: Vec<Body>,
     /// The first key of each part of the project that is a keypad.
     pub keys_of: Vec<Option<usize>>,
@@ -871,7 +871,11 @@ impl Scene {
         let (lamps, spinners) = (self.lamps.len(), self.spinners.len());
         let (screens, panels) = (self.screens, self.panels);
         let keys = self.key_bodies.len();
+        let buttons = self.buttons;
         let body = self.drawn(kind, at, stand);
+        // As many as it has, whether they are drawn or not: what is held down
+        // is told by counting them.
+        self.buttons = buttons + kind.package().buttons();
         let body = if facing == 0 {
             body
         } else {

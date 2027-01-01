@@ -22,8 +22,11 @@ macro_rules! sketch {
     };
 }
 
-pub(crate) const SKETCHES: [Sketch; 13] = [
+pub(crate) const SKETCHES: [Sketch; 17] = [
     sketch!("fan", "fan", "Servo"),
+    sketch!("turntable", "turntable", "Stepper"),
+    sketch!("conveyor", "conveyor", "AccelStepper"),
+    sketch!("alarm", "alarm", "RTClib and LiquidCrystal I2C"),
     sketch!("parking", "parking", "NewPing"),
     sketch!("weather", "weather", "DHT sensor library"),
     sketch!("volume", "volume", "Encoder"),
@@ -33,6 +36,7 @@ pub(crate) const SKETCHES: [Sketch; 13] = [
     sketch!("plotter", "plotter", "Adafruit SSD1306 and GFX"),
     sketch!("plotter", "plotter-u8g2", "U8g2"),
     sketch!("thermometer", "thermometer", "LiquidCrystal I2C"),
+    sketch!("level", "level", "Adafruit MPU6050 and Servo"),
     sketch!("melody", "melody", "tone()"),
     sketch!("chaser", "chaser", "SPI"),
     sketch!("dimmer", "dimmer", "analogWrite() and millis()"),
@@ -50,7 +54,7 @@ mod tests {
     use protobench_arrange::change_board;
     use protobench_contracts::Span;
     use protobench_engine_avr::parse_hex;
-    use protobench_project::{Board, Built, Keys, Kind, Project, Terminal, build};
+    use protobench_project::{Board, Built, Kind, Project, Terminal, build};
 
     use super::*;
     use crate::{EXAMPLES, firmware};
@@ -227,6 +231,111 @@ mod tests {
 
     #[test]
     #[ignore = "needs arduino-cli, or the container of tools/avr-tools"]
+    fn stepper_takes_the_turntable_a_quarter_of_a_turn_for_each_press() {
+        on_both(|on| {
+            let mut table = Table::of(on, "turntable", "Stepper");
+            let [motor, button] = ["M1", "S1"].map(|id| table.part(id));
+            table.wait(100);
+            for degrees in [90.0, 180.0] {
+                table.built.press(button, true).unwrap();
+                table.wait(100);
+                table.built.press(button, false).unwrap();
+                // While it turns its coils take what the data sheet says.
+                let taken = table.milliamps("M1")[0];
+                assert!((140.0..190.0).contains(&taken), "{taken} mA");
+                // 510 steps at 340 a second.
+                table.wait(1_700);
+                let moves = table.built.moves(motor);
+                assert!((moves.angle - degrees).abs() < 0.5, "{}°", moves.angle);
+                let steps = table.built.steps(motor).unwrap();
+                assert!(steps.lost.abs() < 0.1 && !steps.is_clashing);
+            }
+            table.is_safe();
+        });
+    }
+
+    #[test]
+    #[ignore = "needs arduino-cli, or the container of tools/avr-tools"]
+    fn accelstepper_takes_the_conveyor_three_turns_on_for_each_press() {
+        on_both(|on| {
+            let mut table = Table::of(on, "conveyor", "AccelStepper");
+            let [motor, button] = ["M1", "S1"].map(|id| table.part(id));
+            table.wait(100);
+            for degrees in [1_080.0, 2_160.0] {
+                table.built.press(button, true).unwrap();
+                table.wait(100);
+                table.built.press(button, false).unwrap();
+                table.wait(1_500);
+                let angle = table.built.moves(motor).angle;
+                // The driver starts half a step from where the motor was.
+                assert!((angle - degrees).abs() < 1.0, "{angle}°");
+                assert!(table.built.steps(motor).unwrap().lost.abs() < 0.1);
+                // At rest the driver lets go of it.
+                assert!(table.milliamps("M1")[0] < 1.0);
+            }
+            table.is_safe();
+        });
+    }
+
+    /// The sketch of every tutorial, with its pins in this order.
+    fn stepped(pins: &str, turns_a_minute: u32) -> String {
+        format!(
+            "#include <Stepper.h>\nStepper motor(2048, {pins});\nvoid setup() {{\n  \
+             motor.setSpeed({turns_a_minute});\n  motor.step(512);\n}}\nvoid loop() {{}}\n"
+        )
+    }
+
+    #[test]
+    #[ignore = "needs arduino-cli, or the container of tools/avr-tools"]
+    fn stepper_with_the_pins_as_printed_makes_the_coils_fight() {
+        on_both(|on| {
+            let mut table = Table::with(on, "turntable", &stepped("8, 9, 10, 11", 10));
+            let motor = table.part("M1");
+            table.wait(1_000);
+            let angle = table.built.moves(motor).angle;
+            assert!(table.built.steps(motor).unwrap().is_clashing);
+            assert!(angle.abs() < 5.0, "{angle}°");
+        });
+    }
+
+    #[test]
+    #[ignore = "needs arduino-cli, or the container of tools/avr-tools"]
+    fn stepper_asked_for_too_much_loses_steps() {
+        on_both(|on| {
+            // 683 a second, from a standstill.
+            let mut table = Table::with(on, "turntable", &stepped("8, 10, 9, 11", 20));
+            let motor = table.part("M1");
+            table.wait(1_000);
+            let steps = table.built.steps(motor).unwrap();
+            assert!(steps.lost > 100.0 && !steps.is_clashing, "{}", steps.lost);
+        });
+    }
+
+    #[test]
+    #[ignore = "needs arduino-cli, or the container of tools/avr-tools"]
+    fn accelstepper_takes_the_motor_past_the_speed_it_starts_at() {
+        on_both(|on| {
+            let code = "#include <AccelStepper.h>\nAccelStepper motor(AccelStepper::FULL4WIRE, 8, \
+                    10, 9, 11);\nvoid setup() {\n  motor.setMaxSpeed(850);\n  \
+                    motor.setAcceleration(800);\n  motor.moveTo(1529);\n}\nvoid loop() { \
+                    motor.run(); }\n";
+            let mut table = Table::with(on, "turntable", code);
+            let motor = table.part("M1");
+            table.wait(1_400);
+            let before = table.built.moves(motor).angle;
+            table.wait(100);
+            // Of 2,038 a turn.
+            let speed = (table.built.moves(motor).angle - before) / 360.0 * 20_380.0;
+            assert!((800.0..900.0).contains(&speed), "{speed} steps a second");
+            table.wait(1_500);
+            let angle = table.built.moves(motor).angle;
+            assert!((angle - 270.1).abs() < 0.5, "{angle}°");
+            assert!(table.built.steps(motor).unwrap().lost.abs() < 0.1);
+        });
+    }
+
+    #[test]
+    #[ignore = "needs arduino-cli, or the container of tools/avr-tools"]
     fn new_ping_measures_how_far_the_wall_is() {
         on_both(|on| {
             let mut table = Table::of(on, "parking", "NewPing");
@@ -363,8 +472,8 @@ mod tests {
             let mut table = Table::of(on, "safe", "Keypad");
             let keypad = table.part("KP1");
             let type_in = |table: &mut Table, keys: &str| {
-                for name in keys.chars() {
-                    let key = Keys::named(name).unwrap();
+                let printed = &table.project.parts[keypad].kind.package().keys;
+                for key in printed.typed(keys).unwrap() {
                     table.built.press_key(keypad, key, true).unwrap();
                     table.wait(80);
                     table.built.press_key(keypad, key, false).unwrap();
@@ -775,6 +884,128 @@ mod tests {
             }
             assert_eq!(heard, b"PING");
             assert_eq!(table.said(), ["ping"]);
+        });
+    }
+
+    /// Its base in a hand, and the tray that stays as it was.
+    #[test]
+    #[ignore = "needs arduino-cli, or the container of tools/avr-tools"]
+    fn adafruit_mpu6050_keeps_the_tray_level() {
+        on_both(|on| {
+            let mut table = Table::of(on, "level", "Adafruit MPU6050 and Servo");
+            let [sensor, tray] = ["U1", "M1"].map(|id| table.part(id));
+            let held = table.project.parts[sensor].kind;
+            for roll in [0.0, 30.0, -45.0] {
+                table.set("U1", held.with("roll", roll));
+                table.wait(1_500);
+                let angle = table.built.moves(tray).angle;
+                assert!((angle - (90.0 - roll)).abs() < 2.0, "{angle}°, at {roll}°");
+            }
+            table.is_safe();
+        });
+    }
+
+    #[test]
+    #[ignore = "needs arduino-cli, or the container of tools/avr-tools"]
+    fn two_libraries_read_how_the_motion_sensor_is_held() {
+        on_both(|on| {
+            let text = circuit("level").replace("\"roll\": 0", "\"roll\": 30");
+            let text = text.replace("\"celsius\": 25", "\"celsius\": 24");
+            // Of 9.80665 m/s², half on Y and the rest on Z.
+            let code = "#include <Adafruit_MPU6050.h>\nAdafruit_MPU6050 mpu;\nvoid setup() {\n  \
+                        Serial.begin(9600);\n  if (!mpu.begin()) { Serial.println(\"none\"); return; \
+                        }\n  mpu.setAccelerometerRange(MPU6050_RANGE_8_G);\n  \
+                        mpu.setGyroRange(MPU6050_RANGE_500_DEG);\n  \
+                        mpu.setFilterBandwidth(MPU6050_BAND_21_HZ);\n  delay(100);\n  \
+                        sensors_event_t a, g, t;\n  mpu.getEvent(&a, &g, &t);\n  \
+                        Serial.println(a.acceleration.x);\n  Serial.println(a.acceleration.y);\n  \
+                        Serial.println(a.acceleration.z);\n  Serial.println(g.gyro.x);\n  \
+                        Serial.println(t.temperature);\n}\nvoid loop() {}\n";
+            let mut table = Table::new(on, &text, code);
+            table.wait(1_000);
+            assert_eq!(table.said(), ["0.00", "4.90", "8.49", "0.00", "24.00"]);
+
+            let code = "#include <Wire.h>\n#include <MPU6050.h>\nMPU6050 mpu;\nvoid setup() {\n  \
+                        Serial.begin(9600);\n  Wire.begin();\n  mpu.initialize();\n  \
+                        Serial.println(mpu.testConnection() ? \"found\" : \"none\");\n  delay(50);\n  \
+                        int16_t ax, ay, az, gx, gy, gz;\n  mpu.getMotion6(&ax, &ay, &az, &gx, &gy, \
+                        &gz);\n  Serial.println(ax);\n  Serial.println(ay);\n  Serial.println(az);\n  \
+                        Serial.println(gz);\n}\nvoid loop() {}\n";
+            let mut table = Table::new(on, &text, code);
+            table.wait(500);
+            assert_eq!(table.said(), ["found", "0", "8192", "14189", "0"]);
+        });
+    }
+
+    #[test]
+    #[ignore = "needs arduino-cli, or the container of tools/avr-tools"]
+    fn rtclib_reads_the_clock_and_is_told_of_its_alarm() {
+        on_both(|on| {
+            let mut table = Table::of(on, "alarm", "RTClib and LiquidCrystal I2C");
+            let [clock, lcd, button] = ["U1", "LCD1", "S1"].map(|id| table.part(id));
+            let lines = |table: &Table| table.built.screen(lcd).unwrap().lines();
+            table.wait(1_500);
+            assert_eq!(lines(&table), ["    06:59:56    ", "   2027-01-01   "]);
+            assert!(table.milliamps("B1")[0] < 0.1);
+            table.wait(4_000);
+            assert_eq!(lines(&table), ["    07:00:00    ", "  Good morning! "]);
+            assert!(table.milliamps("B1")[0] > 10.0);
+            table.built.press(button, true).unwrap();
+            table.wait(200);
+            table.built.press(button, false).unwrap();
+            table.wait(200);
+            assert!(table.milliamps("B1")[0] < 0.1);
+            // And of what a hand sets.
+            let kind = table.project.parts[clock].kind;
+            let hours = 86_400.0 * 59.0 + 3_600.0 * 12.0;
+            table.set("U1", kind.with("time", kind.at("time").unwrap() + hours));
+            table.wait(300);
+            assert_eq!(lines(&table), ["    18:59:55    ", "   2027-03-01   "]);
+            table.is_safe();
+        });
+    }
+
+    #[test]
+    #[ignore = "needs arduino-cli, or the container of tools/avr-tools"]
+    fn rtclib_knows_a_clock_that_has_no_battery() {
+        on_both(|on| {
+            let sketch = of("alarm").next().unwrap();
+            let text = circuit("alarm").replace("\"battery\": true", "\"battery\": false");
+            let mut table = Table::new(on, &text, sketch.code);
+            let lcd = table.part("LCD1");
+            table.wait(1_500);
+            let [_, second] = table.built.screen(lcd).unwrap().lines();
+            assert_eq!(second, " Set the clock  ");
+        });
+    }
+
+    /// The older clock in the place of the other: it has no alarm, and stands
+    /// still once it forgot.
+    #[test]
+    #[ignore = "needs arduino-cli, or the container of tools/avr-tools"]
+    fn rtclib_reads_the_older_clock_and_knows_that_it_stopped() {
+        on_both(|on| {
+            let code = "#include <LiquidCrystal_I2C.h>\n#include <RTClib.h>\nRTC_DS1307 rtc;\n\
+                    LiquidCrystal_I2C lcd(0x27, 16, 2);\nvoid setup() {\n  lcd.init();\n  \
+                    rtc.begin();\n}\nvoid loop() {\n  lcd.setCursor(0, 0);\n  \
+                    lcd.print(rtc.isrunning() ? \"runs  \" : \"stands\");\n  \
+                    lcd.setCursor(0, 1);\n  \
+                    lcd.print(rtc.now().timestamp(DateTime::TIMESTAMP_TIME));\n  delay(100);\n}\n";
+            let older = circuit("alarm")
+                .replace("ds3231", "ds1307")
+                .replace(", \"celsius\": 25", "")
+                .replace(", \"c26\"]", "]");
+            let forgot = older.replace("\"battery\": true", "\"battery\": false");
+            for (text, shows) in [
+                (older, ["runs            ", "06:59:56        "]),
+                (forgot, ["stands          ", "00:00:00        "]),
+            ] {
+                let mut table = Table::new(on, &text, code);
+                let lcd = table.part("LCD1");
+                table.wait(1_500);
+                assert_eq!(table.built.screen(lcd).unwrap().lines(), shows);
+                table.is_safe();
+            }
         });
     }
 }

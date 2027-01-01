@@ -96,8 +96,8 @@ impl Told {
                 is_pressed.then_some(Act::Press(part, down))?
             }
             Self::Key(part, key, down) => {
-                let is_key = !project.parts.get(part)?.kind.package().keys.is_empty();
-                (is_key && key < crate::Keys::COUNT).then_some(Act::Key(part, key, down))?
+                let keys = &project.parts.get(part)?.kind.package().keys;
+                (key < keys.len()).then_some(Act::Key(part, key, down))?
             }
             Self::Set(part, kind) => {
                 kind.check().ok()?;

@@ -1,0 +1,59 @@
+{
+  "name": {
+    "name": [
+      "Remote",
+      "Controle"
+    ]
+  },
+  "short": "RC",
+  "search": "remote controle",
+  "shelf": "chips",
+  "hint": [
+    "Its keys set a voltage",
+    "As teclas põem uma tensão"
+  ],
+  "what": [
+    "Six keys, and a voltage for each.",
+    "Seis teclas, e uma tensão para cada."
+  ],
+  "how": [
+    "While a key is held, OUT is half a volt for each place it has among them.",
+    "Enquanto uma tecla está apertada, OUT fica em meio volt por lugar que ela tem entre elas."
+  ],
+  "note": "OUT says which key is held",
+  "facts": [
+    "5 V"
+  ],
+  "needs": [
+    [
+      "5 V on VCC, and GND",
+      "5 V no VCC, e GND"
+    ]
+  ],
+  "practice": [
+    "The board lights up with it.",
+    "A placa acende junto com ele."
+  ],
+  "wiring": {
+    "rows": [
+      {
+        "pin": "5V",
+        "legs": [
+          "VCC"
+        ]
+      },
+      {
+        "pin": "2",
+        "legs": [
+          "OUT"
+        ]
+      },
+      {
+        "pin": "GND",
+        "legs": [
+          "GND"
+        ]
+      }
+    ]
+  }
+}

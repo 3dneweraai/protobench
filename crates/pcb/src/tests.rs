@@ -4,11 +4,16 @@ use protobench_project::Project;
 
 use super::*;
 
-const EXAMPLES: [(&str, &str); 18] = [
+const EXAMPLES: [(&str, &str); 22] = [
+    ("alarm", include_str!("../../../examples/alarm/alarm.json")),
     ("blink", include_str!("../../../examples/blink/blink.json")),
     (
         "chaser",
         include_str!("../../../examples/chaser/chaser.json"),
+    ),
+    (
+        "conveyor",
+        include_str!("../../../examples/conveyor/conveyor.json"),
     ),
     (
         "crossing",
@@ -23,6 +28,7 @@ const EXAMPLES: [(&str, &str); 18] = [
         "filter",
         include_str!("../../../examples/filter/filter.json"),
     ),
+    ("level", include_str!("../../../examples/level/level.json")),
     ("loose", include_str!("../../../examples/loose/loose.json")),
     (
         "melody",
@@ -53,6 +59,10 @@ const EXAMPLES: [(&str, &str); 18] = [
     (
         "thermometer",
         include_str!("../../../examples/thermometer/thermometer.json"),
+    ),
+    (
+        "turntable",
+        include_str!("../../../examples/turntable/turntable.json"),
     ),
     (
         "volume",
@@ -215,7 +225,8 @@ fn copper_that_is_too_near_or_out_of_the_board_is_a_problem() {
 /// Its headers would be over nothing on a Nano.
 #[test]
 fn no_board_is_made_for_what_is_not_on_an_uno() {
-    let mut project = Project::read(EXAMPLES[0].1).unwrap();
+    let (_, blink) = EXAMPLES.iter().find(|(name, _)| *name == "blink").unwrap();
+    let mut project = Project::read(blink).unwrap();
     // The button alone, which is beside a Nano and not under it.
     project.parts.drain(..2);
     project.wires.clear();

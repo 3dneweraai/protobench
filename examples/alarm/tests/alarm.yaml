@@ -1,0 +1,18 @@
+name: It rings at seven, and a button quiets it
+steps:
+  - set: U1
+    time: 2027-01-01T06:59:58
+  - expect:
+      LCD1: { shows: ["06:59:5*", "2027-01-01"] }
+      B1: silent
+    within: 500 ms
+  - expect:
+      LCD1: { shows: ["07:00:0*", "Good morning!"] }
+      B1: sounding
+    within: 3 s
+  - press: S1
+    for: 200 ms
+  - expect:
+      LCD1: { shows: 2027-01-01 }
+      B1: silent
+    within: 1 s

@@ -27,7 +27,9 @@ WebAssembly will do as well.
 Only `interface` has to be there.
 
 - `fed`: the legs it takes its power from, and the least it works with. Without
-  it the bench lets go of its legs and calls it for nothing but `pass`. All
+  it the bench lets go of its legs and calls it for nothing but `pass` and the
+  `wake` it asked for: a clock goes on with its battery. Its memory stays as it
+  is, and what forgets with no power forgets by itself, in `fed`. All
   voltages below are told from the leg `against`. A part that says no `fed` is
   always awake.
 - `hears`: what is worth a call, one or more of these:
@@ -38,17 +40,77 @@ Only `interface` has to be there.
   | `step` | The voltage `between` two legs moved by so many `volts` | `stepped` |
   | `pulses` | How long each pulse on a `leg` was, all of them once the wire is low for `rests` seconds; `volts` or `share` as above | `burst` |
   | `i2c` | A talk on the bus, at the address in the `i2c` of the part | `called`, `take`, `give`, `released` |
+  | `spi` | The words on an SPI bus, by the legs in the `spi` of the part; `volts` or `share` as above | `selected`, `swap`, `deselected` |
+  | `held` | Something began to hold a `leg`, or let go of it. One that nothing holds is at no voltage at all, which the block says as 0. Any number of them; all start let go of, and are told again when power comes. | `held` |
+  | `leaves` | A voltage is not between the two the part said last, where it is nothing to it: that of a `leg`; that `between` two; or of a `pull`, how far that leg stays below what the part pulls it to, which by the ohms of that is how much goes out of it. The bench compares and the part is not called, however often it moves. Up to 8 of them; one call for all that moved together. | `wake` |
   | `volts` | The voltage of a `leg` changed, however little | `moved` |
 
   The last is the way out for what the others cannot say: with it a part follows
   any wire edge by edge. It is dear, above all in a page.
+
+  Who it is on the bus is the `i2c` of `part.json`, beside `code`:
+
+  ```json
+  "i2c": {"address": "0x68", "sda": "SDA", "scl": "SCL", "adds": {"AD0": 1}}
+  ```
+
+  `adds` is for a part with legs that change its address: what each adds to it
+  while it is above half the supply as the bus starts, at the START. One that
+  nothing holds is where the circuit of the part leaves it, so a board that
+  pulls it to ground says so in `branches`. The bench does the sum, and the code
+  is called for its own address only. Up to 6 legs; a part is refused if two ways
+  of wiring them make the same address, or if one makes an address outside of
+  0x08 to 0x77.
+  The legs of a part on an SPI bus are the `spi` of `part.json`, beside `code`:
+
+  ```json
+  "spi": {"sck": "SCK", "mosi": "SDI", "miso": "SDO", "cs": "CS"}
+  ```
+
+  One that is only told things has no `miso`, one that only tells has no `mosi`,
+  and one with no `cs` is talked to for as long as it has power. The ear,
+  `{"spi": {"bits": 8, "volts": [0.8, 2], "gives": 3.3}}`, says how many `bits`
+  make a word, from 1 to 16 and 8 when it is not told, and what it sends a 1 as,
+  in volts: its supply when it is not told. With `bits` at 1 the part says each
+  bit it sends knowing all that came before it, as a converter does that is told
+  what to measure in the same word it answers in; it is called that much more.
+
+  The bench takes a bit as the clock rises and sends the next one as it falls,
+  the highest first, which are the modes 0 and 3 of SPI. It does not hear the
+  modes 1 and 2. What is sent moves `after` the clock, so one that is clocked
+  faster than it can answer is read wrong, as a real one is. The bench holds
+  `miso` while the part is selected and lets go of it after; the code leaves that
+  leg alone. The legs it hears need no `level`, and one is refused; another leg,
+  such as the one that tells a command from what goes with it, is a `level` like
+  any other, told before the word it goes with.
 - `passes`: it does something as time goes by, once a millisecond. What its
   branches resist changes only there.
 - `after`: how many seconds after something changes its legs move, as a chip
   takes from a clock to its output.
+- `hair`: by how little, in volts, what a leg is pulled to may move and the leg
+  stay where it is, up to 0.1; 0 when it is not told. Each move of a leg solves
+  the circuit again, and a part that feeds others moves its own ground by that.
 - `told_as`: what a run that it stops calls it, where that is not its `id`.
 - `shows`: what it has to be looked at or listened to: `characters`, `dots`,
-  `lights`, `tone`, `asked` or `knob`.
+  `lights`, `tone`, `asked`, `knob`, `steps` or `hours`.
+
+A part with many keys, such as a remote control, says them in the `keys` of
+`part.json`, beside `code`:
+
+```json
+"keys": {"names": ["1", "2", "3", "OK", "VOL+", "CH-"], "across": 3}
+```
+
+They are what is printed on each, row after row, and how many are in a row. A
+hand, a scenario and the assistant press a key by its name, and the code hears it
+in `pressed`, which it then has to export: always down and then up, however
+short. How long a tap counts is for the part to say. Up to 64 keys, each name of
+up to 6 letters with no space, and all different, `a` and `A` being the same. The
+drawing has one `pressed` with a `key` for each, in the same order, or none at
+all: then they are pressed in the inspector. One with only some of them is
+refused, and told how many there are of each. No branch of such a part is a
+`contact`: for a membrane whose keys close contacts, `keys` is a line with a
+letter for each branch, and no code hears them.
 
 ## What it exports
 
@@ -63,13 +125,18 @@ what `code` says it hears.
 | `fed(at: i64, is_fed: i32)` | Its power came or went |
 | `heard(at: i64, changed: i64)` | Legs it hears the `level` of changed: a mask of which |
 | `stepped(at: i64, volts: f64)` | The voltage it hears the `step` of moved, to this |
+| `held(at: i64, leg: i32, is_held: i32)` | Something holds a leg it hears that of, or nothing does any more |
 | `moved(at: i64, leg: i32)` | The voltage of a leg it hears the `volts` of changed |
 | `burst(at: i64, count: i32, rests: i32)` | So many pulses are where it said; `rests` is 0 when they are here only because no more fit |
 | `called(at: i64, reads: i32)` | Somebody called its address on the bus |
 | `take(at: i64, byte: i32) -> i32` | A byte came; 0 refuses it |
 | `give(at: i64) -> i32` | The next byte for who reads |
 | `released(at: i64)` | Who called it is done |
-| `wake(at: i64)` | The time it asked for came |
+| `selected(at: i64) -> i32` | Its `cs` went low: the first word it sends. Without this it sends ones. |
+| `swap(at: i64, word: i32) -> i32` | A word came: the next one it sends |
+| `deselected(at: i64)` | Its `cs` went high. A word that was cut short is forgotten. |
+| `pressed(at: i64, key: i32, is_down: i32)` | A hand holds down one of its `keys`, or lets go of it; told by its place among them, from 0 |
+| `wake(at: i64)` | The time it asked for came, or a voltage it hears leave did before it. What it asked for is over by then: it asks again. |
 | `pass(span: i64, volts: f64)` | So much time went by, with so many volts across the first of its branches |
 
 Times are in picoseconds from when the bench started. It imports nothing: a
@@ -79,7 +146,8 @@ a memory that does not go back in time with the rest.
 
 ## The block
 
-1,952 bytes of its memory, wherever it likes, at a multiple of 8.
+1,952 bytes of its memory, or more by the last line of this table, wherever it
+likes, at a multiple of 8.
 Numbers are little endian. A leg and a branch are told by their place in
 `part.json`; a mask has the bit of each, the first in the lowest.
 
@@ -98,6 +166,7 @@ Numbers are little endian. A leg and a branch are told by their place in
 | 1928 | `i32`, where what it shows is; `u32`, one more each time it shows something new | the part |
 | 1936 | `i32` and `i32`: where a text is and how long, for why it goes no further. With any length the run stops and says it. | the part |
 | 1944 | `i32` and `i32`: where the pulses of a burst go, and room for how many. Each is a `u64`, in picoseconds. | the part |
+| 1952 | Only in one that hears what `leaves`: for each of those, in their order, 24 bytes of three `f64`. The first is what it is at now, by the bench; then from where to where it is nothing to the part, by the part. Until it says so, that is at 0 alone. | both |
 
 A leg is pulled to another leg, and not to a voltage: where the supply goes, it
 goes, with nobody asking the part. Ohms are above 0: with anything else the run
@@ -113,6 +182,8 @@ stops.
 | `tone` | Three `u64`, how many times the voltage went up, when it last did and how long after the time before; a `u32`, by how many millivolts |
 | `asked` | Three `u32`: how many times it answered, was asked too shortly, and too soon |
 | `knob` | Two `i64`, where it is in quarters of a click and the click it is turned to; a `u64`, for how long it waited |
+| `steps` | An `f64`, how many steps a motor was told to take and did not, less than none when it was to go backwards; a `u32`, whether coils of it that undo each other are on together |
+| `hours` | An `f64`, the time a clock shows, in seconds since 2000, or below 0 while it stands still; then the three `u32` of `asked` |
 
 ## How far it goes
 

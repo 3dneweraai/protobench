@@ -22,9 +22,9 @@ consegue dizer é defeito do formato, e é o formato que muda.
 | Palavras que a encontram, e o grupo em que fica | `guide.json`, `search` e `shelf` |
 | Como se chama numa loja, por valor; pacotes; em que termina o cabo dela; como se reconhece cada perna | `part.json`, `shopping` |
 | Ajustes: faixa, valor de fábrica e em repouso, unidade, como se escreve; se a mão mexe nele com tudo andando, até onde e com que palavras, ou os valores entre os quais se escolhe | `part.json`, `settings` |
-| Pernas: nome, para que serve cada uma, seu lugar no símbolo e na pegada do KiCad, quais têm de estar ligadas | `part.json`, `legs` |
+| Pernas: nome, para que serve cada uma, seu lugar no símbolo e na pegada do KiCad, quais têm de estar ligadas, ao resto do circuito ou uma na outra | `part.json`, `legs` |
 | O que há entre as pernas: resistência, capacitor, diodo, transistor, contato, por fórmulas dos ajustes | `part.json`, `branches` |
-| O máximo que aguenta, como se tira a média disso, e o que acontece com ela além disso | `part.json`, `limits` |
+| O máximo que aguenta, como se tira a média disso, o que acontece com ela além disso, e a maior tensão que um módulo aguenta | `part.json`, `limits` |
 | O que precisam o verificador, o "por que não funciona" e o teste de ligação: por onde conduz, que perna empurra, escuta, responde ou é de um barramento, e o que ela está ali para fazer | `part.json`, `legs`, `branches` e `deeds` |
 | O que faz no tempo | `code.wasm`, e o que ela ouve e mostra em `part.json`, `code` |
 | O que um cenário enxerga dela: luz, cor, texto, pontos, ângulo, velocidade, nota, saídas | `part.json`, `shows` |
@@ -81,8 +81,11 @@ chama o módulo com algo inteiro:
 | --- | --- |
 | `level` | Uma perna foi para alto ou baixo, por limites em volts ou como parte da alimentação |
 | `step` | A tensão entre duas pernas andou tanto |
+| `held` | Algo passou a segurar uma perna, ou soltou |
+| `leaves` | Uma tensão saiu de onde a peça disse que ela não é nada |
 | `volts` | Toda mudança: o ouvido cru, para o que os outros não dizem |
 | `i2c` | Um byte de uma conversa no endereço dele, e o começo e o fim dela |
+| `spi` | Uma palavra no barramento enquanto ela está selecionada, e quando passa a estar e deixa de estar |
 | `pulses` | Todos os pulsos de uma rajada, quando o fio descansa |
 
 Energia que chega ou vai embora é sempre avisada. Um protocolo novo é um ouvido
@@ -173,15 +176,15 @@ a antiga continua como era.
 
 ### Lugar para o que vem depois
 
-Nada disto está feito. Está aqui para que a interface 1 tenha onde pôr, e cada um é
+Fora a data e a hora de um relógio, nada disto está feito. Está aqui para que a interface 1 tenha onde pôr, e cada um é
 uma soma.
 
 | O quê | Como entra |
 | --- | --- |
-| SPI | Um ouvido, `spi`: a peça é escolhida, chegou um byte com o nível da perna que separa comando de dado, e o byte que volta; ela é solta. Bytes que não pedem resposta chegam muitos de uma vez, como os pulsos. |
+| SPI | Pronto: um ouvido, `spi`. A peça é selecionada, chegou uma palavra de 1 a 16 bits e a seguinte volta, e ela é solta. A perna que separa comando de dado é um `level`. Palavras que não pedem resposta podem chegar muitas de uma vez, como os pulsos: isso não está feito. |
 | Uma tela colorida, de 240 por 320, desenhada depressa | Uma imagem na memória da própria peça, 150 KiB do 1 MiB, dois bytes por ponto. O bloco diz onde ela está e quantas vezes mudou, e a janela a lê uma vez por imagem que desenha, nunca a cada byte. |
-| O que dura sem energia, como a hora de um relógio | Um pedaço de memória que a peça aponta, e que não se apaga quando a energia vai embora. Faz parte da execução e volta no tempo com ela. |
-| A data | Um ajuste da peça, guardado no projeto. O relógio do computador nunca entra, ou a execução não seria a mesma duas vezes. |
+| O que dura sem energia, como a hora de um relógio | Feito: a memória de uma peça não se apaga quando a energia vai embora, e a peça apaga em `fed` o que ela esquece. Faz parte da execução e volta no tempo com ela. |
+| A data | Feito: um ajuste da peça com `"unit": "date"`, guardado no projeto, em segundos inteiros desde 2000 pra quem o lê numa fórmula ou no código. O relógio do computador nunca entra, ou a execução não seria a mesma duas vezes. |
 | Um cartão de memória | A imagem dele é um arquivo do projeto. A peça pede ao bloco um setor pelo número e é chamada quando ele está lá; o que ela grava fica com a execução, e só vira arquivo quando alguém pede. |
 
 ### A mesma execução toda vez
@@ -360,14 +363,14 @@ lê é a crate `library`. Em cada pasta de lá:
 - `symbol.json`: como ela é desenhada num esquema, e o que ela é no KiCad.
 - `drawing.json`: como ela é na bancada, com o que está impresso nela e o que
   gira, brilha ou se aperta, e como é vista de cima nas páginas do guia.
-- `code/`: o que ela faz no tempo, em Rust, para as 13 que têm memória ou relógio.
+- `code/`: o que ela faz no tempo, em Rust, para as 19 que têm memória ou relógio.
 
 O verificador, o teste de ligação, a montagem, o esquema, a bancada e a janela
 perguntam à peça o que ela tem, nunca qual ela é. O que o código dela faz passa
 pelo interpretador, que está na crate `parts`, atrás de um trait só, `Works`. Ainda
-em Rust ali dentro, até cada um ter a sua pasta: os motores do relógio, dos dois
-motores de passo, do acelerômetro, do cartão de memória, do display colorido e do
-receptor de infravermelho.
+em Rust ali dentro, até cada um ter a sua pasta: os motores do
+acelerômetro, do cartão de memória, do display colorido e do receptor de
+infravermelho.
 
 ## A ordem
 

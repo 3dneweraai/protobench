@@ -292,3 +292,17 @@ fn a_problem_the_window_lists_is_asked_about_by_its_name() {
     let outcome = go(&project, BLINK[1], text, ENGLISH);
     assert_eq!(failure(&outcome).missed[0].seen, "there was none");
 }
+
+#[test]
+fn a_date_is_one_there_is_and_has_nothing_between_it_and_another() {
+    let alarm = [include_str!("../../../examples/alarm/alarm.json"), ""];
+    let set = |more: &str| flaws(alarm, &format!("steps:\n  - set: U1\n    time: {more}\n"));
+    assert_eq!(
+        set("2027-02-29T07:00:00"),
+        ["line 3: `time` is a date and a time, such as 2027-01-01T08:30:00"]
+    );
+    let [told] = &set("2027-02-28 07:00\n    over: 1 s")[..] else {
+        panic!("it may be taken there little by little");
+    };
+    assert!(told.contains("leave `over` out"), "{told}");
+}
