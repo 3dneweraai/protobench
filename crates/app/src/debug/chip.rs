@@ -22,9 +22,11 @@ pub(crate) struct Port {
     at: u16,
 }
 
-/// The ports of the chip of a board.
+/// The ports of the chip of a board: none of one that is no AVR.
 pub(crate) fn ports(board: Board) -> Vec<Port> {
-    let model = board.chip();
+    let Some(model) = board.chip().avr() else {
+        return Vec::new();
+    };
     let port = |letter: char| {
         let name = format!("PIN{letter}");
         let (at, _) = model.registers().find(|(_, its)| *its == name)?;
