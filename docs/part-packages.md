@@ -341,8 +341,11 @@ not ours is loaded as a part is, with the chips the program has.
 
 ## Where it stands
 
-The folders of our parts are in [`library/parts`](../library/parts/), inside the
-main repository, and the crate `library` reads them:
+The folders of our parts are in a repository of their own,
+[`protobench-parts`](https://github.com/3dneweraai/protobench-parts). Here there is
+the file they pack to, [`library/protobench.library`](../library/), with the commit
+and the hash it came by in `ours.json`; `library/update.sh` brings another version.
+The crate `library` reads it. In each folder there:
 
 - `part.json`: its settings and how a hand reaches each, its legs, what is
   between them and how much that takes, how it stands on the table, what it has
@@ -355,12 +358,14 @@ main repository, and the crate `library` reads them:
 - `drawing.json`: what it looks like on the bench, with what is printed on it
   and what turns, shines or is pressed, and what it is from above on the pages of
   the guide.
+- `code/`: what it does in time, in Rust, for the 13 that have a memory or a clock.
 
 The checker, the wiring test, the assembly, the schematic, the bench and the
-window ask a part what it has and never which one it is. What a part does in time
-is still Rust, in the crate `parts`, behind one trait, `Works`, that is the same
-for all of them and that the interpreter is going to stand behind. What is left
-that names our parts is the type that a project keeps each one in, `Kind`.
+window ask a part what it has and never which one it is. What its code does goes
+through the interpreter, which is in the crate `parts`, behind one trait, `Works`.
+Still Rust in there, until each has a folder: the engines of the clock, the two
+stepper motors, the accelerometer, the memory card, the color display and the
+infrared receiver.
 
 ## The order
 

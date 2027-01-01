@@ -3,10 +3,6 @@
 //!
 //! The bench asks every part the same things, and names none.
 
-mod answers;
-mod moves;
-mod shows;
-
 use std::fmt;
 
 use protobench_contracts::{Engine, EngineError, Span, State};
@@ -121,18 +117,6 @@ impl Moves {
     }
 }
 
-/// A contact, closed and open, in ohms.
-const fn contact(is_closed: bool) -> f64 {
-    if is_closed { 0.1 } else { 1e10 }
-}
-
-/// What a setting is at.
-fn at(settings: &[Setting], name: &str) -> f64 {
-    let mut all = settings.iter();
-    all.find(|(known, _)| *known == name)
-        .map_or(0.0, |(_, at)| *at)
-}
-
 /// The code of a part. `None` for one that is a circuit and nothing else.
 ///
 /// # Errors
@@ -146,24 +130,5 @@ pub fn works(
         let coded = Coded::new(package, code, settings)?;
         return Ok(Some(Box::new(coded)));
     }
-    Ok(ours(&package.id, settings))
-}
-
-fn ours(id: &str, settings: &[Setting]) -> Option<Box<dyn Works>> {
-    Some(match id {
-        "distance_sensor" => Box::new(answers::Distance::new(settings)),
-        "motion_sensor" => Box::new(answers::Seeing::new(settings)),
-        "dht11" => Box::new(answers::Air::new(crate::Sort::Dht11, settings)),
-        "dht22" => Box::new(answers::Air::new(crate::Sort::Dht22, settings)),
-        "shift_register" => Box::new(answers::Shifts),
-        "servo" => Box::new(moves::Servo::default()),
-        "motor" => Box::new(moves::Motor::default()),
-        "relay" => Box::new(moves::Relay::default()),
-        "encoder" => Box::new(moves::Encoder::new(settings)),
-        "lcd" => Box::new(shows::Characters::new()),
-        "oled" => Box::new(shows::Dots::new()),
-        "ws2812" => Box::new(shows::Colors::new()),
-        "passive_buzzer" => Box::new(shows::Sounds::default()),
-        _ => return None,
-    })
+    Ok(None)
 }

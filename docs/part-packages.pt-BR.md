@@ -343,8 +343,11 @@ tem.
 
 ## Em que pé está
 
-As pastas das nossas peças estão em [`library/parts`](../library/parts/), dentro
-do repositório principal, e quem as lê é a crate `library`:
+As pastas das nossas peças estão num repositório só delas,
+[`protobench-parts`](https://github.com/3dneweraai/protobench-parts). Aqui fica o
+arquivo que elas viram, [`library/protobench.library`](../library/), com o commit e
+o hash de onde veio em `ours.json`; o `library/update.sh` traz outra versão. Quem o
+lê é a crate `library`. Em cada pasta de lá:
 
 - `part.json`: os ajustes e como a mão alcança cada um, as pernas, o que há entre
   elas e quanto isso aguenta, como a peça fica na mesa, o que ela precisa ter para
@@ -356,12 +359,14 @@ do repositório principal, e quem as lê é a crate `library`:
 - `symbol.json`: como ela é desenhada num esquema, e o que ela é no KiCad.
 - `drawing.json`: como ela é na bancada, com o que está impresso nela e o que
   gira, brilha ou se aperta, e como é vista de cima nas páginas do guia.
+- `code/`: o que ela faz no tempo, em Rust, para as 13 que têm memória ou relógio.
 
 O verificador, o teste de ligação, a montagem, o esquema, a bancada e a janela
-perguntam à peça o que ela tem, nunca qual ela é. O que uma peça faz no tempo
-ainda é Rust, na crate `parts`, atrás de um trait só, `Works`, igual para todas e
-atrás do qual o interpretador vai ficar. O que resta citando as nossas peças é o
-tipo em que um projeto guarda cada uma, `Kind`.
+perguntam à peça o que ela tem, nunca qual ela é. O que o código dela faz passa
+pelo interpretador, que está na crate `parts`, atrás de um trait só, `Works`. Ainda
+em Rust ali dentro, até cada um ter a sua pasta: os motores do relógio, dos dois
+motores de passo, do acelerômetro, do cartão de memória, do display colorido e do
+receptor de infravermelho.
 
 ## A ordem
 

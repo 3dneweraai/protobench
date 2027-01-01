@@ -7,7 +7,8 @@ use protobench_air::{AccessPoint, Air, Message, Network, NetworkSettings, Page, 
 use protobench_contracts::{Element, EngineError, NodeId, Ohm, PinId, Span, Time, Volt};
 use protobench_core::{Bench, EngineId, NetId, ProbeId};
 use protobench_engine_esp::{Chip, Esp32, Esp32c3};
-use protobench_parts::{Button, Device, Framing, I2c, Line, Load, Pixels, Strip, UsbSerial};
+use protobench_library::ours;
+use protobench_parts::{Button, Device, Framing, I2c, Line, Load, UsbSerial, works};
 
 /// What the programs for a chip are, and the pins they use of it: each is the
 /// same sketch but for those.
@@ -455,15 +456,21 @@ fn bytes_go_out_and_come_in_at_the_speed_of_the_clock<C: Board>() {
 
 fn a_strip_of_lights_shows_the_colors_it_is_sent<C: Board>() {
     let mut rig = parts::<C>();
-    let pixels = Pixels::new();
-    let strip = rig.bench.add(Strip::new(pixels.clone()));
+    let package = ours().iter().find(|part| part.id == "ws2812").unwrap();
+    let leg = |name: &str| {
+        let leg = package.legs.iter().position(|leg| leg.name == name);
+        PinId(u16::try_from(leg.unwrap()).unwrap())
+    };
+    let code = works(package, &[]).unwrap().unwrap();
+    let strip = rig.bench.add_boxed(code.engine().unwrap());
     let feed = rig.rail("feed", 3.7);
     let ground = rig.rail("ground", 0.0);
-    rig.bench.connect(feed, strip, Strip::VCC).unwrap();
-    rig.bench.connect(ground, strip, Strip::GND).unwrap();
-    rig.join("lights", C::LIGHTS, strip, Strip::DIN);
+    rig.bench.connect(feed, strip, leg("VCC")).unwrap();
+    rig.bench.connect(ground, strip, leg("GND")).unwrap();
+    rig.join("lights", C::LIGHTS, strip, leg("DIN"));
     ready(&mut rig);
     assert_eq!(rig.ask("n"), "pixels");
+    let pixels = code.pixels().unwrap();
     assert_eq!(pixels.colors()[..3], [[255, 0, 0], [0, 128, 0], [1, 2, 3]]);
     assert_eq!((pixels.shows(), pixels.strays()), (1, 0));
 }
