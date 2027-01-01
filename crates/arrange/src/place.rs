@@ -3,8 +3,8 @@
 //! computer finds the same.
 
 use glam::Vec3;
-use protobench_project::{COLUMNS, Terminal};
-use protobench_view::{Body, place};
+use protobench_project::{Board, COLUMNS, Terminal};
+use protobench_view::{Body, place, place_on};
 
 /// Columns, as they are counted here.
 pub(crate) const WIDE: usize = COLUMNS as usize;
@@ -309,9 +309,14 @@ pub(crate) fn points() -> Vec<Point> {
     (0..HOLES).map(|hole| point(terminal(hole))).collect()
 }
 
-/// Where a hole or a pin of the board is.
+/// Where a hole is.
 pub(crate) fn point(terminal: Terminal) -> Point {
     flat(place(terminal))
+}
+
+/// Where a hole or a pin of this board is.
+pub(crate) fn pin(on: Board, terminal: Terminal) -> Point {
+    flat(place_on(on, terminal))
 }
 
 #[cfg(test)]

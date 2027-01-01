@@ -6,6 +6,7 @@ use std::time::Duration;
 use protobench_project::{Netlist, Project, Terminal};
 
 use crate::{
+    OURS,
     protocol::{PINS, Step, pin_of},
     ways::Ways,
 };
@@ -25,6 +26,8 @@ pub enum Refusal {
     Cable(Vec<usize>),
     /// It could not be on a table: see [`Project::check`].
     Unsound(String),
+    /// The program that feels the wires is not made for the chip of its board.
+    Chip,
 }
 
 /// Why a pin is pulled up and not held low.
@@ -54,6 +57,9 @@ impl Plan {
     /// What to do to the pins of `project`, or why it is not tested.
     pub fn new(project: &Project) -> Result<Self, Refusal> {
         project.check().map_err(Refusal::Unsound)?;
+        if project.board.chip() != OURS {
+            return Err(Refusal::Chip);
+        }
         let ways = Ways::new(project);
         if ways.is_short() {
             return Err(Refusal::Short);

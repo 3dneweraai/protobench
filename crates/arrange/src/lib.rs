@@ -615,7 +615,7 @@ impl Job<'_> {
             let all = if stays[n] {
                 let body = self.scene.bodies.get(n).map(|body| Area::of(body, 0.0));
                 let body = body.unwrap_or_default();
-                vec![shapes::stays(part.kind, &part.legs, body)]
+                vec![shapes::stays(self.board, part.kind, &part.legs, body)]
             } else {
                 // The size of a few goes by their value.
                 let is_known = |(kind, _): &&(Kind, Vec<Choice>)| {

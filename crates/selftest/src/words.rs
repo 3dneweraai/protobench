@@ -125,6 +125,13 @@ impl Refusal {
                  verdade.",
             )
             .to_owned(),
+            Self::Chip => pick(
+                "The test of the wiring is for an Uno and for a Nano: the board of this project has \
+                 another chip, and there is no test for it yet.",
+                "O teste da montagem é para o Uno e para o Nano: a placa deste projeto tem outro \
+                 chip, e ainda não há teste para ele.",
+            )
+            .to_owned(),
             Self::Cable(parts) => {
                 let parts = parts.iter().filter_map(|n| project.parts.get(*n));
                 let parts: Vec<String> = parts.map(|part| name(part).to_owned()).collect();
