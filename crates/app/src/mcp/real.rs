@@ -124,9 +124,12 @@ impl Reach for Usb {
 fn what(port: &Port) -> String {
     match &port.what {
         What::Uno => "an Arduino Uno".to_owned(),
+        What::Mega => "an Arduino Mega 2560".to_owned(),
         What::Other(name) => format!("an {name}, which no program can be sent to from here"),
         What::Bridge(chip) => {
-            format!("a {chip} chip, as a Nano and the clones of an Uno have, and other things too")
+            format!(
+                "a {chip} chip, as a Nano and the clones of an Uno or a Mega have, and other things too"
+            )
         }
         What::Unknown(Some(name)) => format!("{name:?}, by its own name"),
         What::Unknown(None) => "something with no name".to_owned(),
@@ -180,13 +183,24 @@ pub(crate) fn told(port: &Port, trouble: Trouble) -> String {
     }
 }
 
-/// The same, when a program can be sent to what is there.
-pub(crate) fn uno(reach: &impl Reach, args: &Value) -> Result<Port, String> {
+/// The same, when the program of a project on this board can be sent to what is
+/// there.
+pub(crate) fn uno(reach: &impl Reach, board: Board, args: &Value) -> Result<Port, String> {
     let port = named(reach, args)?;
     if let What::Other(name) = port.what {
         return Err(format!(
-            "{} is an {name}, and a program can only be sent to an Arduino Uno or Nano",
+            "{} is an {name}, and a program can only be sent to an Arduino Uno, Nano or Mega",
             port.name
+        ));
+    }
+    if port.what.has_another_chip(board) {
+        let [name, _] = board.called();
+        return Err(format!(
+            "{} is {}, and the project is on an {name}: its program is for another chip, and \
+             nothing was sent. `build` with another `board` takes the circuit there, with its \
+             `code`",
+            port.name,
+            what(&port)
         ));
     }
     Ok(port)
@@ -199,7 +213,7 @@ pub(super) fn send(
     program: &[u16],
     args: &Value,
 ) -> Result<String, String> {
-    let port = uno(reach, args)?;
+    let port = uno(reach, board, args)?;
     let image = Image::from_words(way_to(board), program).map_err(|problem| problem.to_string())?;
     let mut cable = reach
         .open(&port.name, BAUD)
@@ -317,7 +331,7 @@ mod tests {
 
     use super::*;
 
-    /// An Uno, a Mega and a printer, and which ports were opened.
+    /// An Uno, a Leonardo and a printer, and which ports were opened.
     struct Bench {
         board: Fake,
         trouble: Option<Trouble>,
@@ -342,8 +356,9 @@ mod tests {
             };
             vec![
                 port("/dev/ttyACM0", What::Uno),
-                port("/dev/ttyACM1", What::Other("Arduino Mega 2560")),
+                port("/dev/ttyACM1", What::Other("Arduino Leonardo")),
                 port("/dev/ttyUSB0", What::Bridge("CH340")),
+                port("/dev/ttyACM2", What::Mega),
             ]
         }
 
@@ -376,7 +391,11 @@ mod tests {
             &json!({"port": "/dev/ttyACM1"}),
         )
         .unwrap_err();
-        assert!(error.contains("Arduino Mega 2560"), "{error}");
+        assert!(error.contains("Arduino Leonardo"), "{error}");
+        // And so is a Mega, for a program that is made for an Uno.
+        let asked = json!({"port": "/dev/ttyACM2"});
+        let error = send(&bench, Board::default(), &[0x1234; 200], &asked).unwrap_err();
+        assert!(error.contains("an Arduino Mega 2560, and the project is on an Arduino Uno"));
         assert_eq!(bench.opened.borrow().len(), 0);
 
         let told = send(

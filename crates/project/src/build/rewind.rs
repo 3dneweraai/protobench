@@ -90,6 +90,11 @@ impl Built {
             // of that.
             State::restore(&mut self.parts[..], &mut { parts })?;
         }
+        // What a hand did just before it was kept is still to come of.
+        let now = self.bench.now();
+        for works in self.parts.iter_mut().filter_map(|made| made.works.as_mut()) {
+            works.reach(now);
+        }
         if from.is_empty() {
             Ok(())
         } else {
