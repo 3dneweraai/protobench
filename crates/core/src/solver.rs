@@ -545,9 +545,6 @@ impl Resistive {
                 let found = leg.find(volts, law);
                 let [kept, last] = self.junctions[*element];
                 let on = On::of(kept);
-                if round + 5 > rounds {
-                    println!("DBG {round}/{rounds} {capacitors:?} now {:?} on {on:?} found {:?} aim {} last {last} out {} gives {} {}", self.now, found.on, found.aim, volts(leg.out), found.gives, found.takes);
-                }
                 moved |= found.on != on || (found.aim - last).abs() > TOLERANCE;
                 let next = if is_over || round >= OVER && round % 2 == 1 {
                     found.on

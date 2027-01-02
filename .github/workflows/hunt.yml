@@ -11,7 +11,26 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with: { save-if: false }
-      - run: cargo test --locked -p protobench-core -p protobench-library -p protobench-project -p protobench-parts --no-fail-fast 2>&1 | grep -vE "Compiling|\.\.\. ok$|Download" | cut -c1-700
+      - run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends libasound2-dev > /dev/null
+      - run: cargo clippy --locked --workspace --all-targets --keep-going -- -D warnings 2>&1 | grep -vE "Compiling|Checking|Download"
+      - if: always()
+        run: cargo test --locked -p protobench-core -p protobench-library -p protobench-project -p protobench-parts --no-fail-fast 2>&1 | grep -vE "Compiling|\.\.\. ok$|Download" | cut -c1-700
+  chips:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with: { repository: 3dneweraai/protobench-parts, ref: claude/op-amps }
+      - run: rustup toolchain install
+      - run: |
+          python3 - <<'P'
+          p='behaviour/tests/on_a_board.rs'; s=open(p).read()
+          a='                while let Some(at) = take() {\n'; assert a in s
+          s=s.replace(a,a+'                    let begun = std::time::Instant::now();\n                    let wrongs = tried(&at, &ids, &sha256);\n                    println!("TOOK {:?} {} {}", begun.elapsed(), wrongs.is_ok(), at.display());\n').replace('= tried(&at, &ids, &sha256) {','= wrongs {')
+          open(p,'w').write(s)
+          P
+          ./pack.sh pack 2>&1 | tail -3
+          cargo test --release --locked -p behaviour --test on_a_board --test analog -- --nocapture 2>&1 | grep -vE "Compiling|Download" | cut -c1-500
   benches:
     runs-on: ubuntu-latest
     steps:
