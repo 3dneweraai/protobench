@@ -189,9 +189,12 @@ struct Way {
     /// that is closing.
     past: f64,
     closing: f64,
+    /// The same of what goes at once and is between its ends: in how long it
+    /// will be at the one it is going to, without end when it goes to none.
+    arrives: f64,
 }
 
-state!(value Way { speed, quickens, past, closing });
+state!(value Way { speed, quickens, past, closing, arrives });
 
 // What is known is only there to be fast, and nothing is dirty once settled.
 state!(struct Piece { next } leaves {
@@ -742,7 +745,14 @@ impl Resistive {
                 0.0
             }
         };
+        let (moved, room) = (found.aim - self.held[element], found.room);
+        let arrives = match each(moved, end == 0 && !leg.is_slow()) {
+            up if up > 0.0 => room[1] / up,
+            down if down < 0.0 => room[0] / -down,
+            _ => f64::INFINITY,
+        };
         self.ways[element] = Way {
+            arrives,
             speed,
             quickens: if was.speed.abs() < LEAVING && speed.abs() > LEAVING {
                 f64::INFINITY
@@ -1018,11 +1028,14 @@ impl Resistive {
                 _ => seconds,
             })
         });
-        // What is about to leave an end is looked at as it does.
+        // What is about to leave an end is looked at as it does, and what goes
+        // at once from one to the other is looked at as it arrives: that is
+        // when those that hear it do.
         let steered = self.pieces[index].steered.iter();
         let meets = steered.filter_map(|&leg| {
-            let Way { past, closing, .. } = self.ways[leg];
-            (past > 0.0 && closing > 0.0).then_some(past / closing)
+            let way = self.ways[leg];
+            let leaves = (way.past > 0.0 && way.closing > 0.0).then_some(way.past / way.closing);
+            leaves.or((way.arrives > 0.0).then_some(way.arrives))
         });
         let first = if self.pieces[index].coils > 0 {
             self.turn(index)
