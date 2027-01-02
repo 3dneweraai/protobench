@@ -14,8 +14,8 @@
 //! are its own.
 
 use protobench_contracts::{
-    Ampere, Change, Circuit, Drive, Element, ElementId, EngineError, Netlist, NodeId, PortId, Span,
-    State, Time, TransistorModel, Unfit, Volt, state,
+    Ampere, Change, Circuit, Drive, Element, ElementId, EngineError, FieldModel, Netlist, NodeId,
+    PortId, Span, State, Time, TransistorModel, Unfit, Volt, state,
 };
 
 use crate::math::{exp, log};
@@ -312,16 +312,7 @@ impl Resistive {
             let row = |node: NodeId| self.row_of[node.0 as usize];
             for &element in &piece.elements {
                 let (a, b) = self.netlist.elements[element].nodes();
-                if let Element::Transistor {
-                    collector,
-                    base,
-                    emitter,
-                    model,
-                } = &self.netlist.elements[element]
-                    && !self.open[element]
-                {
-                    let (c, b, e) = (*collector, *base, *emitter);
-                    let near = Bent::new(model, self.junctions[element]);
+                if let Some((near, [c, b, e])) = self.bent(element) {
                     rows.current(c, e, &[(near.c[0], b, e), (near.c[1], b, c)], near.c[2]);
                     rows.current(b, e, &[(near.b[0], b, e), (near.b[1], b, c)], near.b[2]);
                     let forward = near.c[0] + near.b[0];
@@ -354,6 +345,10 @@ impl Resistive {
                     continue;
                 }
                 let old = self.junctions[element];
+                let is_far = |new: f64, old: f64, slope: f64| {
+                    let step = (new - old).abs();
+                    step > TOLERANCE && step * slope > TOLERANCE_AMPERES
+                };
                 let (width, saturation, wanted) = match &self.netlist.elements[element] {
                     Element::Diode {
                         anode,
@@ -375,15 +370,28 @@ impl Resistive {
                         let wanted = [base - volts(*emitter), base - volts(*collector)];
                         (THERMAL, model.saturation, wanted)
                     }
+                    Element::Field {
+                        drain,
+                        gate,
+                        source,
+                        model,
+                    } => {
+                        let gate = volts(*gate);
+                        let wanted = [gate - volts(*source), gate - volts(*drain)];
+                        moved |= wanted.iter().zip(old).any(|(new, old)| {
+                            is_far(*new, old, field(model, new.max(old)).0 + LEAK)
+                        });
+                        self.junctions[element] =
+                            [0, 1].map(|n| climb(model.threshold.0, old[n], wanted[n]));
+                        continue;
+                    }
                     _ => continue,
                 };
                 let next = [0, 1].map(|n| limit(width, saturation, old[n], wanted[n]));
                 // By where it wants to be: a step cut short is no rest.
                 moved |= wanted.iter().zip(old).any(|(new, old)| {
                     let highest = (new.max(old) / width).min(100.0);
-                    let slope = saturation.0 / width * exp(highest) + LEAK;
-                    let step = (new - old).abs();
-                    step > TOLERANCE && step * slope > TOLERANCE_AMPERES
+                    is_far(*new, old, saturation.0 / width * exp(highest) + LEAK)
                 });
                 self.junctions[element] = next;
             }
@@ -403,6 +411,29 @@ impl Resistive {
             std::mem::swap(&mut work.last, &mut work.solution);
         }
         Err(EngineError::Failed("the circuit did not converge".into()))
+    }
+
+    /// A transistor around what it was last seen at, and the nodes of its
+    /// collector, its base and its emitter, or what goes by other names in one
+    /// of a field effect. `None` for what has two nodes, and for an open one.
+    fn bent(&self, element: usize) -> Option<(Bent, [NodeId; 3])> {
+        let junctions = self.junctions[element];
+        match &self.netlist.elements[element] {
+            _ if self.open[element] => None,
+            Element::Transistor {
+                collector,
+                base,
+                emitter,
+                model,
+            } => Some((Bent::new(model, junctions), [*collector, *base, *emitter])),
+            Element::Field {
+                drain,
+                gate,
+                source,
+                model,
+            } => Some((Bent::by_field(model, junctions), [*drain, *gate, *source])),
+            _ => None,
+        }
     }
 
     /// An element of two nodes as a conductance and a current beside it, around
@@ -459,17 +490,9 @@ impl Resistive {
             let volts = |node: NodeId| self.voltages[node.0 as usize].map_or(0.0, |v| v.0);
             let what = &self.netlist.elements[element];
             let (a, b) = what.nodes();
-            if let Element::Transistor {
-                collector,
-                base,
-                emitter,
-                model,
-            } = what
-                && !self.open[element]
-            {
-                let near = Bent::new(model, self.junctions[element]);
-                let forward = volts(*base) - volts(*emitter);
-                let backward = volts(*base) - volts(*collector);
+            if let Some((near, [collector, base, emitter])) = self.bent(element) {
+                let forward = volts(base) - volts(emitter);
+                let backward = volts(base) - volts(collector);
                 let sum = |t: [f64; 3]| Ampere(t[0] * forward + t[1] * backward + t[2]);
                 self.currents[element] = sum(near.c);
                 self.bases[element] = sum(near.b);
@@ -635,6 +658,43 @@ impl Bent {
     }
 }
 
+impl Bent {
+    /// One of a field effect: its channel is the same from both ends, so what
+    /// it lets through is what its source sees of the gate less what its drain
+    /// does. Its gate only leaks.
+    fn by_field(model: &FieldModel, [to_source, to_drain]: [f64; 2]) -> Self {
+        let end = |volts: f64| {
+            let (slope, amperes) = field(model, volts);
+            (slope + LEAK, amperes - slope * volts)
+        };
+        let (forward, forward_none) = end(to_source);
+        let (backward, backward_none) = end(to_drain);
+        Self {
+            c: [forward, -backward, forward_none - backward_none],
+            b: [LEAK, 0.0, 0.0],
+        }
+    }
+}
+
+/// What one end of a channel gives with the gate so many volts over it, and how
+/// steeply. Well over the threshold it is half the steepness by the square of
+/// what is over, as in textbooks; well under, it falls tenfold each 60 mV; and
+/// it is one curve, with no corner for Newton to go around.
+fn field(model: &FieldModel, volts: f64) -> (f64, f64) {
+    let over = (volts - model.threshold.0) / (2.0 * THERMAL);
+    let small = exp(-over.abs());
+    let grown = over.max(0.0) + log(1.0 + small);
+    let share = if over > 0.0 { 1.0 } else { small } / (1.0 + small);
+    let whole = 2.0 * model.steepness * THERMAL;
+    (whole * grown * share, whole * THERMAL * grown * grown)
+}
+
+/// Keeps Newton from overshooting up the square: from a closed channel the line
+/// says nothing of how steep it is further on.
+fn climb(threshold: f64, old: f64, new: f64) -> f64 {
+    new.min(threshold + 2.0 + 2.0 * (old - threshold).max(0.0))
+}
+
 /// Keeps Newton from overshooting up the exponential, as SPICE does.
 fn limit(slope: f64, saturation: Ampere, old: f64, new: f64) -> f64 {
     let critical = slope * log(slope / (std::f64::consts::SQRT_2 * saturation.0));
@@ -706,6 +766,7 @@ impl Circuit for Resistive {
                 Element::Resistor { .. }
                 | Element::Diode { .. }
                 | Element::Transistor { .. }
+                | Element::Field { .. }
                 | Element::Capacitor { .. } => {}
                 other => return Err(EngineError::Unsupported(format!("{other:?}"))),
             }
@@ -1277,6 +1338,142 @@ mod tests {
         said.unwrap();
         assert!(furthest < TOLERANCE, "{furthest} V");
         assert!(rounds <= theirs + theirs / 100, "{rounds}, not {theirs}");
+    }
+
+    fn mosfet(drain: u32, gate: u32, source: u32, model: FieldModel) -> Element {
+        Element::Field {
+            drain: NodeId(drain),
+            gate: NodeId(gate),
+            source: NodeId(source),
+            model,
+        }
+    }
+
+    /// A small one, 2 V and a tenth of an ampere for each volt squared.
+    const SMALL: FieldModel = FieldModel {
+        threshold: Volt(2.0),
+        steepness: 0.1,
+    };
+
+    /// A load from so many volts to the drain, and a pin at so many on the gate.
+    fn switched(model: FieldModel, fed: f64, load: f64, gate: Drive) -> Resistive {
+        let elements = vec![resistor(0, 1, load), mosfet(1, 2, 3, model)];
+        let drives = [(0, source(fed, 0.05)), (2, gate), (3, source(0.0, 0.05))];
+        solved(4, elements, &drives)
+    }
+
+    #[test]
+    fn a_field_effect_transistor_lets_through_what_its_gate_says() {
+        let amps = |c: &Resistive| c.current(ElementId(1)).0;
+        let left = |c: &Resistive| {
+            let at = |n| c.voltage(NodeId(n)).unwrap().0;
+            at(1) - at(3)
+        };
+        for over in [0.5, 1.0, 2.0] {
+            // With volts to spare it is half the steepness by the square, of
+            // what its source, a little over the ground, leaves of them.
+            let open = switched(SMALL, 12.0, 1.0, source(2.0 + over, 25.0));
+            let over = over - amps(&open) * 0.05;
+            let paper = SMALL.steepness / 2.0 * over * over;
+            assert!((amps(&open) / paper - 1.0).abs() < 1e-3, "{over} V over");
+        }
+        // With a load that asks for little, a resistance: one over steepness by
+        // what is over.
+        let closed = switched(SMALL, 5.0, 10_000.0, source(5.0, 25.0));
+        let ohms = left(&closed) / amps(&closed);
+        assert!((ohms * SMALL.steepness * 3.0 - 1.0).abs() < 1e-3, "{ohms}");
+        // Closed, nothing; and its gate takes nothing at any time.
+        let off = switched(SMALL, 5.0, 100.0, source(0.0, 25.0));
+        assert!(amps(&off).abs() < 1e-8);
+        for one in [closed, off] {
+            assert!(one.base_current(ElementId(1)).0.abs() < 1e-8);
+        }
+        // A gate that nobody holds is at its source.
+        assert!(amps(&switched(SMALL, 5.0, 100.0, Drive::HighZ)).abs() < 1e-8);
+    }
+
+    #[test]
+    fn a_gate_that_holds_a_charge_keeps_it_open_when_the_pin_lets_go() {
+        // 220 Ω and 25 of the pin into 1 nF: 1.1 V, its threshold less a
+        // little, take 61 ns.
+        let model = FieldModel {
+            threshold: Volt(1.1),
+            steepness: 15.0,
+        };
+        let elements = vec![
+            resistor(0, 1, 100.0),
+            mosfet(1, 2, 3, model),
+            capacitor(2, 3, 1e-9),
+            resistor(4, 2, 220.0),
+        ];
+        let drives = [
+            (0, source(5.0, 0.05)),
+            (3, source(0.0, 0.05)),
+            (4, source(0.0, 25.0)),
+        ];
+        let mut circuit = solved(5, elements, &drives);
+        let amps = |c: &Resistive| c.current(ElementId(1)).0;
+        let go = |circuit: &mut Resistive, drive, nanos: u64| {
+            circuit
+                .change(Change::Drive {
+                    port: PortId(2),
+                    drive,
+                })
+                .unwrap();
+            circuit.settle().unwrap();
+            let end = circuit.now() + Span::from_ns(nanos);
+            while let Some(next) = circuit.next_event().filter(|next| *next < end) {
+                circuit.advance(next).unwrap();
+            }
+            circuit.advance(end).unwrap();
+        };
+        go(&mut circuit, source(5.0, 25.0), 30);
+        assert!(amps(&circuit) < 1e-6);
+        go(&mut circuit, source(5.0, 25.0), 50);
+        assert!(amps(&circuit) > 0.04, "{} A", amps(&circuit));
+        go(&mut circuit, source(5.0, 25.0), 5_000);
+        go(&mut circuit, Drive::HighZ, 10_000_000);
+        assert!(amps(&circuit) > 0.049);
+        go(&mut circuit, source(0.0, 25.0), 5_000);
+        assert!(amps(&circuit) < 1e-6);
+    }
+
+    #[test]
+    fn a_field_effect_transistor_has_an_answer_wherever_it_is_put() {
+        let strong = FieldModel {
+            threshold: Volt(1.5),
+            steepness: 15.0,
+        };
+        let before = crate::math::ROUNDS.get();
+        let mut count = 0;
+        for model in [SMALL, strong] {
+            for gate in [-12.0, 0.0, 1.4, 1.6, 2.0, 2.2, 3.3, 5.0, 12.0] {
+                for load in [0.5, 10.0, 220.0, 1e4, 1e6] {
+                    // The other way around too, and following its gate.
+                    for fed in [-12.0, 0.0, 5.0, 24.0] {
+                        let on = switched(model, fed, load, source(gate, 25.0));
+                        let through = on.current(ElementId(0)).0 - on.current(ElementId(1)).0;
+                        assert!(
+                            through.abs() < 1e-7,
+                            "{gate} V, {load} Ω, {fed} V: {through}"
+                        );
+                        let elements = vec![mosfet(0, 2, 1, model), resistor(1, 3, load)];
+                        let drives = [
+                            (0, source(fed, 0.05)),
+                            (2, source(gate, 25.0)),
+                            (3, source(0.0, 0.05)),
+                        ];
+                        let follows = solved(4, elements, &drives);
+                        let volts = follows.voltage(NodeId(1)).unwrap().0;
+                        let most = (gate - model.threshold.0).max(0.0) + 0.3;
+                        assert!(volts <= most, "{gate} V, {load} Ω, {fed} V: {volts}");
+                        count += 2;
+                    }
+                }
+            }
+        }
+        let rounds = crate::math::ROUNDS.get() - before;
+        assert!(rounds < 20 * count, "{rounds} for {count}");
     }
 
     #[test]

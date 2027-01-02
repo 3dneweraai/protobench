@@ -7,8 +7,8 @@ pub use tape::{Act, Found, Look, Past, Search, Sought};
 use std::{collections::HashMap, fmt};
 
 use protobench_contracts::{
-    Ampere, DiodeModel, Element, Engine, EngineError, Farad, NodeId, Ohm, PinId, PinUse, Span,
-    Time, TransistorModel, Volt,
+    Ampere, DiodeModel, Element, Engine, EngineError, Farad, FieldModel, NodeId, Ohm, PinId,
+    PinUse, Span, Time, TransistorModel, Volt,
 };
 use protobench_core::{Bench, BenchError, EngineId, NetId, PartId, ProbeId};
 use protobench_engine_avr::{AnyAvr, FlashError};
@@ -718,7 +718,9 @@ fn assemble(mut bench: Bench, project: &Project, program: &[u16]) -> Result<Buil
     let on = |terminal: Terminal| nets[&strip(terminal)];
 
     let (volts, ohms) = board.supply();
-    let (chip, serial) = Chip::put(&mut bench, board, program)?;
+    let air = project.wireless().map(|network| network.air());
+    let air = air.transpose().map_err(Problem::Unsound)?;
+    let (chip, serial) = Chip::put(&mut bench, board, program, air)?;
     let mut rail = |terminal: Terminal, volts| {
         let rail = bench.add(Load::new(volts, ohms));
         bench.connect(on(terminal), rail, Load::PIN).map(|()| rail)
@@ -858,6 +860,15 @@ fn lay(bench: &mut Bench, kind: Kind, legs: &[NetId]) -> Result<Vec<PartId>, Pro
                     reverse_gain: npn.reverse_gain,
                 };
                 all.push(bench.transistor(model, [legs[from], legs[base], legs[to]])?);
+                continue;
+            }
+            Is::Field(field) => {
+                let gate = package.ends[n + 1].0;
+                let model = FieldModel {
+                    threshold: Volt(field.threshold),
+                    steepness: field.steepness(),
+                };
+                all.push(bench.field(model, [legs[from], legs[gate], legs[to]])?);
                 continue;
             }
             Is::Base | Is::Pushes => continue,

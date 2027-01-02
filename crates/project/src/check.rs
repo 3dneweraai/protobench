@@ -4,7 +4,7 @@
 
 use protobench_library::Range;
 
-use crate::{Kind, NAME_LIMIT, Part, Project, Terminal};
+use crate::{Kind, NAME_LIMIT, Part, Project, Terminal, Wireless};
 
 impl Kind {
     /// Whether each setting is one the part can have, and what it takes when
@@ -120,6 +120,7 @@ impl Project {
             }
         }
         self.check_generators()?;
+        self.network.as_ref().map_or(Ok(()), Wireless::check)?;
         self.check_notes()
     }
 

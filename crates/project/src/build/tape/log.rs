@@ -8,7 +8,7 @@ use protobench_contracts::Time;
 use protobench_core::BenchError;
 
 use super::{Act, Spot, Stretch, Tape, cut, push};
-use crate::{Built, Generator, Kind, Project, Replay};
+use crate::{Built, Generator, Kind, Project, Replay, Wireless};
 
 /// Past so many stretches it is let go of. A run at full speed is one of them
 /// between two things a person does.
@@ -21,10 +21,11 @@ pub(in crate::build) struct Log {
     /// How many acts there are, and when the last was over.
     place: u64,
     at: Time,
-    /// How each part was set, and what each generator played, when the power
-    /// came.
+    /// How each part was set, what each generator played and what there was
+    /// around, when the power came.
     kinds: Vec<Kind>,
     generators: Vec<Generator>,
+    network: Option<Wireless>,
     /// Whether all of it is there.
     is_whole: bool,
     /// Whether the bench is where a run that went wrong left it.
@@ -42,6 +43,7 @@ impl Built {
             at: self.bench.now(),
             kinds: project.parts.iter().map(|part| part.kind).collect(),
             generators: project.generators.clone(),
+            network: project.network.clone(),
             is_whole: self.bench.now() == Time::ZERO,
             is_lost: false,
         }));
@@ -58,6 +60,7 @@ impl Built {
             part.kind = *kind;
         }
         first.generators.clone_from(&log.generators);
+        first.network.clone_from(&log.network);
         // What it came to is told by the bench, when it is there.
         let is_there = !log.is_lost && !self.is_behind();
         let sum = is_there.then(|| self.sum()).flatten();

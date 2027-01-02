@@ -17,8 +17,8 @@ pub const ECHO: &str = "/echo";
 
 /// The longest that what comes before the content of a request may be, and
 /// the longest its content may.
-const HEAD: usize = 16 * 1024;
-const CONTENT: usize = 256 * 1024;
+pub(crate) const HEAD: usize = 16 * 1024;
+pub(crate) const CONTENT: usize = 256 * 1024;
 
 /// What the server answers with.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -162,6 +162,8 @@ impl Web {
                 return vec![Reply::end(connection)];
             }
             Did::Send => return self.came(at, connection, &told.bytes),
+            // Only of those it asked for, and it asks for none.
+            Did::Refuse | Did::Miss => {}
         }
         Vec::new()
     }
@@ -288,26 +290,37 @@ fn line(bytes: &[u8]) -> Option<(&[u8], usize)> {
     Some((line.strip_suffix(b"\r").unwrap_or(line), end + 1))
 }
 
-fn read(bytes: &[u8], at: Time, from: Ip) -> Read {
+/// The lines of a message before its content, and how many bytes they took, or
+/// `None` when there is more of them to come.
+pub(crate) fn head(bytes: &[u8]) -> Result<Option<(Vec<String>, usize)>, u16> {
     let mut taken = 0;
     let mut lines = Vec::new();
     loop {
         let Some((line, took)) = line(&bytes[taken..]) else {
-            if bytes.len() > HEAD {
-                return Read::Bad(431);
-            }
-            return Read::Part { waits: false };
+            return if bytes.len() > HEAD {
+                Err(431)
+            } else {
+                Ok(None)
+            };
         };
         taken += took;
         if taken > HEAD {
-            return Read::Bad(431);
+            return Err(431);
         }
         if !line.is_empty() {
             lines.push(String::from_utf8_lossy(line).into_owned());
         } else if !lines.is_empty() {
-            break;
+            return Ok(Some((lines, taken)));
         }
     }
+}
+
+fn read(bytes: &[u8], at: Time, from: Ip) -> Read {
+    let (lines, taken) = match head(bytes) {
+        Ok(Some(head)) => head,
+        Ok(None) => return Read::Part { waits: false },
+        Err(status) => return Read::Bad(status),
+    };
     let mut words = lines[0].split(' ');
     let (Some(method), Some(path), Some(version), None) =
         (words.next(), words.next(), words.next(), words.next())
@@ -366,7 +379,7 @@ fn read(bytes: &[u8], at: Time, from: Ip) -> Read {
 
 /// Content that comes in pieces, each after a line with its length: all of
 /// it and how many bytes it took, or `None` when there is more to come.
-fn pieces(bytes: &[u8]) -> Result<Option<(Vec<u8>, usize)>, u16> {
+pub(crate) fn pieces(bytes: &[u8]) -> Result<Option<(Vec<u8>, usize)>, u16> {
     let mut content = Vec::new();
     let mut taken = 0;
     loop {
