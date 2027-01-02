@@ -161,7 +161,8 @@ struct Piece {
     ports: Vec<usize>,
     /// What holds something: coils too.
     capacitors: Vec<usize>,
-    has_coil: bool,
+    /// How many of those are coils.
+    coils: usize,
     /// The steered legs in it, and those of them that take a while.
     steered: Vec<usize>,
     slow: Vec<usize>,
@@ -194,7 +195,7 @@ state!(value Way { speed, quickens, past, closing });
 
 // What is known is only there to be fast, and nothing is dirty once settled.
 state!(struct Piece { next } leaves {
-    nodes, elements, ports, capacitors, has_coil, steered, slow, is_going, bends, dirty, known, oldest,
+    nodes, elements, ports, capacitors, coils, steered, slow, is_going, bends, dirty, known, oldest,
 });
 
 impl State for Resistive {
@@ -1023,7 +1024,7 @@ impl Resistive {
             let Way { past, closing, .. } = self.ways[leg];
             (past > 0.0 && closing > 0.0).then_some(past / closing)
         });
-        let first = if self.pieces[index].has_coil {
+        let first = if self.pieces[index].coils > 0 {
             self.turn(index)
         } else {
             steps.min_by(f64::total_cmp)
@@ -1290,7 +1291,7 @@ impl Circuit for Resistive {
             if matches!(element, Element::Capacitor { .. } | Element::Coil { .. }) {
                 self.pieces[piece].capacitors.push(index);
             }
-            self.pieces[piece].has_coil |= matches!(element, Element::Coil { .. });
+            self.pieces[piece].coils += usize::from(matches!(element, Element::Coil { .. }));
             if let Element::Steered { steering, .. } = element {
                 self.pieces[piece].steered.push(index);
                 if steering.hertz.is_finite() {
@@ -1676,7 +1677,7 @@ mod tests {
         // All the voltage is across it at first.
         assert!((circuit.voltage(NodeId(1)).unwrap().0 - 5.0).abs() < 1e-3);
         let steps = goes(&mut circuit, 2e-3, |at, c| {
-            let paper = 0.05 * (1.0 - (-at / 1e-4).exp());
+            let paper = 0.05 * (1.0 - libm::exp(-at / 1e-4));
             assert!((amps(c) - paper).abs() < 5e-5, "{at} s: {}", amps(c));
         });
         assert!(steps < 120, "{steps} steps");
@@ -1694,8 +1695,8 @@ mod tests {
         let dies = ohms / (2.0 * henries);
         let turns = (1.0 / (henries * farads) - dies * dies).sqrt();
         let steps = goes(&mut circuit, 30e-3, |at, c| {
-            let (sin, cos) = (turns * at).sin_cos();
-            let paper = 5.0 * (1.0 - (-dies * at).exp() * (cos + dies / turns * sin));
+            let (sin, cos) = (libm::sin(turns * at), libm::cos(turns * at));
+            let paper = 5.0 * (1.0 - libm::exp(-dies * at) * (cos + dies / turns * sin));
             let is = c.voltage(NodeId(1)).unwrap().0;
             assert!((is - paper).abs() < 0.06, "{at} s: {is}, on paper {paper}");
         });
