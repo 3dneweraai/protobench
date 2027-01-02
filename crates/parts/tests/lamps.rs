@@ -84,7 +84,11 @@ fn volts(pin: u16, at: Time, volts: f64) -> (Time, Input) {
 
 #[test]
 fn the_code_is_what_its_text_says() {
-    for part in ["parts/flasher", "../remote/parts/remote"] {
+    for part in [
+        "parts/flasher",
+        "../amplifiers/parts/chooser",
+        "../remote/parts/remote",
+    ] {
         let folder = Path::new(FOLDER).join(part);
         let made = wat::parse_file(folder.join("code.wat")).unwrap();
         let file = folder.join("code.wasm");

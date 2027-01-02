@@ -175,7 +175,7 @@ mod tests {
             (0, 3, Some([2, 1]))
         );
         assert_eq!((steered.gain, reach.amperes), (1e3, 0.04));
-        assert!(matches!(takes.is, Element::Shares(reach) if reach.amperes == 0.02));
+        assert!(matches!(takes.is, Element::Shares(reach) if (reach.amperes - 0.02).abs() < 1e-12));
     }
 
     #[test]

@@ -1,0 +1,27 @@
+{
+  "name": {"name": ["Chooser", "Seletor"]},
+  "short": "Choo",
+  "search": "chooser seletor",
+  "shelf": "chips",
+  "hint": [
+    "For the tests",
+    "Para os testes"
+  ],
+  "what": [
+    "For the tests.",
+    "Para os testes."
+  ],
+  "how": [
+    "OUT is high while IN is above half of VCC.",
+    "O OUT fica em alto enquanto o IN passa da metade do VCC."
+  ],
+  "note": "for the tests",
+  "facts": [
+    "5 V"
+  ],
+  "needs": [
+    ["5 V, and GND", "5 V, e GND"]
+  ],
+  "practice": ["The board lights up with it.", "A placa acende junto com ela."],
+  "wiring": {"rows": [{"pin": "5V", "legs": ["VCC"]}, {"pin": "5V", "legs": ["IN"]}, {"pin": "A0", "legs": ["OUT"]}, {"pin": "GND", "legs": ["GND"]}]}
+}
