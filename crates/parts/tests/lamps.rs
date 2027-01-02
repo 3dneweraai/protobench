@@ -84,16 +84,18 @@ fn volts(pin: u16, at: Time, volts: f64) -> (Time, Input) {
 
 #[test]
 fn the_code_is_what_its_text_says() {
-    let folder = Path::new(FOLDER).join("parts/flasher");
-    let made = wat::parse_file(folder.join("code.wat")).unwrap();
-    let file = folder.join("code.wasm");
-    if std::env::var_os("PROTOBENCH_WRITE").is_some() {
-        std::fs::write(&file, &made).unwrap();
+    for part in ["lamps/parts/flasher", "amplifiers/parts/chooser"] {
+        let folder = Path::new(FOLDER).with_file_name(part);
+        let made = wat::parse_file(folder.join("code.wat")).unwrap();
+        let file = folder.join("code.wasm");
+        if std::env::var_os("PROTOBENCH_WRITE").is_some() {
+            std::fs::write(&file, &made).unwrap();
+        }
+        assert!(
+            std::fs::read(file).unwrap() == made,
+            "write it again with PROTOBENCH_WRITE=1"
+        );
     }
-    assert!(
-        std::fs::read(file).unwrap() == made,
-        "write it again with PROTOBENCH_WRITE=1"
-    );
 }
 
 #[test]
