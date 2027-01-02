@@ -78,7 +78,7 @@ impl Screen {
     /// reads as `�`.
     pub fn lines(&self) -> Vec<String> {
         let [columns, lines] = self.0.size;
-        let line = |line| {
+        let line = |line: usize| {
             let places = (0..columns).map(|column| line * columns + column);
             let written = places.map(|place| {
                 let word = self.0.places[place / 4].load(Relaxed);
