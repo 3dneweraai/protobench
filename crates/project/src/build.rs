@@ -1002,12 +1002,9 @@ fn make(bench: &mut Bench, part: &Part, legs: &[NetId]) -> Result<Made, Problem>
         }
         let code = kind.package().code.as_ref();
         for branch in code.map_or(&[][..], |code| &code.at_once) {
-            // Some of those before it are nothing on the bench.
-            let before = kind.package().branches.iter().take(*branch);
-            let laid = before.filter(|branch| !matches!(branch.is, Is::Base | Is::Pushes));
-            let part = branches.get(laid.count());
+            let part = ways.get(*branch).copied().flatten();
             if let (Some(part), Ok(number)) = (part, u16::try_from(*branch)) {
-                bench.lend(engine, number, *part)?;
+                bench.lend(engine, number, part)?;
             }
         }
     }
