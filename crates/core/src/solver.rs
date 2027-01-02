@@ -722,7 +722,7 @@ impl Resistive {
             }
             _ => leg.law(aims, self.held[element], 0.0, 0.0),
         };
-        let found = leg.find(volts, &law);
+        let found = leg.find(volts, &law, On::of(self.junctions[element][0]));
         let end = found.on.end;
         let past = match end {
             0 => 0.0,
