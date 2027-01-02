@@ -37,6 +37,15 @@ impl Chip {
         Model::named(name).map(Self::Avr)
     }
 
+    /// What its maker calls it.
+    pub fn called(self) -> &'static str {
+        match self {
+            Self::Avr(Model::Atmega328p) => "ATmega328P",
+            Self::Avr(Model::Atmega2560) => "ATmega2560",
+            Self::Esp32c3 => "ESP32-C3",
+        }
+    }
+
     /// The one of the AVR it is, if it is one.
     pub fn avr(self) -> Option<Model> {
         match self {
@@ -111,6 +120,24 @@ impl Chip {
             let mut timers = 0..TIMERS;
             timers.any(|timer| model.outputs(timer).contains(&pin))
         })
+    }
+
+    /// Whether the chip can start this program. That of an AVR runs from its
+    /// first word, whatever it is. An ESP32-C3 reads the program that starts
+    /// the others at the very start of the flash, and that one reads a table of
+    /// what is where: without the two, a file is only a piece of one.
+    pub fn starts(self, program: &[u16]) -> bool {
+        /// Where the table is, in words, and how it begins.
+        const TABLE: (usize, u16) = (0x8000 / 2, 0x50aa);
+        /// How the programs in a flash begin.
+        const MAGIC: u16 = 0xe9;
+        match self {
+            Self::Avr(_) => true,
+            Self::Esp32c3 => {
+                program.first().is_some_and(|word| word & 0xff == MAGIC)
+                    && program.get(TABLE.0) == Some(&TABLE.1)
+            }
+        }
     }
 
     /// Puts the chip of a board on a bench with a program in its flash, and
@@ -217,6 +244,17 @@ mod tests {
         }
         assert!(chip.measures(PinId(4)) && !chip.measures(PinId(5)));
         assert_eq!(Chip::named("esp8266"), None);
+    }
+
+    #[test]
+    fn a_piece_of_a_flash_is_no_program() {
+        let whole = program_of_image(include_bytes!("../../engine-esp/programs/first.bin"));
+        let chip = Chip::Esp32c3;
+        assert!(chip.starts(&whole));
+        // The program alone, as the IDE also exports it.
+        assert!(!chip.starts(&whole[0x1_0000 / 2..]));
+        assert!(!chip.starts(&[]) && !chip.starts(&[0xcfff]));
+        assert!(Chip::Avr(Model::Atmega328p).starts(&[0xcfff]));
     }
 
     #[test]
