@@ -697,13 +697,13 @@ mod tests {
             let lines = glass.lines();
             let (first, second) = (&lines[0], &lines[1]);
             assert_eq!(first, "\u{fffd} 23.0°C        ");
-            assert_eq!(second, format!("{}{}", "█".repeat(9), " ".repeat(7)));
+            assert_eq!(*second, format!("{}{}", "█".repeat(9), " ".repeat(7)));
             table.set("R1", Kind::ours("temperature_sensor").with("celsius", -7.5));
             table.wait(500);
             let lines = glass.lines();
             let (first, second) = (&lines[0], &lines[1]);
             assert!(first.starts_with("\u{fffd} -7."), "{first}");
-            assert_eq!(second, " ".repeat(16));
+            assert_eq!(*second, " ".repeat(16));
             table.is_safe();
         });
     }

@@ -1098,6 +1098,11 @@ impl Stage for Sim {
     }
 }
 
+/// How many of something a display has, as the drawing takes it.
+fn narrow(many: usize) -> u8 {
+    u8::try_from(many).unwrap_or(u8::MAX)
+}
+
 #[cfg(test)]
 mod tests {
     use protobench_project::{Project, Trouble};
