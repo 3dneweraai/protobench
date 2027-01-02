@@ -650,7 +650,7 @@ fn no_end(board: Board, name: &str) -> String {
 }
 
 /// The pins of a board that something can be joined to, in words: `D0 to D13,
-/// A0 to A5, 5V and GND`.
+/// A0 to A5, 3V3, 5V and GND`.
 pub(crate) fn pins_of(board: Board) -> String {
     let row = |of: fn(u8) -> Terminal| {
         let has = |n: &u8| board.has(of(*n));

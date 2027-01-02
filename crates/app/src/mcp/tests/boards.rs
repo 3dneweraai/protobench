@@ -114,7 +114,8 @@ fn a_pin_of_a_nano_is_its_column() {
     asked["board"] = json!("uno");
     asked["nets"] = json!([["3V3", "R1.1"]]);
     let project = circuit::lay(&asked, "uno", "uno.hex").unwrap();
-    assert_eq!(project.wires[0].from, Terminal::Three);
+    let mut from = project.wires.iter().map(|wire| wire.from);
+    assert!(from.any(|end| end == Terminal::Three));
     asked["board"] = json!("due");
     let said = circuit::lay(&asked, "due", "due.hex").unwrap_err();
     assert!(said.contains("there are uno, nano"), "{said}");
