@@ -94,6 +94,11 @@ fn is_contact(kind: Option<Kind>) -> bool {
 /// The English and the Portuguese of something.
 type Both = (&'static str, &'static str);
 
+/// Whether it opens by the voltage of a gate, and not by what a base takes.
+fn by_gate(kind: Option<Kind>) -> bool {
+    kind.is_some_and(|kind| kind.package().gate().is_some())
+}
+
 impl Step {
     /// What was found, in the words that `pick` chooses, each part called as
     /// `name` calls it.
@@ -107,7 +112,14 @@ impl Step {
         let names: Vec<String> = parts.iter().map(|part| name(part).to_owned()).collect();
         let part = names.first().cloned().unwrap_or_default();
         let others = listed(names.get(1..).unwrap_or_default(), pick);
-        let leg = self.leg_name(kind, pick);
+        let leg = match self.check {
+            Check::OneOnPin(some) => {
+                let names = kind.map(Kind::legs).unwrap_or_default();
+                let some: Vec<&str> = some.iter().filter_map(|n| names.get(*n).copied()).collect();
+                some.join(pick(" or ", " ou "))
+            }
+            _ => self.leg_name(kind, pick),
+        };
         let at = self
             .at
             .first()
@@ -224,7 +236,7 @@ impl Step {
                 "{part} gets the voltage it works from.",
                 "{part} recebe a tensão de que precisa.",
             ),
-            Check::OnPin => (
+            Check::OnPin | Check::OneOnPin(_) => (
                 "{part} ({leg}) is on pin {pin}.",
                 "{part} ({leg}) está no pino {pin}.",
             ),
@@ -251,6 +263,10 @@ impl Step {
             ),
             Check::Low => ("{pin} went low.", "O {pin} foi pro nível baixo."),
             Check::Closes => ("{part} closed.", "{part} fechou."),
+            Check::Opens if by_gate(kind) => (
+                "{part} opened: its gate went far enough over its source.",
+                "{part} abriu passagem: a porta subiu o bastante acima da fonte.",
+            ),
             Check::Opens => (
                 "{part} opened: its base was fed.",
                 "{part} abriu passagem: a base recebeu corrente.",
@@ -364,6 +380,10 @@ impl Step {
                 "{part} ({leg}) is not on any pin of the board.",
                 "{part} ({leg}) não está em nenhum pino da placa.",
             ),
+            Check::OneOnPin(_) => (
+                "No pin of the board is on {leg} of {part}.",
+                "Nenhum pino da placa está em {leg} de {part}.",
+            ),
             Check::Crossed => (
                 "TRIG and ECHO of {part} are swapped: the program asks on {last}, where it \
                  answers.",
@@ -401,6 +421,10 @@ impl Step {
             Check::Closes => (
                 "The contact of {part} on the way does not close.",
                 "O contato de {part} que está no caminho não fecha.",
+            ),
+            Check::Opens if by_gate(kind) => (
+                "{part} does not open: its gate does not get high enough over its source.",
+                "{part} não abre passagem: a porta não sobe o bastante acima da fonte.",
             ),
             Check::Opens => (
                 "{part} does not open: nothing goes into its base.",
@@ -549,6 +573,10 @@ impl Step {
                 "Take a wire from the same row of that leg to a pin of the board.",
                 "Leve um fio da mesma fileira dessa perna até um pino da placa.",
             ),
+            Check::OneOnPin(_) => (
+                "Take a wire from {leg}, whichever the program uses, to a pin of the board.",
+                "Leve um fio de {leg}, o que o programa usar, até um pino da placa.",
+            ),
             Check::Crossed => (
                 "Swap the two wires, or the two numbers in the program.",
                 "Troque os dois fios, ou os dois números no programa.",
@@ -582,6 +610,12 @@ impl Step {
             Check::Closes => (
                 "Use its other contact, or change when the coil is fed.",
                 "Use o outro contato, ou mude quando a bobina recebe corrente.",
+            ),
+            Check::Opens if by_gate(kind) => (
+                "Take the pin straight to its gate, G, and its source, S, to GND. If it is so \
+                 already, it asks for more volts than the pin gives: use one of logic level.",
+                "Leve o pino direto até a porta, G, e a fonte, S, até o GND. Se já está assim, \
+                 ele pede mais volts do que o pino dá: use um de nível lógico.",
             ),
             Check::Opens => (
                 "Take the pin to its base, B, by a resistor of 1 kΩ, and its emitter, E, to GND.",

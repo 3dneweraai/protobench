@@ -30,7 +30,7 @@ pub use board::{
     Board, BoardPin, Buses, Gives, InKicad, Light, OnDesk, Piece, PieceKind, Program, Supply, Usb,
 };
 pub use boards::{OUR_BOARDS, our_boards};
-pub use circuit::{Diode, Element, Junction, Lit, Model, Npn};
+pub use circuit::{Diode, Element, Field, Junction, Lit, Model, Npn};
 pub use code::{Across, Code, Ear, Face, Fed, INTERFACE, Threshold};
 pub use formula::{Formula, Setting};
 pub use needs::{Deed, Need, Talk};

@@ -1675,8 +1675,8 @@ mod tests {
         Kind::of(&library.parts[0])
     }
 
-    #[test]
-    fn a_surface_is_lit_by_the_light_it_is_of_and_needs_no_lamp() {
+    /// The strip of the gallery, with lights of its own, and its place.
+    fn a_strip_with_its_own_lights() -> (Sim, usize) {
         let example = crate::EXAMPLES
             .iter()
             .find(|e| e.firmware == "rainbow.hex")
@@ -1685,7 +1685,12 @@ mod tests {
         let program = Opened::program_called(&project.firmware).unwrap();
         let strip = project.parts.iter().position(|p| p.id == "PX1").unwrap();
         project.parts[strip].kind = strip_with_its_own_lights();
-        let mut sim = Sim::new(Opened { project, program }).unwrap();
+        (Sim::new(Opened { project, program }).unwrap(), strip)
+    }
+
+    #[test]
+    fn a_surface_is_lit_by_the_light_it_is_of_and_needs_no_lamp() {
+        let (mut sim, strip) = a_strip_with_its_own_lights();
         assert_eq!(sim.scene.lamp_of[strip], [] as [usize; 0]);
         assert_eq!((sim.scene.light_of[strip], sim.scene.lights), (Some(0), 8));
         let lamps = &sim.scene.lamps;
@@ -1693,13 +1698,20 @@ mod tests {
         assert_eq!(of, [[0, 8]]);
         assert_eq!(sim.lights(), [[0; 3]; 8]);
 
-        let size = (480, 320);
-        let dark = crate::picture(&sim, size, false).unwrap();
         sim.run_for(Span::from_ms(5));
         let shown = sim.lights();
         assert_eq!((shown[0], shown[3]), ([120, 0, 0], [0, 105, 15]));
         assert_eq!(shown[7], [75, 0, 45]);
-        // It is seen: what was dark has red and green in it.
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn a_surface_that_is_lit_by_a_light_is_seen() {
+        let (mut sim, _) = a_strip_with_its_own_lights();
+        let size = (480, 320);
+        let dark = crate::picture(&sim, size, false).unwrap();
+        sim.run_for(Span::from_ms(5));
+        // What was dark has red and green in it.
         let lit = crate::picture(&sim, size, false).unwrap();
         let more = |color: usize| {
             let pairs = lit.iter().zip(&dark).skip(color).step_by(4);
