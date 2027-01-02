@@ -59,7 +59,7 @@ export const shelf = () => {
     lists.push({ id, name: { en: name, pt: name }, address, commit, license, programs });
     const add = (path, circuit, sees, more = {}) => {
       const last = path.split("/").at(-1);
-      programs.push({ id: path.replaceAll("/", "-"), path: `${path.includes("/examples/") ? path : `${under}/${path}`}/${last}.${end}`, circuit, sees, ...more });
+      programs.push({ id: path.replaceAll("/", "-"), path: `${under === "examples" && path.includes("/examples/") ? path : `${under}/${path}`}/${last}.${end}`, circuit, sees, ...more });
     };
     add.lacks = (path, en, pt) => add(path, null, null, { gap: { all: { en, pt } } });
     add.not = (path, en, pt) => add(path, null, null, { not: { all: { en, pt } } });
