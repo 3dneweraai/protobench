@@ -75,6 +75,40 @@ RUN printf '%s\n' \
     'Adafruit MPU6050@2.2.9|Adafruit_MPU6050.h|BSD-3-Clause' \
     'MPU6050@1.4.5|MPU6050.h|MIT' \
     'IRremote@4.7.1|IRremote.hpp|MIT' \
+    'Adafruit BME280 Library@2.3.0|Adafruit_BME280.h|BSD-3-Clause' \
+    'Adafruit BMP280 Library@3.0.0|Adafruit_BMP280.h|MIT' \
+    'Adafruit AHTX0@2.0.6|Adafruit_AHTX0.h|BSD-3-Clause' \
+    'Adafruit SHT31 Library@2.2.2|Adafruit_SHT31.h|BSD-3-Clause' \
+    'Adafruit HTU21DF Library@1.1.2|Adafruit_HTU21DF.h|BSD, as its files say' \
+    'Adafruit ADS1X15@2.6.2|Adafruit_ADS1X15.h|BSD-3-Clause' \
+    'Adafruit INA219@1.2.3|Adafruit_INA219.h|BSD-3-Clause' \
+    'Adafruit MCP4725@2.0.2|Adafruit_MCP4725.h|BSD-3-Clause' \
+    'Adafruit MCP23017 Arduino Library@2.3.2|Adafruit_MCP23X17.h|BSD-3-Clause' \
+    'Adafruit PCF8574@1.1.2|Adafruit_PCF8574.h|BSD-3-Clause' \
+    'Adafruit PWM Servo Driver Library@3.0.3|Adafruit_PWMServoDriver.h|BSD-3-Clause' \
+    'Adafruit TCS34725@1.4.4|Adafruit_TCS34725.h|BSD-3-Clause' \
+    'Adafruit_VL53L0X@1.2.5|Adafruit_VL53L0X.h|MIT and BSD-3-Clause' \
+    'Adafruit HMC5883 Unified@1.2.4|Adafruit_HMC5883_U.h|BSD, as its files say' \
+    'Adafruit SH110X@2.1.15|Adafruit_SH110X.h|BSD-3-Clause' \
+    'BH1750@1.3.0|BH1750.h|MIT' \
+    'QMC5883LCompass@1.2.3|QMC5883LCompass.h|GPL-3.0' \
+    'VL53L0X@1.3.1|VL53L0X.h|MIT and BSD-3-Clause' \
+    'LM75A Arduino library@1.0.1|M2M_LM75A.h|MIT' \
+    'GyverBME280@1.5.4|GyverBME280.h|MIT' \
+    'AHT20@1.0.2|AHT20.h|CC0-1.0' \
+    'SHT31@0.5.3|SHT31.h|MIT' \
+    'ADS1X15@0.6.2|ADS1X15.h|MIT' \
+    'INA219_WE@1.4.1|INA219_WE.h|MIT' \
+    'MCP4725@0.4.3|MCP4725.h|MIT' \
+    'MCP23017@2.0.0|MCP23017.h|MIT' \
+    'PCF8574@0.4.6|PCF8574.h|MIT' \
+    'OneWire@2.3.8|OneWire.h|MIT' \
+    'DallasTemperature@4.1.0|DallasTemperature.h|MIT' \
+    'HX711 Arduino Library@0.7.5|HX711.h|MIT' \
+    'TM1637@1.2.0|TM1637Display.h|LGPL-2.1-or-later' \
+    'LedControl@1.0.6|LedControl.h|MIT' \
+    'MD_MAX72XX@3.5.1|MD_MAX72xx.h|LGPL-2.1-or-later' \
+    'MD_Parola@3.7.7|MD_Parola.h|LGPL-2.1-or-later' \
     > /opt/arduino/libraries \
     && cli=/opt/arduino/arduino-cli \
     && $cli lib update-index \
