@@ -51,6 +51,9 @@ pub struct Code {
     pub shows: Option<Face>,
     /// How many lights it has, where it shows its `lights`.
     pub lights: usize,
+    /// The branches that are contacts and close when it says so, and not a
+    /// millisecond after.
+    pub at_once: Vec<usize>,
 }
 
 /// Between which legs a part is fed, and how much it needs.
@@ -390,6 +393,7 @@ impl Written {
             told_as: self.told_as,
             shows: self.shows,
             lights,
+            at_once: Vec::new(),
         })
     }
 }
