@@ -1,6 +1,7 @@
 //! The chip of a board, of whichever family: what it has is told here with no
 //! program and no chip.
 
+use protobench_air::Air;
 use protobench_contracts::{PinId, PinUse, Span, Time};
 use protobench_core::{Bench, EngineId};
 use protobench_engine_avr::{AnyAvr, Model};
@@ -158,11 +159,12 @@ impl Chip {
     }
 
     /// Puts the chip of a board on a bench with a program in its flash, and
-    /// gives the line to its serial port.
+    /// gives the line to its serial port. One with a radio hears `air`.
     pub(crate) fn put(
         bench: &mut Bench,
         board: Board,
         program: &[u16],
+        air: Option<Air>,
     ) -> Result<(EngineId, Line), Problem> {
         match board.chip() {
             Self::Avr(model) => {
@@ -185,7 +187,10 @@ impl Chip {
             Self::Esp32c3 => {
                 let image: Vec<u8> = program.iter().flat_map(|word| word.to_le_bytes()).collect();
                 let chip = Esp32c3::new(Esp32c3::ROM, &image, board.logic());
-                let chip = chip.map_err(Problem::Chip)?;
+                let mut chip = chip.map_err(Problem::Chip)?;
+                if let Some(air) = air {
+                    chip.set_air(air);
+                }
                 Ok((bench.add(chip), Line::new(|| USUAL)))
             }
         }
