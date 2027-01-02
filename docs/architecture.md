@@ -122,7 +122,10 @@ work, the best of several runs:
 | the same, only while the bits go out | 1.2 | 0.7 |
 
 The window asks for no more than the pace that was picked, and takes 11 ms of
-each of its pictures at most. When that is not enough it says the pace it does
+each of its pictures for it. What does not fit is owed to the pictures after,
+up to a fifth of a second of the clock, and the more is owed the more of a
+picture goes to the bench, up to 30 ms: a slow computer draws fewer pictures
+before the bench falls behind. When that is not enough it says the pace it does
 reach: simulated time over the time that went by on the clock.
 
 ## Going back

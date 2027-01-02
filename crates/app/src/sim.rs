@@ -24,6 +24,11 @@ use crate::{Opened, debug::Debugger, monitor::Heard, signal::Trace, sound::Voice
 
 /// How much of a frame the simulator may take, in seconds.
 const BUDGET: f64 = 0.011;
+/// How much of a frame it may take when it owes all that it may, in seconds.
+/// On a slow computer most of the time goes into drawing, whatever is
+/// simulated: with more of the bench in each picture there are fewer of them,
+/// and the time of the rest goes to the bench.
+const BEHIND: f64 = 0.030;
 /// The longest frame it makes up for, in seconds: after a longer one it goes
 /// on from where it was.
 const LONGEST: f64 = 0.1;
@@ -607,6 +612,7 @@ impl Sim {
         }
         // The most it makes up for, at the speed it goes at now.
         let most = OWES * self.speed;
+        let time = self.time_of_a_frame(self.owed / most);
         // After a hiccup it goes on from here, rather than rushing to catch up.
         self.owed = self.owed.min(most) + seconds.min(LONGEST) * self.speed;
         let wanted = self.owed;
@@ -618,7 +624,7 @@ impl Sim {
             self.step(STEP);
             self.owed -= STEP.as_secs_f64();
             done += STEP.as_secs_f64();
-            if started.elapsed().as_secs_f64() > self.budget {
+            if started.elapsed().as_secs_f64() > time {
                 break;
             }
         }
@@ -658,6 +664,14 @@ impl Sim {
         self.meter();
         self.listen();
         self.check();
+    }
+
+    /// How long a frame may simulate, in seconds, when the ones before it left
+    /// this part of the most it may owe: a little more for each bit of it,
+    /// since a picture that is late now and then is less seen than a bench that
+    /// is slow.
+    fn time_of_a_frame(&self, owes: f64) -> f64 {
+        self.budget * (1.0 + (BEHIND / BUDGET - 1.0) * owes.clamp(0.0, 1.0))
     }
 
     /// Takes note of a frame: the time it simulated, the time it took, and
@@ -1200,6 +1214,19 @@ mod tests {
         let from = sim.seconds();
         sim.frame(1.0 / 60.0);
         assert!(sim.seconds() - from < 0.018, "{}", sim.seconds() - from);
+    }
+
+    #[test]
+    fn a_frame_has_more_time_for_the_bench_the_more_it_owes() {
+        let mut sim = sim();
+        sim.budget = BUDGET;
+        let near = |owes: f64, time: f64| (sim.time_of_a_frame(owes) - time).abs() < 1e-9;
+        // Keeping up, no picture waits for it.
+        assert!(near(0.0, BUDGET));
+        assert!(near(0.5, f64::midpoint(BUDGET, BEHIND)));
+        assert!(near(1.0, BEHIND));
+        // After a faster speed it may owe more than all, and has no more time.
+        assert!(near(4.0, BEHIND));
     }
 
     /// Frames of these lengths, one after the other, and the pace that a clock
