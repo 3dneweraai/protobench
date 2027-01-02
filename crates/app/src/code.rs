@@ -62,7 +62,7 @@ const ACTIONS: &[Action] = &[
         "load",
         Section::Panels,
         ["Load a .hex", "Carregar um .hex"],
-        "program firmware file open programa arquivo abrir gravar",
+        "program firmware file open bin programa arquivo abrir gravar",
         Sign::Word(".hex"),
         |app, ctx| app.pick(ctx),
     )
@@ -510,17 +510,30 @@ impl Code {
 
 /// A HEX file as a program that fits the board.
 fn program(board: Board, hex: &str) -> Result<Vec<u16>, String> {
-    let program = parse_hex(hex).map_err(|e| e.to_string())?;
+    fits(board, parse_hex(hex).map_err(|e| e.to_string())?)
+}
+
+/// Whether a program is one for this board, and it if it is.
+fn fits(board: Board, program: Vec<u16>) -> Result<Vec<u16>, String> {
     let bytes = program.len() * 2;
     if program.is_empty() {
         return Err(tr("there is no program in it", "não há programa nele").to_owned());
     }
-    let most = board.flash();
+    let most = board.largest();
     if bytes > most {
         let takes = tr("the program takes", "o programa ocupa");
         let [name, nome] = board.called();
         let has = format!("{} {}", tr("bytes, and the", "bytes, e o"), tr(name, nome));
         return Err(format!("{takes} {bytes} {has} {} {most}", tr("has", "tem")));
+    }
+    if !board.chip().starts(&program) {
+        let why = tr(
+            "it is not the whole flash of an {chip}. Of the files the Arduino IDE exports, the \
+             one whose name ends with .merged.bin is",
+            "não é a flash inteira de um {chip}. Dos arquivos que a IDE do Arduino exporta, é o \
+             que termina com .merged.bin",
+        );
+        return Err(why.replace("{chip}", board.chip().called()));
     }
     Ok(program)
 }
@@ -692,7 +705,7 @@ impl App {
     /// anything else the source is compiled again to know.
     fn find_lines(&mut self, ctx: &egui::Context) {
         use std::sync::mpsc::TryRecvError;
-        if self.sim.debug.map.is_some() || !self.code.known {
+        if self.sim.debug.map.is_some() || !self.code.known || !crate::inspect::is_open(self) {
             return;
         }
         let was_asked = match &self.code.way {
@@ -748,6 +761,9 @@ impl App {
     pub(crate) fn build(&mut self, ctx: &egui::Context) {
         let ctx = ctx.clone();
         let board = self.board_to_build();
+        if let Err(why) = firmware::compiles(board, crate::text::language()) {
+            return self.code.fail(why);
+        }
         self.code.start(board, move || ctx.request_repaint());
     }
 
@@ -829,6 +845,17 @@ impl App {
     /// Takes a program that was built elsewhere, as the text of a `.hex`
     /// file. It becomes the program of the project, and can be taken back.
     pub(crate) fn load_hex(&mut self, name: &str, hex: &str) {
+        self.load(name, program(self.sim.opened.project.board, hex));
+    }
+
+    /// The same of a file with the bytes of a flash as they are, which is what
+    /// there is of a chip with its flash beside it.
+    fn load_image(&mut self, name: &str, image: &[u8]) {
+        let program = protobench_project::program_of_image(image);
+        self.load(name, fits(self.sim.opened.project.board, program));
+    }
+
+    fn load(&mut self, name: &str, program: Result<Vec<u16>, String>) {
         #[cfg(not(target_arch = "wasm32"))]
         if self
             .file
@@ -842,7 +869,7 @@ impl App {
             ));
             return;
         }
-        let program = match program(self.sim.opened.project.board, hex) {
+        let program = match program {
             Ok(program) => program,
             Err(error) => return self.tell(&format!("{name}: {error}.")),
         };
@@ -870,7 +897,14 @@ impl App {
         };
         match bytes {
             Ok(bytes) if ends("hex") => self.load_hex(name, &String::from_utf8_lossy(&bytes)),
+            Ok(bytes) if ends("bin") && self.takes_images() => self.load_image(name, &bytes),
             Ok(bytes) if ends("json") => self.open_run(name, &String::from_utf8_lossy(&bytes)),
+            Ok(_) if self.takes_images() => self.tell(tr(
+                "Drop here the .merged.bin the Arduino IDE exports, a .hex of the whole flash, or \
+                 the .json of a run that was saved.",
+                "Solte aqui o .merged.bin que a IDE do Arduino exporta, um .hex da flash inteira, \
+                 ou o .json de uma execução que foi salva.",
+            )),
             Ok(_) => self.tell(tr(
                 "Drop a .hex file here, a program that was already built, or the .json of a run \
                  that was saved.",
@@ -879,6 +913,11 @@ impl App {
             )),
             Err(error) => self.tell(&format!("{name}: {error}")),
         }
+    }
+
+    /// Whether the program of the board on the bench is the bytes of a flash.
+    fn takes_images(&self) -> bool {
+        self.sim.opened.project.board.chip().avr().is_none()
     }
 
     /// Takes the files that were dropped on the window.
@@ -921,7 +960,7 @@ impl App {
             return;
         };
         input.set_type("file");
-        input.set_accept(".hex,.json");
+        input.set_accept(".hex,.bin,.json");
         let (given, ctx, chosen) = (self.code.given.clone(), ctx.clone(), input.clone());
         let read = Closure::once_into_js(move || {
             let Some(file) = chosen.files().and_then(|files| files.get(0)) else {
@@ -1083,7 +1122,11 @@ impl App {
         }
         #[cfg(target_arch = "wasm32")]
         {
-            let name = tr("Load a .hex", "Carregar um .hex");
+            let name = if self.takes_images() {
+                tr("Load a .bin", "Carregar um .bin")
+            } else {
+                tr("Load a .hex", "Carregar um .hex")
+            };
             let load = theme::button(ui, icon::PLUS, name, t.ink).on_hover_text(tr(
                 "A program that was already built becomes the one of this project",
                 "Um programa já compilado vira o programa deste projeto",
@@ -1209,6 +1252,9 @@ impl App {
     /// The margin of a line: the dot of one the program stops before, and
     /// the arrow of the one it is at. Answers whether it was clicked.
     fn dot(&self, ui: &Ui, t: Tokens, place: Rect, line: u32, is_at: bool) -> bool {
+        if !crate::inspect::is_open(self) {
+            return false;
+        }
         let is_on = self.code.marks.contains(&line);
         let id = ui.scope_id().with(("stop", line));
         let response = ui.interact(place.expand2(vec2(4.0, 0.0)), id, Sense::click());
@@ -1248,6 +1294,9 @@ impl App {
 
     /// Marks a line for the program to stop before it, or no longer.
     pub(crate) fn toggle(&mut self, line: u32) {
+        if !crate::inspect::is_open(self) {
+            return;
+        }
         let map = self
             .sim
             .debug
@@ -1317,7 +1366,7 @@ impl App {
             Built::Done { bytes, said } => {
                 let on = tr("On the bench:", "Na bancada:");
                 let of = tr("bytes of", "bytes de");
-                let most = self.sim.opened.project.board.flash();
+                let most = self.sim.opened.project.board.largest();
                 let text = format!("{on} {bytes} {of} {most}.");
                 ui.label(small(&text, t.ok));
                 self.code_notes(ui, t);

@@ -1,7 +1,7 @@
 use protobench_contracts::{
     Drive, Engine, EngineError, Input, Ohm, Output, PinId, Span, State, Time, Volt,
 };
-use protobench_library::{Across, Code, Ear, Face, Fed, Threshold};
+use protobench_library::{Across, Code, Ear, Face, Fed, OnBus, Threshold};
 
 use super::{Coded, EACH, MODULE};
 use crate::works::Works;
@@ -636,4 +636,104 @@ fn the_steps_of_a_motor_and_the_time_of_a_clock_are_shown() {
         shows(Face::Hours, none).unwrap().clock().unwrap().shown(),
         None
     );
+}
+
+/// The wires of a bus, on legs 4 and 5, moved a step at a time, and who answers.
+struct Wires {
+    engine: Box<dyn Engine>,
+    at: u64,
+}
+
+impl Wires {
+    const SDA: u16 = 3;
+    const SCL: u16 = 4;
+
+    /// Takes a leg somewhere, and tells what the part does to SDA by then.
+    fn to(&mut self, leg: u16, to: f64) -> Vec<Output> {
+        self.at += 5_000_000;
+        volts(&mut *self.engine, self.at, leg, to).unwrap();
+        runs(&mut *self.engine, self.at + 1_000_000).unwrap()
+    }
+
+    fn start(&mut self) {
+        self.to(Self::SDA, 0.0);
+        self.to(Self::SCL, 0.0);
+    }
+
+    /// Sends an address and lets go: whether anybody was there.
+    fn sends(&mut self, address: u8) -> bool {
+        let mut said = Vec::new();
+        for bit in (0..8).rev() {
+            let is_high = (address << 1) >> bit & 1 == 1;
+            self.to(Self::SDA, if is_high { 5.0 } else { 0.0 });
+            self.to(Self::SCL, 5.0);
+            said = self.to(Self::SCL, 0.0);
+        }
+        let low = |one: &Output| {
+            matches!(
+                one,
+                Output::Drive {
+                    pin: PinId(Self::SDA),
+                    drive: Drive::Source { .. }
+                }
+            )
+        };
+        let is_there = said.iter().any(low);
+        // The clock of the answer, and a STOP.
+        for (leg, to) in [(4, 5.0), (4, 0.0), (3, 0.0), (4, 5.0), (3, 5.0)] {
+            self.to(leg, to);
+        }
+        is_there
+    }
+
+    fn calls(&mut self, address: u8) -> bool {
+        self.start();
+        self.sends(address)
+    }
+}
+
+#[test]
+fn its_address_is_what_its_legs_make_it_as_the_bus_starts() {
+    let bus = OnBus {
+        address: 0x68,
+        adds: vec![(1, 1), (5, 2)],
+        sda: 3,
+        scl: 4,
+    };
+    let takes = "
+        (func (export \"take\") (param i64 i32) (result i32) (i32.const 1))
+        (func (export \"give\") (param i64) (result i32) (i32.const 0))";
+    let code = code(takes, vec![Ear::I2c(bus)], false);
+    let coded = Coded::with("one", code, 6, &[], 0).unwrap();
+    let engine = coded.engine().unwrap();
+    let mut wires = Wires { engine, at: 0 };
+    for (leg, to) in [(0, 5.0), (3, 5.0), (4, 5.0)] {
+        wires.to(leg, to);
+    }
+    let answers = |wires: &mut Wires| {
+        let all = 0x60..0x70;
+        all.filter(|at| wires.calls(*at)).collect::<Vec<u8>>()
+    };
+    // What nothing holds is at 0 V here, and that is low.
+    assert_eq!(answers(&mut wires), [0x68]);
+    wires.to(1, 5.0);
+    assert_eq!(answers(&mut wires), [0x69]);
+    wires.to(5, 3.3);
+    assert_eq!(answers(&mut wires), [0x6b]);
+    // Half the supply is not more than half.
+    wires.to(5, 2.5);
+    assert_eq!(answers(&mut wires), [0x69]);
+
+    // One that moves after the START counts from the next, and so it does for
+    // whoever goes back to that moment.
+    wires.start();
+    wires.to(1, 0.0);
+    let (mut state, at) = (Vec::new(), wires.at);
+    wires.engine.snapshot(&mut state).unwrap();
+    assert!(wires.sends(0x69));
+    assert_eq!(answers(&mut wires), [0x68]);
+    wires.engine.rewind(&mut &state[..]).unwrap();
+    wires.at = at;
+    assert!(wires.sends(0x69));
+    assert!(!wires.calls(0x69));
 }

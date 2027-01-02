@@ -77,7 +77,7 @@ pub enum Across {
 }
 
 /// What is worth a call.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Ear {
     /// A leg goes high or low.
     Level {
@@ -291,7 +291,7 @@ impl Written {
         self,
         wasm: Option<&[u8]>,
         legs: &[Leg],
-        bus: Option<OnBus>,
+        bus: Option<&OnBus>,
     ) -> Result<Code, String> {
         let Some(wasm) = wasm else {
             return Err("`code` is told, and there is no `code.wasm` beside it".into());
@@ -353,7 +353,7 @@ impl Written {
                     rests: seconds("rests", *rests, RESTS)?,
                 },
                 WrittenEar::I2c {} => match (bus, fed) {
-                    (Some(bus), Some(_)) => Ear::I2c(bus),
+                    (Some(bus), Some(_)) => Ear::I2c(bus.clone()),
                     _ => return Err("one that hears `i2c` says `i2c` and `fed`".into()),
                 },
             })

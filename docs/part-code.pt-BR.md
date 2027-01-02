@@ -46,6 +46,20 @@ Só `interface` é obrigatório.
 
   O último é a saída para o que os outros não dizem: com ele uma peça acompanha
   qualquer fio, borda a borda. É caro, ainda mais numa página.
+
+  Quem ela é no barramento está no `i2c` do `part.json`, ao lado de `code`:
+
+  ```json
+  "i2c": {"address": "0x68", "sda": "SDA", "scl": "SCL", "adds": {"AD0": 1}}
+  ```
+
+  `adds` é para uma peça com pernas que mudam o endereço dela: quanto cada uma
+  soma a ele quando está acima da metade da alimentação no começo da conversa, o
+  START. Uma que nada segura fica onde o circuito da peça a deixa, então uma
+  placa que a puxa para o terra diz isso em `branches`. A bancada faz a soma, e o
+  código só é chamado no endereço dele. Até 6 pernas; uma peça é recusada se dois
+  jeitos de ligá-las dão o mesmo endereço, ou se um deles dá um endereço fora de
+  0x08 a 0x77.
 - `passes`: ela faz algo conforme o tempo passa, uma vez por milissegundo. O que
   os ramos dela resistem só muda ali.
 - `after`: quantos segundos depois de algo mudar as pernas dela mexem, como um
