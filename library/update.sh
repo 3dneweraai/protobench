@@ -19,3 +19,10 @@ cat > ours.json <<EOF
 }
 EOF
 echo "$from $version, $commit"
+
+# A new part is on the page of the shop too, with its picture, and in the list
+# of docs/parts.md. Needs a graphics card, or lavapipe.
+cd ..
+PROTOBENCH_SHOP=1 cargo test -p protobench --lib --locked -- \
+  --ignored --exact shopping::window_tests::each_part_has_a_picture_for_the_page
+git status --short library web/shop docs/parts.md

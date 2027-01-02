@@ -86,10 +86,16 @@ impl Good {
     /// others: `220 Ω`, `red`, `male-female`.
     pub fn value(self) -> Option<String> {
         match self {
-            Self::Part(kind) => match kind.color() {
-                Some(color) => Some(color.word().to_owned()),
-                None => kind.measured(),
-            },
+            Self::Part(kind) => {
+                let package = kind.package();
+                // What it is called by is what it is asked for by.
+                let choice = package.choices.first();
+                let choice = choice.filter(|_| !package.shopping.names.is_empty());
+                match choice.and_then(|choice| kind.chosen(&choice.name)) {
+                    Some(is) => Some(is.to_owned()),
+                    None => kind.measured(),
+                }
+            }
             Self::Jumpers(jumper) => Some(
                 match jumper {
                     Jumper::MaleMale => "male-male",
