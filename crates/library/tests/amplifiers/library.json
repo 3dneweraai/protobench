@@ -6,5 +6,5 @@
     "Peças com pernas que são levadas a algum lugar pelo que está em volta delas, para os testes."
   ],
   "license": "MIT OR Apache-2.0",
-  "parts": ["amplifier", "regulator", "halver", "warmth"]
+  "parts": ["amplifier", "regulator", "halver", "chooser", "warmth"]
 }
