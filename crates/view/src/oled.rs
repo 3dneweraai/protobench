@@ -15,6 +15,8 @@ pub struct Glow {
     /// lowest bit of the first word, is the one `x` from the left and `y`
     /// from the top.
     pub lit: [u32; 256],
+    /// How many dots it has across and down: 128 by 64 at most.
+    pub size: [u8; 2],
     /// How bright they shine, from 0 to 1.
     pub level: f32,
 }

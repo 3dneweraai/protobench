@@ -8,7 +8,8 @@ use std::collections::BTreeMap;
 use protobench_contracts::Span;
 use protobench_engine_avr::parse_hex;
 use protobench_project::{
-    Facts, Finding, Kind, PIN_LIMIT, Project, Record, Severity, Terminal, Trouble, build, findings,
+    Board, Facts, Finding, Kind, PIN_LIMIT, Project, Record, Severity, Terminal, Trouble, build,
+    findings,
 };
 use serde_json::{Value, json};
 use table::{RED, high, measures, ohms, output, pulled_up, reads, sts, table};
@@ -148,6 +149,51 @@ fn an_led_needs_a_resistor_on_either_side() {
         &[["D9", "D1.+"], ["D1.-", "R1.1"], ["R1.2", "GND"]],
     );
     is_right(&after, None);
+}
+
+/// The flasher of the library of the tests, which pushes its OUT so.
+#[cfg(not(target_arch = "wasm32"))]
+fn flasher(from: &str, pushes: &str) -> Kind {
+    use protobench_library::{pack, pack_folder, shelve, unpack};
+    use std::collections::BTreeMap;
+    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../library/tests/lamps");
+    let packed = pack_folder(folder.as_ref()).unwrap();
+    let files = unpack(&packed).unwrap().into_iter();
+    let mut files: BTreeMap<_, _> = files
+        .map(|(at, file)| (at.to_owned(), file.to_vec()))
+        .collect();
+    let part = files.get_mut("parts/flasher/part.json").unwrap();
+    let text = String::from_utf8(part.clone()).unwrap();
+    let to = text.replace("\"pushes\": true", &format!("\"pushes\": {pushes}"));
+    *part = to.into_bytes();
+    let (_, library) = shelve(from, &pack(&files).unwrap()).unwrap();
+    let mut parts = library.parts.iter();
+    Kind::of(parts.find(|part| part.id.ends_with("flasher")).unwrap())
+}
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn an_led_on_an_output_with_its_own_resistor_needs_no_other() {
+    for (from, pushes, is_bare) in [
+        ("ada/plain", "true", true),
+        ("ada/held", "{\"ohms\": 220}", false),
+    ] {
+        for led in [["U1.OUT", "D1.+"], ["U1.OUT", "D1.-"]] {
+            let other = if led[1] == "D1.+" {
+                ["D1.-", "GND"]
+            } else {
+                ["D1.+", "5V"]
+            };
+            let project = table(
+                &[("U1", flasher(from, pushes)), ("D1", *RED)],
+                &[["U1.VCC", "5V"], ["U1.GND", "GND"], led, other],
+            );
+            let found = findings(&project, None);
+            let mut told = found.iter().map(|found| &found.trouble);
+            let is_told = told.any(|it| matches!(it, Trouble::NoResistor { .. }));
+            assert_eq!(is_told, is_bare, "{pushes}, {found:?}");
+        }
+    }
 }
 
 #[test]
@@ -508,6 +554,67 @@ fn a_supply_that_is_asked_for_too_much_is_told() {
     assert_eq!(found.severity, Severity::Fails);
     let project = motors(&["M1"]);
     is_right(&project, Some(&ran(&project, &[], 20)));
+}
+
+/// The same circuit on the two boards that are beside the breadboard.
+fn on_both(parts: &[(&str, Kind)], wires: &[[&str; 2]]) -> [Project; 2] {
+    ["uno", "mega"].map(|id| {
+        let mut project = table(parts, wires);
+        project.board = Board::named(id).unwrap();
+        project
+    })
+}
+
+#[test]
+fn the_3v3_of_a_board_gives_3_volts_and_a_bit_up_to_50_milliamps() {
+    for project in on_both(
+        &[("R1", ohms(330.0))],
+        &[["3V3", "T+1"], ["T+2", "R1.1"], ["R1.2", "GND"]],
+    ) {
+        is_right(&project, Some(&ran(&project, &[], 20)));
+        let mut built = build(&project, &[0xcfff]).unwrap();
+        let until = built.bench.now() + Span::from_ms(1);
+        built.run_until(until).unwrap();
+        let volts = built.current(0).abs() * 330.0;
+        assert!((volts - 3.3).abs() < 1e-3, "{volts}");
+    }
+    // 33 mA each: one is less than there is, and two are more.
+    for project in on_both(
+        &[("R1", ohms(100.0)), ("R2", ohms(100.0))],
+        &[
+            ["3V3", "R1.1"],
+            ["3V3", "R2.1"],
+            ["R1.2", "GND"],
+            ["R2.2", "GND"],
+        ],
+    ) {
+        is_right(&project, None);
+        let found = only(&project, Some(&ran(&project, &[], 20)));
+        assert!(matches!(
+            found.trouble,
+            Trouble::LowSags { most, limit } if (most - 0.066).abs() < 1e-3 && limit < 0.051
+        ));
+        assert_eq!((found.severity, found.parts), (Severity::Fails, vec![0, 1]));
+        assert_eq!(found.at, [Terminal::Three]);
+    }
+}
+
+#[test]
+fn the_3v3_of_a_board_is_joined_to_neither_ground_nor_5v() {
+    for (to, strip) in [(Terminal::Ground, "GND"), (Terminal::Five, "5V")] {
+        for project in on_both(&[], &[["3V3", "a5"], ["b5", strip]]) {
+            for facts in [None, Some(&ran(&project, &[], 20))] {
+                let found = only(&project, facts);
+                let told = (found.trouble, found.severity);
+                assert_eq!(told, (Trouble::LowShort { to }, Severity::Breaks));
+                assert_eq!(found.wires, [0, 1]);
+            }
+        }
+    }
+    // A light on it with no resistor is told as one on 5 V is.
+    let [project, _] = on_both(&[("D1", *RED)], &[["3V3", "D1.+"], ["D1.-", "GND"]]);
+    let found = only(&project, None);
+    assert_eq!(found.trouble, Trouble::NoResistor { most: None });
 }
 
 #[test]

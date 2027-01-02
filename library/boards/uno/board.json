@@ -12,7 +12,7 @@
   "usb": {"hears": "D1", "tells": "D0"},
   "size": [2700, 2100],
   "stands": "beside",
-  "kicad": {"library": "MCU_Module", "name": "Arduino_UNO_R3", "footprint": "Protobench:Arduino_UNO_R3_Shield", "pins": {"D0": "15", "D1": "16", "D2": "17", "D3": "18", "D4": "19", "D5": "20", "D6": "21", "D7": "22", "D8": "23", "D9": "24", "D10": "25", "D11": "26", "D12": "27", "D13": "28", "A0": "9", "A1": "10", "A2": "11", "A3": "12", "A4": "13", "A5": "14", "5V": "5", "GND": "6", "GND2": "7", "GND3": "29"}},
+  "kicad": {"library": "MCU_Module", "name": "Arduino_UNO_R3", "footprint": "Protobench:Arduino_UNO_R3_Shield", "pins": {"D0": "15", "D1": "16", "D2": "17", "D3": "18", "D4": "19", "D5": "20", "D6": "21", "D7": "22", "D8": "23", "D9": "24", "D10": "25", "D11": "26", "D12": "27", "D13": "28", "A0": "9", "A1": "10", "A2": "11", "A3": "12", "A4": "13", "A5": "14", "3V3": "4", "5V": "5", "GND": "6", "GND2": "7", "GND3": "29"}},
   "headers": [
     {"at": [740, 2000], "pins": [
       {"name": "SCL"},
@@ -40,7 +40,7 @@
       {"name": "NC", "print": ""},
       {"name": "IOREF"},
       {"name": "RST", "print": "RESET"},
-      {"name": "3V3", "print": "3.3V"},
+      {"name": "3V3", "gives": {"volts": 3.3}, "amps": 0.05, "print": "3.3V"},
       {"name": "5V", "gives": "supply"},
       {"name": "GND", "gives": "ground"},
       {"name": "GND2", "gives": "ground", "print": "GND"},

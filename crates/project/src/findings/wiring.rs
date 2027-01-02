@@ -40,6 +40,8 @@ pub(crate) struct Wiring<'a> {
     pub(crate) legs: Vec<Vec<usize>>,
     pub(crate) five: usize,
     pub(crate) ground: usize,
+    /// That of the 3.3 V of the board, when something is joined to it.
+    pub(crate) low: Option<usize>,
     /// The pins of the chip something is plugged into, and the net of each.
     pub(crate) pins: Vec<(Terminal, usize)>,
     /// The holes in use of the rails of the breadboard, and the net of each.
@@ -74,6 +76,8 @@ impl<'a> Wiring<'a> {
         used.sort_unstable();
         used.dedup();
 
+        let has_low = used.binary_search(&Terminal::Three).is_ok();
+        let low = has_low.then(|| joined.of(Terminal::Three));
         let mut nets = |of: &dyn Fn(Terminal) -> bool| -> Vec<(Terminal, usize)> {
             let found = used.iter().filter(|terminal| of(**terminal));
             found.map(|at| (*at, joined.of(*at))).collect()
@@ -116,6 +120,7 @@ impl<'a> Wiring<'a> {
             legs,
             five: joined.of(Terminal::Five),
             ground: joined.of(Terminal::Ground),
+            low,
             pins,
             rails,
             plugged,
@@ -126,12 +131,52 @@ impl<'a> Wiring<'a> {
     }
 
     pub(crate) fn is_power(&self, net: usize) -> bool {
-        net == self.five || net == self.ground
+        net == self.five || net == self.ground || self.low == Some(net)
+    }
+
+    /// What the board gives a net, if that is what it is at.
+    pub(crate) fn power_at(&self, net: usize) -> Option<Terminal> {
+        let all = [
+            (Some(self.five), Terminal::Five),
+            (Some(self.ground), Terminal::Ground),
+            (self.low, Terminal::Three),
+        ];
+        let found = all.into_iter().find(|(at, _)| *at == Some(net));
+        found.map(|(_, power)| power)
+    }
+
+    /// Whether one of these is at a voltage of the board above ground.
+    pub(crate) fn has_volts(&self, nets: &[usize]) -> bool {
+        let is_up = |net: &usize| *net == self.five || self.low == Some(*net);
+        nets.iter().any(is_up)
+    }
+
+    /// What its 3.3 V is joined straight to, of the ground and the 5 V.
+    pub(crate) fn low_to(&self) -> Option<Terminal> {
+        let low = self.low?;
+        let others = [(self.ground, Terminal::Ground), (self.five, Terminal::Five)];
+        let found = others.into_iter().find(|(at, _)| *at == low);
+        found.map(|(_, to)| to)
     }
 
     /// Whether a part or a generator drives the net by itself.
     pub(crate) fn is_driven(&self, net: usize) -> bool {
         self.outputs.iter().any(|(at, ..)| *at == net) || self.has_generator(net)
+    }
+
+    /// Whether all there is at the net is what parts give through resistors of
+    /// their own.
+    pub(crate) fn is_held_back(&self, net: usize) -> bool {
+        let parts = &self.project.parts;
+        let mut own = self.outputs.iter().filter(|(at, ..)| *at == net).peekable();
+        own.peek().is_some()
+            && own.all(|(_, part, leg)| {
+                let leg = parts[*part].kind.package().legs.get(*leg);
+                leg.is_some_and(|leg| leg.pushes.is_held_back())
+            })
+            && !self.is_power(net)
+            && !self.has_generator(net)
+            && !self.pins_on(net).any(|pin| self.feeds(pin))
     }
 
     /// Whether a generator that is on drives the net.

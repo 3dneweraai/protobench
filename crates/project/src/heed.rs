@@ -131,7 +131,7 @@ impl Heeds {
                 // In the order of what they give, each once.
                 let package = kind.package();
                 let given = package.ways(is_pushed).into_iter().map(|(_, to)| to);
-                let given = given.filter(|leg| package.legs[*leg].pushes);
+                let given = given.filter(|leg| package.legs[*leg].pushes.is_any());
                 let pins = given.map(pin_of);
                 pins.map(|pin| one(Watched::Pin(engine, pin))).collect()
             }
@@ -154,7 +154,9 @@ fn taken(kind: Kind, branches: &[PartId], engine: Option<EngineId>) -> Vec<Watch
     let ways = ways.map(|(branch, &(from, to))| match branch.is {
         // Nobody counts it over time.
         Element::Base => None,
-        Element::Pushes if package.legs[to].pushes => Some(Watched::Gives(engine?, pin_of(to))),
+        Element::Pushes if package.legs[to].pushes.is_any() => {
+            Some(Watched::Gives(engine?, pin_of(to)))
+        }
         Element::Pushes => Some(Watched::Takes(engine?, pin_of(from))),
         _ => on_bench.next().map(|part| Watched::Part(*part)),
     });

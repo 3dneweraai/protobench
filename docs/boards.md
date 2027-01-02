@@ -7,7 +7,7 @@ either. The Mega has a bigger one, an ATmega2560 at the same 16 MHz.
 | | Uno | Nano | Mega |
 | --- | --- | --- | --- |
 | Where it is | beside the breadboard | standing on it, across the gap | beside the breadboard |
-| Pins | D0 to D13, A0 to A5 | the same, with A6, A7 and 3V3 | D0 to D53, A0 to A15 |
+| Pins | D0 to D13, A0 to A5 | the same, with A6 and A7 | D0 to D53, A0 to A15 |
 | With PWM | 3, 5, 6, 9, 10, 11 | the same | 2 to 13, 44, 45, 46 |
 | I²C: SDA and SCL | A4 and A5 | A4 and A5 | 20 and 21 |
 | SPI: SCK, MOSI, MISO, SS | 13, 11, 12, 10 | 13, 11, 12, 10 | 52, 51, 50, 53 |
@@ -50,6 +50,12 @@ A sketch that says `digitalWrite(13, HIGH)` is the same on all of them. A progra
 plain C that names the ports of the chip, such as `PORTB`, compiles for a Mega and
 moves other pins: pin 13 is `PB5` on an Uno and `PB7` on a Mega. You are told when
 yours does.
+
+## The 3.3 V of a board
+
+Each of the three has a pin 3V3, for a part that 5 V would burn. It gives up to 50 mA to
+all that is on it together, which is what Arduino says of each board. When more than that
+is asked of it, you are told, and so you are when it is joined to GND or to 5V.
 
 ## A Nano on the breadboard
 

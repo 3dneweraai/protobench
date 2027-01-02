@@ -161,7 +161,7 @@ impl Sight<'_> {
             return vec![text];
         }
         let screen = self.part().and_then(|part| self.view.built.screen(part));
-        screen.map_or_else(Vec::new, |screen| screen.lines().to_vec())
+        screen.map_or_else(Vec::new, protobench_project::Screen::lines)
     }
 
     fn dots(&self) -> u32 {

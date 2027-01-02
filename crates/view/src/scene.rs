@@ -1065,7 +1065,6 @@ fn fixed() -> Vec<(Thing, Body)> {
         (1_100.0, 100.0, "NC"),
         (1_200.0, 100.0, "IOREF"),
         (1_300.0, 100.0, "RST"),
-        (1_400.0, 100.0, "3V3"),
         (1_800.0, 100.0, "VIN"),
     ] {
         all.push((Thing::OtherPin(name), around(board(x, y), pin)));

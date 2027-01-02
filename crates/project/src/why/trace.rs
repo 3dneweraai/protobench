@@ -7,8 +7,8 @@ use protobench_library::Shows;
 
 use super::{Answer, Check, Proof, State, Step, Stray, Wish};
 use crate::{
-    Asked, Built, Deed, Facts, Finding, Kind, Need, Panel, Pixels, Project, Record, Severity, Talk,
-    Terminal, Trouble,
+    Asked, Built, Deed, Facts, Finding, Kind, Need, Panel, Pixels, Project, Record, Screen,
+    Severity, Talk, Terminal, Trouble,
     findings::wiring::{How, Way, Wiring},
     lately::{Lately, share},
 };
@@ -41,6 +41,8 @@ type Goes = Option<()>;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum End {
     Five,
+    /// The 3.3 V of the board.
+    Low,
     Ground,
     Pin(Terminal),
     /// What a part drives by itself, by this leg.
@@ -164,7 +166,9 @@ impl<'a> Trace<'a> {
     }
 
     pub(super) fn follow(&mut self, wish: Wish) -> Goes {
-        if let Some(short) = self.known(|f| f.trouble == Trouble::Short) {
+        if let Some(short) =
+            self.known(|f| matches!(f.trouble, Trouble::Short | Trouble::LowShort { .. }))
+        {
             let mut step = Step::of(Check::Supply, 0).known(Some(short));
             step.parts.clear();
             return self.stop(step);
@@ -412,6 +416,9 @@ impl<'a> Trace<'a> {
         if net == self.wiring.ground {
             return vec![(End::Ground, false)];
         }
+        if self.wiring.low == Some(net) {
+            return vec![(End::Low, false)];
+        }
         let outputs = self.wiring.outputs.iter();
         let driven = outputs.filter(|(at, from, _)| *at == net && *from != part);
         let driven = driven.map(|(_, from, leg)| (End::Part(*from, *leg), false));
@@ -479,13 +486,17 @@ impl<'a> Trace<'a> {
     /// than the supply.
     fn nearest(&self, net: usize, part: usize, up: bool, strict: bool) -> Option<Route> {
         let (routes, _) = self.routes(net, part, up, strict);
-        let not = if up { End::Ground } else { End::Five };
+        let not: &[End] = if up {
+            &[End::Ground]
+        } else {
+            &[End::Five, End::Low]
+        };
         let rank = |route: &Route| match (route.end, up) {
             (End::Pin(_), true) | (End::Ground, _) => 0,
             (End::Part(..), true) | (End::Pin(_), false) => 1,
             _ => 2,
         };
-        let fit = routes.into_iter().filter(|route| route.end != not);
+        let fit = routes.into_iter().filter(|route| !not.contains(&route.end));
         fit.min_by_key(|route| (route.is_weak, route.ways.len(), rank(route)))
     }
 
@@ -547,6 +558,7 @@ impl<'a> Trace<'a> {
         let end = match route.end {
             End::Five => Terminal::Five,
             End::Ground => Terminal::Ground,
+            End::Low => Terminal::Three,
             End::Pin(pin) => pin,
             End::Part(part, leg) => self.leg(part, leg),
         };
@@ -600,7 +612,7 @@ impl<'a> Trace<'a> {
     /// What is at the end of a route, being high or low.
     fn source(&mut self, end: End, high: bool) -> Goes {
         match end {
-            End::Five | End::Ground => Some(()),
+            End::Five | End::Ground | End::Low => Some(()),
             End::Pin(pin) => {
                 self.output(pin)?;
                 self.level(pin, high)
@@ -1040,17 +1052,12 @@ impl<'a> Trace<'a> {
         let nets = self.wiring.reach(from, is_held, passes);
         let end = nets.iter().copied().find(|net| is_held(*net));
         let mut step = self.step(Check::Returns, part, other);
-        let Some(end) = end else {
+        let Some(held) = end else {
             let known = self.dead_rail(&nets);
             return self.stop(step.known(known));
         };
-        let end = if end == self.wiring.five {
-            Some(Terminal::Five)
-        } else if end == self.wiring.ground {
-            Some(Terminal::Ground)
-        } else {
-            self.wiring.pins_on(end).next()
-        };
+        let end = self.wiring.power_at(held);
+        let end = end.or_else(|| self.wiring.pins_on(held).next());
         if let Some(end) = end {
             step.at.insert(0, end);
         }
@@ -1091,7 +1098,7 @@ impl<'a> Trace<'a> {
         let nets = self
             .wiring
             .reach(net, |net| self.wiring.is_power(net), passes);
-        let has_five = nets.contains(&self.wiring.five) || self.does(pin).is_pulled_up;
+        let has_five = self.wiring.has_volts(&nets) || self.does(pin).is_pulled_up;
         let has_ground = nets.contains(&self.wiring.ground);
         let step = Step {
             at: vec![pin],
@@ -1215,8 +1222,9 @@ impl<'a> Trace<'a> {
             }
             Some(Shows::Text) if package.has_screen() => {
                 let screen = self.built.screen(part);
-                let lines = screen.map(|screen| screen.lines().map(|l| l.trim().to_owned()));
-                let line = lines.into_iter().flatten().find(|line| !line.is_empty());
+                let lines = screen.map(Screen::lines).unwrap_or_default();
+                let mut lines = lines.iter().map(|line| line.trim().to_owned());
+                let line = lines.find(|line| !line.is_empty());
                 let has_dots = screen.is_some_and(|s| s.dots().iter().any(|dots| *dots != 0));
                 (line.is_some() || has_dots, line.map(Proof::Text))
             }

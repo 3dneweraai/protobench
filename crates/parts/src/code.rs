@@ -138,6 +138,7 @@ struct Calls {
     moved: Option<TypedFunc<(i64, i32), ()>>,
     held: Option<TypedFunc<(i64, i32, i32), ()>>,
     burst: Option<TypedFunc<(i64, i32, i32), ()>>,
+    answers: Option<TypedFunc<(i64, i32), i32>>,
     called: Option<TypedFunc<(i64, i32), ()>>,
     take: Option<TypedFunc<(i64, i32), i32>>,
     give: Option<TypedFunc<i64, i32>>,
@@ -321,6 +322,7 @@ impl Guest {
                 "burst",
                 hears(|ear| matches!(ear, Ear::Pulses { .. })),
             )?,
+            answers: call_of(&store, instance, "answers", false)?,
             called: call_of(&store, instance, "called", false)?,
             take: call_of(&store, instance, "take", hears_i2c)?,
             give: call_of(&store, instance, "give", hears_i2c)?,
@@ -333,6 +335,11 @@ impl Guest {
             )?,
             pass: call_of(&store, instance, "pass", code.passes)?,
         };
+        if calls.answers.is_some() && !hears_i2c {
+            return Err(
+                "its code exports `answers`, and nobody calls it: it hears no `i2c`".into(),
+            );
+        }
         let base = memory.data(&store).to_vec();
         let mut guest = Self {
             id: id.to_owned(),
@@ -354,7 +361,9 @@ impl Guest {
             wakes: Some(Time::ZERO),
             moves: Moves::default(),
             resists: Vec::new(),
-            shown: code.shows.map(|face| Shown::new(face, code.lights)),
+            shown: code
+                .shows
+                .map(|face| Shown::new(face, code.size, code.lights)),
             shows: 0,
         };
         guest
@@ -487,7 +496,8 @@ impl Guest {
         };
         let wrong = |_: Unfit| EngineError::Failed("it shows what is nothing to see".into());
         if self.shows == 0 {
-            return shown.clear(face, self.code.lights).map_err(wrong);
+            let blank = shown.clear(face, self.code.size, self.code.lights);
+            return blank.map_err(wrong);
         }
         let at = i32::from_le_bytes(number(memory, self.block + block::SHOWN));
         let from = usize::try_from(at).ok().and_then(|at| memory.get(at..));

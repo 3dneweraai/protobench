@@ -80,7 +80,7 @@ pub(crate) struct Ways {
     conducts: Vec<(usize, usize)>,
     /// Through anything at all, a contact or a capacitor too.
     all: Vec<(usize, usize)>,
-    /// The points 5V can get to with nothing on the way that limits the
+    /// The points 5V, or 3.3 V, can get to with nothing on the way that limits the
     /// current; and those the output of a part can.
     five_at: Vec<bool>,
     pushed_at: Vec<bool>,
@@ -91,6 +91,7 @@ pub(crate) struct Ways {
     pins: Vec<usize>,
     five: usize,
     ground: usize,
+    low: usize,
     /// The points of the pins that start a distance sensor.
     asking: Vec<usize>,
     /// The pins something is plugged into.
@@ -109,6 +110,7 @@ impl Ways {
         };
         let pins: Vec<usize> = (0..PINS).map(|n| of(pin_of(n))).collect();
         let (five, ground) = (of(Terminal::Five), of(Terminal::Ground));
+        let low = of(Terminal::Three);
         let mut through = Joined((0..count).collect());
         let (mut conducting, mut straight, mut all) = (Vec::new(), Vec::new(), Vec::new());
         let (mut pushed, mut asking) = (Vec::new(), Vec::new());
@@ -133,7 +135,7 @@ impl Ways {
             .filter(|n| netlist.of_terminal(pin_of(*n)).is_some())
             .fold(0, |all, n| all | 1 << n);
         // Ground holds whatever gets to it: nothing goes on from there.
-        let five_at = reached(count, &straight, &[five], &[ground]);
+        let five_at = reached(count, &straight, &[five, low], &[ground]);
         let pushed_at = reached(count, &straight, &pushed, &[ground]);
         let fickle_at = reached(count, &straight, &fickle, &[ground]);
         Self {
@@ -146,6 +148,7 @@ impl Ways {
             pins,
             five,
             ground,
+            low,
             asking,
             used,
         }
@@ -183,7 +186,7 @@ impl Ways {
 
     /// The pins there is a way to from one, but by the power.
     pub(crate) fn joined_to(&self, n: u8) -> u32 {
-        let power = [self.five, self.ground];
+        let power = [self.five, self.ground, self.low];
         let at = reached(self.through.0.len(), &self.conducts, &[self.pin(n)], &power);
         let pins = (0..PINS).filter(|n| at[self.pin(*n)]);
         pins.fold(1 << n, |all, n| all | 1 << n)
@@ -192,7 +195,7 @@ impl Ways {
     /// The nets that have to do with some pins: those there is any way to,
     /// through a contact or a capacitor too, but by the power.
     pub(crate) fn about(&self, pins: &[u8]) -> Vec<bool> {
-        let power = [self.five, self.ground];
+        let power = [self.five, self.ground, self.low];
         let from: Vec<usize> = pins.iter().map(|n| self.pin(*n)).collect();
         let mut all = reached(self.through.0.len(), &self.all, &from, &power);
         // What is wrong with the power is felt anywhere.
@@ -212,6 +215,7 @@ impl Ways {
         let by = [
             Some(self.five),
             Some(self.ground),
+            Some(self.low),
             pulled.map(|p| self.pin(p)),
         ];
         let pin = self.through.of(self.pin(n));

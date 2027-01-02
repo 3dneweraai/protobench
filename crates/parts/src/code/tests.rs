@@ -26,6 +26,7 @@ fn code(body: &str, hears: Vec<Ear>, passes: bool) -> &'static Code {
         hair: 0.0,
         told_as: None,
         shows: None,
+        size: None,
         lights: 0,
         at_once: Vec::new(),
     }))
@@ -328,6 +329,7 @@ fn what_it_must_not_do_is_refused_before_it_runs() {
             hair: 0.0,
             told_as: None,
             shows: None,
+            size: None,
             lights: 0,
             at_once: Vec::new(),
         }));
@@ -362,6 +364,7 @@ fn a_module_that_is_none_or_is_too_large_is_refused() {
             hair: 0.0,
             told_as: None,
             shows: None,
+            size: None,
             lights: 0,
             at_once: Vec::new(),
         }))
@@ -634,7 +637,117 @@ fn a_leg_stays_where_it_is_for_less_than_a_hair() {
 }
 
 /// A part that shows at 4096 what is in `data`, from the start.
+/// A master on the wires of a part: where it is in time, and whether the part
+/// pulls SDA low.
+struct Master<'a> {
+    engine: &'a mut dyn Engine,
+    at: u64,
+    pulls: bool,
+}
+
+impl Master<'_> {
+    const SDA: u16 = 1;
+    const SCL: u16 = 3;
+
+    /// Moves a wire, and sees what the part does in the microsecond after it.
+    fn moves(&mut self, wire: u16, high: bool) {
+        volts(self.engine, self.at, wire, if high { 5.0 } else { 0.0 }).unwrap();
+        self.at += 1_000_000;
+        loop {
+            let out = runs(self.engine, self.at).unwrap();
+            if out.is_empty() {
+                break;
+            }
+            for output in out {
+                if let Output::Drive { pin, drive } = output {
+                    assert_eq!(pin, PinId(Self::SDA));
+                    self.pulls = drive != Drive::HighZ;
+                }
+            }
+        }
+    }
+
+    /// One clock: what the wire is while it is high.
+    fn bit(&mut self, high: bool) -> bool {
+        self.moves(Self::SDA, high);
+        self.moves(Self::SCL, true);
+        let is_high = high && !self.pulls;
+        self.moves(Self::SCL, false);
+        is_high
+    }
+
+    /// Calls an address to read from it. What it gives, if somebody answers.
+    fn read(&mut self, address: u8) -> Option<u8> {
+        for (wire, high) in [(Self::SDA, true), (Self::SCL, true), (Self::SDA, false)] {
+            self.moves(wire, high);
+        }
+        self.moves(Self::SCL, false);
+        for n in (0..8).rev() {
+            self.bit((address << 1 | 1) >> n & 1 == 1);
+        }
+        let answers = !self.bit(true);
+        let given = (0..8).fold(0, |byte, _| byte << 1 | u8::from(answers && self.bit(true)));
+        self.bit(true);
+        self.moves(Self::SDA, false);
+        self.moves(Self::SCL, true);
+        self.moves(Self::SDA, true);
+        answers.then_some(given)
+    }
+}
+
+/// On a bus, at 0x50. What it gives is how many calls it heard of.
+fn on_bus(more: &str, hears: Vec<Ear>) -> &'static Code {
+    let body = format!(
+        "{more}
+         (func (export \"called\") (param i64 i32)
+           (i32.store (i32.const 5004) (i32.add (i32.const 1) (i32.load (i32.const 5004)))))
+         (func (export \"take\") (param i64 i32) (result i32) (i32.const 1))
+         (func (export \"give\") (param i64) (result i32) (i32.load (i32.const 5004)))
+         (func (export \"wake\") (param i64) (i64.store (i32.const 1432) (i64.const -1)))"
+    );
+    code(&body, hears, false)
+}
+
+/// Lets two calls go by, and answers from the third on.
+const BUSY: &str = "
+    (func (export \"answers\") (param i64 i32) (result i32)
+      (i32.store (i32.const 5000) (i32.add (i32.const 1) (i32.load (i32.const 5000))))
+      (i32.gt_s (i32.load (i32.const 5000)) (i32.const 2)))";
+
+#[test]
+fn a_part_that_is_busy_does_not_answer_at_its_own_address() {
+    let bus = Ear::I2c(OnBus {
+        address: 0x50,
+        adds: Vec::new(),
+        sda: 1,
+        scl: 3,
+    });
+    for (more, expected) in [
+        (BUSY, [None, None, Some(1), Some(2)]),
+        // One that says nothing of it answers always.
+        ("", [1, 2, 3, 4].map(Some)),
+    ] {
+        let (_, mut engine) = new(on_bus(more, vec![bus.clone()]));
+        volts(&mut *engine, 10, 0, 5.0).unwrap();
+        let mut master = Master {
+            engine: &mut *engine,
+            at: 1_000,
+            pulls: false,
+        };
+        // Who calls another is nothing to it, and it is not asked.
+        assert_eq!(master.read(0x51), None);
+        assert_eq!([(); 4].map(|()| master.read(0x50)), expected);
+    }
+    // One that is on no bus has nobody to answer.
+    let refused = Coded::with("one", code(BUSY, Vec::new(), false), 4, &[], 0).unwrap_err();
+    assert!(refused.contains("`answers`"), "{refused}");
+}
+
 fn shows(face: Face, data: &str) -> Result<Coded, String> {
+    shows_so_many(face, None, data)
+}
+
+fn shows_so_many(face: Face, size: Option<[usize; 2]>, data: &str) -> Result<Coded, String> {
     let body = format!(
         "(data (i32.const 4096) \"{data}\")
          (func (export \"set\")
@@ -646,11 +759,46 @@ fn shows(face: Face, data: &str) -> Result<Coded, String> {
     );
     let code: &'static Code = Box::leak(Box::new(Code {
         shows: Some(face),
+        size,
         lights: 0,
         at_once: Vec::new(),
         ..code(&body, Vec::new(), true).clone()
     }));
     Coded::with("one", code, 4, &[], 0)
+}
+
+#[test]
+fn a_glass_has_as_many_characters_and_dots_as_it_says() {
+    // 3200 dots, the last of them dark, then the 80 characters and the light.
+    let dots = format!("{}\\80", "\\00".repeat(399));
+    let line = |letter: &str| letter.repeat(20);
+    let text = ["a", "b", "c", "d"].map(line).concat();
+    let four = Some([20, 4]);
+    let glass = shows_so_many(Face::Characters, four, &format!("{dots}{text}\\01")).unwrap();
+    let screen = glass.screen().unwrap();
+    assert_eq!((screen.size(), screen.dots().len()), ([20, 4], 100));
+    assert_eq!(screen.lines(), ["a", "b", "c", "d"].map(line));
+    assert!(screen.is_lit() && screen.dot(99, 31) && !screen.dot(98, 31));
+    assert!(!screen.dot(100, 31) && !screen.dot(99, 32));
+    // The usual one is as it was: 40 words of dots, and two lines of 16.
+    let usual = format!("{}{}\\01", "\\00".repeat(160), "e".repeat(32));
+    let usual = shows(Face::Characters, &usual).unwrap();
+    let screen = usual.screen().unwrap();
+    assert_eq!(screen.dots().len(), 40);
+    assert_eq!(screen.lines(), ["e".repeat(16), "e".repeat(16)]);
+
+    // Of 128 by 32 and with every bit set, those below are on no glass.
+    let all = format!("{}\\00\\01\\00\\00", "\\ff".repeat(1024));
+    let thin = shows_so_many(Face::Dots, Some([128, 32]), &all).unwrap();
+    let panel = thin.panel().unwrap();
+    assert_eq!((panel.size(), panel.count()), ([128, 32], 4096));
+    assert!(panel.dot(127, 31) && !panel.dot(127, 32));
+    assert_eq!(panel.bounds(), Some([0, 0, 127, 31]));
+    assert_eq!(panel.drawn().len(), 32);
+    let small = shows_so_many(Face::Dots, Some([72, 40]), &all).unwrap();
+    assert_eq!(small.panel().unwrap().count(), 72 * 40);
+    let full = shows(Face::Dots, &all).unwrap();
+    assert_eq!(full.panel().unwrap().count(), 8192);
 }
 
 #[test]

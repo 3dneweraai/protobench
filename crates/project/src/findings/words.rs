@@ -156,7 +156,7 @@ impl Finding {
 
     /// Everything that pushes the same row: the supply, pins and parts.
     fn fighting(&self, parts: Vec<String>, pins: Vec<String>) -> Vec<String> {
-        let powers = [Terminal::Five, Terminal::Ground];
+        let powers = [Terminal::Five, Terminal::Three, Terminal::Ground];
         let power = powers.iter().filter(|power| self.at.contains(power));
         let power = power.map(ToString::to_string);
         power.chain(pins).chain(parts).collect()
@@ -230,6 +230,11 @@ impl About {
             Trouble::Short => self.say(
                 "5V is joined straight to GND: a short circuit.",
                 "O 5V está ligado direto no GND: um curto-circuito.",
+            ),
+            Trouble::LowShort { to } => self.with(
+                "3V3 is joined straight to {to}.",
+                "O 3V3 está ligado direto no {to}.",
+                &[("to", &to.to_string())],
             ),
             Trouble::ShortsWhenClosed { most: None } => self.say(
                 "When {part} closes, it joins 5V straight to GND: a short circuit.",
@@ -367,6 +372,12 @@ impl About {
                 "O que está no 5V puxa {most} no total, e a porta USB dá no máximo {limit}.",
                 most,
                 SUPPLY_LIMIT,
+            ),
+            Trouble::LowSags { most, limit } => self.over(
+                "What is on 3V3 takes {most} in all, and the board gives {limit} there at most.",
+                "O que está no 3V3 puxa {most} no total, e ali a placa dá no máximo {limit}.",
+                most,
+                limit,
             ),
             _ => self.unjoined(),
         }
@@ -520,6 +531,20 @@ impl About {
                  pro resto. Na mesa de verdade alguma coisa queima, ou o computador desliga a \
                  porta USB.",
             ),
+            Trouble::LowShort { to: Terminal::Five } => (
+                "5 V goes into what makes the 3.3 V of the board, and into all that is on it: a \
+                 chip made for 3.3 V burns with that.",
+                "Os 5 V entram no que faz os 3,3 V da placa e em tudo o que está nele: um chip \
+                 feito pra 3,3 V queima com isso.",
+            ),
+            Trouble::LowShort { .. } => (
+                "All that the 3.3 V of the board can give goes through those wires, and nothing \
+                 is left for what is on it. On a real table the regulator that makes it gets hot, \
+                 and may burn.",
+                "Tudo o que o 3,3 V da placa consegue dar passa por esses fios, e não sobra nada \
+                 pro que está nele. Na mesa de verdade o regulador que o produz esquenta e pode \
+                 queimar.",
+            ),
             Trouble::ShortsWhenClosed { .. } => (
                 "A closed contact holds nothing back: all the current the board can give goes \
                  through it.",
@@ -617,6 +642,12 @@ impl About {
                 "A tensão cai pra tudo ao mesmo tempo: as luzes enfraquecem e a placa reinicia \
                  sozinha.",
             ),
+            Trouble::LowSags { .. } => (
+                "A small regulator makes the 3.3 V of the board. Asked for more, it gets hot and \
+                 the voltage drops: what is on it stops, or measures wrong.",
+                "Um regulador pequeno faz os 3,3 V da placa. Se pedirem mais, ele esquenta e a \
+                 tensão cai: o que está nele para, ou mede errado.",
+            ),
             Trouble::LooseLegs { .. } => (
                 "Current only flows around a closed circuit. With that leg loose, the part does \
                  nothing, or not what it should.",
@@ -692,7 +723,7 @@ impl About {
 
     fn cure(&self) -> String {
         match self.trouble {
-            Trouble::Short => self.say(
+            Trouble::Short | Trouble::LowShort { .. } => self.say(
                 "Take away one of the wires between them.",
                 "Tire um dos fios entre os dois.",
             ),
@@ -780,6 +811,12 @@ impl About {
                  joined to the one of the board.",
                 "Dê aos motores e às fitas de luz uma fonte só deles, com o GND dela ligado no da \
                  placa.",
+            ),
+            Trouble::LowSags { .. } => self.say(
+                "Put a regulator of 3.3 V between 5V and what takes the most, with its GND joined \
+                 to the one of the board.",
+                "Ponha um regulador de 3,3 V entre o 5V e o que puxa mais, com o GND dele ligado \
+                 no da placa.",
             ),
             _ => self.cure_unjoined(),
         }
@@ -879,6 +916,10 @@ mod tests {
         let (pin, most) = (Terminal::Analog(0), Some(0.107));
         let troubles = [
             Trouble::Short,
+            Trouble::LowShort {
+                to: Terminal::Ground,
+            },
+            Trouble::LowShort { to: Terminal::Five },
             Trouble::ShortsWhenClosed { most: None },
             Trouble::ShortsWhenClosed { most },
             Trouble::NoResistor { most: None },
@@ -910,6 +951,10 @@ mod tests {
                 reversed: None,
             },
             Trouble::Sags { most: 0.7 },
+            Trouble::LowSags {
+                most: 0.08,
+                limit: 0.05,
+            },
             Trouble::LooseLegs { legs: 0b11 },
             Trouble::LooseLegs { legs: 0b01 },
             Trouble::Unjoined,

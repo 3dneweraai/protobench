@@ -59,10 +59,11 @@ ordem em que ficam na fileira, e o que a mão pode fazer com ele:
 ```
 
 `pushes` diz que a perna empurra o fio, e assim o verificador avisa quando um pino
-que é saída está ligado nela. `branches` é o que há entre duas pernas: aqui, o que
-o chip gasta da alimentação. Uma resistência pode ser uma fórmula dos ajustes,
-como `"1e5 * pow(10, -2 * light)"`. Um sensor que é só uma resistência não precisa
-de mais nada, nem de código.
+que é saída está ligado nela. `"pushes": {"ohms": 220}` diz que ela faz isso por um
+resistor próprio, e um LED nela não precisa de outro. `branches` é o que há entre
+duas pernas: aqui, o que o chip gasta da alimentação. Uma resistência pode ser uma
+fórmula dos ajustes, como `"1e5 * pow(10, -2 * light)"`. Um sensor que é só uma
+resistência não precisa de mais nada, nem de código.
 
 Todo texto que uma pessoa lê está em inglês e em português, sempre aos pares.
 

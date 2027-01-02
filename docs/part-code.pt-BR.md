@@ -39,7 +39,7 @@ Só `interface` é obrigatório.
   | `level` | Uma perna, `leg`, vai para alto ou baixo, por `volts` ou por uma parte da alimentação, `share`. Um número, acima do qual é alta, ou dois: alta do segundo para cima, e daí até descer ao primeiro. Quantos quiser. | `heard` |
   | `step` | A tensão entre duas pernas, `between`, andou tantos `volts` | `stepped` |
   | `pulses` | Quanto durou cada pulso numa perna, todos de uma vez quando o fio fica baixo por `rests` segundos; `volts` ou `share` como acima | `burst` |
-  | `i2c` | Uma conversa no barramento, no endereço que está no `i2c` da peça | `called`, `take`, `give`, `released` |
+  | `i2c` | Uma conversa no barramento, no endereço que está no `i2c` da peça | `answers`, `called`, `take`, `give`, `released` |
   | `held` | Algo passou a segurar uma perna, `leg`, ou soltou. Uma que nada segura não está em tensão nenhuma, o que o bloco diz como 0. Quantos quiser; todas começam soltas, e são ditas de novo quando a energia chega. | `held` |
   | `leaves` | Uma tensão não está entre as duas que a peça disse por último, onde ela não é nada pra peça: a de uma perna, `leg`; a que há entre duas, `between`; ou a de um `pull`, quanto aquela perna fica abaixo de onde a peça a puxa, que pelos ohms disso é quanto sai por ela. Quem compara é a bancada, e a peça não é chamada, por mais que a tensão ande. Até 8 deles; uma chamada só para tudo o que andou junto. | `wake` |
   | `volts` | A tensão de uma perna mudou, por pouco que seja | `moved` |
@@ -74,6 +74,9 @@ Só `interface` é obrigatório.
   pelo `id`.
 - `shows`: o que ela tem para se ver ou ouvir: `characters`, `dots`, `lights`,
   `tone`, `asked`, `knob`, `steps` ou `hours`.
+- `size`: quantos `characters` são, ou `dots`, na largura e na altura, como em
+  `"size": [20, 4]`. Sem ele são 16 por 2, e 128 por 64. São no máximo 40
+  caracteres por linha, 4 linhas e 80 ao todo, e 128 pontos por 64.
 - `lights`: quantas são, numa que tem `lights` em `shows`: até 256, e 8 quando
   não é dito. No `drawing.json`, uma tinta com `"shine": {"light": 0}` é acesa
   pela primeira delas. Num `each` isso vale para o primeiro lugar, e em cada
@@ -98,6 +101,7 @@ para outra diz isso antes de rodar. O resto pode ficar de fora, menos o que
 | `held(at: i64, leg: i32, is_held: i32)` | Algo segura uma perna de que ele ouve isso, ou nada segura mais |
 | `moved(at: i64, leg: i32)` | Mudou a tensão de uma perna de que ele ouve os `volts` |
 | `burst(at: i64, count: i32, rests: i32)` | Tantos pulsos estão onde ele disse; `rests` é 0 quando vieram só porque não cabiam mais |
+| `answers(at: i64, reads: i32) -> i32` | Antes de `called`: se ele responde agora no próprio endereço. Para quem chama, 0 é como se ele não estivesse lá, igual a uma memória enquanto grava. Sem ela, ele sempre responde. Só para quem ouve `i2c`. |
 | `called(at: i64, reads: i32)` | Alguém chamou o endereço dele no barramento |
 | `take(at: i64, byte: i32) -> i32` | Chegou um byte; 0 recusa |
 | `give(at: i64) -> i32` | O próximo byte para quem lê |
@@ -142,8 +146,8 @@ qualquer outra coisa a simulação para.
 
 | `shows` | Bytes |
 | --- | --- |
-| `characters` | 40 `u32`, um bit para cada um de 80 por 16 pontos; 32 bytes, o caractere de cada lugar; um byte, se a luz de trás está acesa |
-| `dots` | 256 `u32`, um bit para cada um de 128 por 64 pontos; um `u32`, o brilho, até 256, ou 0 para apagado |
+| `characters` | 40 `u32`, um bit para cada um de 80 por 16 pontos; 32 bytes, o caractere de cada lugar; um byte, se a luz de trás está acesa. De outro `size`, cada caractere toma 40 pontos e um byte, e as duas partes acabam em um `u32` inteiro |
+| `dots` | 256 `u32`, um bit para cada um de 128 por 64 pontos; um `u32`, o brilho, até 256, ou 0 para apagado. De outro `size` são tantos quantos, e uma linha ainda começa 128 depois da de cima |
 | `lights` | Um `u32` para cada uma, `0xRRGGBB`, 8 quando `lights` não diz quantas; três `u32`, quantas vezes foram mostradas, quantos pulsos não eram bit nenhum, e quanto durou o último desses, em nanossegundos |
 | `tone` | Três `u64`, quantas vezes a tensão subiu, quando subiu por último e quanto depois da vez anterior; um `u32`, em quantos milivolts |
 | `asked` | Três `u32`: quantas vezes respondeu, foi perguntada rápido demais, e cedo demais |

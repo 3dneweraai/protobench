@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use protobench_project::Board;
+use protobench_project::{Board, Terminal};
 
 use super::*;
 
@@ -113,8 +113,9 @@ fn a_pin_of_a_nano_is_its_column() {
     asked["nets"] = json!([]);
     asked["board"] = json!("uno");
     asked["nets"] = json!([["3V3", "R1.1"]]);
-    let said = circuit::lay(&asked, "uno", "uno.hex").unwrap_err();
-    assert!(said.contains("there is no 3V3 on this bench"), "{said}");
+    let project = circuit::lay(&asked, "uno", "uno.hex").unwrap();
+    let mut from = project.wires.iter().map(|wire| wire.from);
+    assert!(from.any(|end| end == Terminal::Three));
     asked["board"] = json!("due");
     let said = circuit::lay(&asked, "due", "due.hex").unwrap_err();
     assert!(said.contains("there are uno, nano"), "{said}");

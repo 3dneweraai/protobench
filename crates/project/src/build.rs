@@ -53,6 +53,9 @@ pub struct Built {
     pub(crate) harms: Harms,
     /// What feeds the 5 V of the board.
     supply: EngineId,
+    /// What feeds its 3.3 V, when something is joined to that, and the most it
+    /// gives.
+    low: Option<(EngineId, f64)>,
     /// What it remembers of its run, when it was asked to.
     tape: Option<Box<tape::Tape>>,
     /// All that was done to it since the power came, when it was asked to.
@@ -131,6 +134,13 @@ impl Built {
     pub(crate) fn supplied(&self) -> f64 {
         let given = self.bench.current(self.supply, Load::PIN);
         given.map_or(0.0, |i| i.0)
+    }
+
+    /// The same of its 3.3 V, and the most that gives: where nothing is joined
+    /// to it, or nobody knows how much it gives, nothing.
+    pub(crate) fn supplied_low(&self) -> Option<(f64, f64)> {
+        let (from, most) = self.low?;
+        Some((self.bench.current(from, Load::PIN)?.0, most))
     }
 
     /// What a pin of the board gives now, in amperes: less than zero when it
@@ -263,7 +273,7 @@ impl Built {
             }
             // What it gives comes in by its supply; what it takes leaves by
             // its ground.
-            Is::Pushes if package.legs[to].pushes => given(to).map(|i| i.max(0.0)),
+            Is::Pushes if package.legs[to].pushes.is_any() => given(to).map(|i| i.max(0.0)),
             Is::Pushes => given(from).map(|i| (-i).max(0.0)),
             _ => {
                 last = on_bench.next().copied();
@@ -735,9 +745,11 @@ fn assemble(mut bench: Bench, project: &Project, program: &[u16]) -> Result<Buil
     };
     rail(Terminal::Ground, Volt(0.0))?;
     let supply = rail(Terminal::Five, volts)?;
+    let mut low_from = None;
     for (at, volts) in board.others() {
         if nets.contains_key(at) {
-            rail(*at, *volts)?;
+            let from = rail(*at, *volts)?;
+            low_from = low_from.or(board.most_from(*at).map(|most| (from, most)));
         }
     }
     let mut pins = Vec::new();
@@ -809,6 +821,7 @@ fn assemble(mut bench: Bench, project: &Project, program: &[u16]) -> Result<Buil
         heeds,
         harms,
         supply,
+        low: low_from,
         tape: None,
         log: None,
         generators,

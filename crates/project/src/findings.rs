@@ -38,6 +38,11 @@ pub enum Severity {
 pub enum Trouble {
     /// 5 V joined straight to ground.
     Short,
+    /// 3.3 V joined straight to ground, or to 5 V.
+    LowShort {
+        /// Which of the two.
+        to: Terminal,
+    },
     /// A button or a switch that joins 5 V to ground when it closes.
     ShortsWhenClosed {
         /// What went through it, once it closed.
@@ -90,6 +95,13 @@ pub enum Trouble {
     Sags {
         /// How much.
         most: f64,
+    },
+    /// Everything on 3.3 V takes more than the board gives there.
+    LowSags {
+        /// How much.
+        most: f64,
+        /// How much it gives.
+        limit: f64,
     },
     /// Legs that have to be joined to something, and are not.
     LooseLegs {
@@ -156,6 +168,7 @@ impl Trouble {
     pub fn tag(self) -> &'static str {
         match self {
             Self::Short => "short",
+            Self::LowShort { .. } => "low-short",
             Self::ShortsWhenClosed { .. } => "shorts-when-closed",
             Self::NoResistor { .. } => "no-resistor",
             Self::Backwards => "backwards",
@@ -166,6 +179,7 @@ impl Trouble {
             Self::PartOver { .. } => "part-over",
             Self::Burnt { .. } => "burnt",
             Self::Sags { .. } => "sags",
+            Self::LowSags { .. } => "low-sags",
             Self::LooseLegs { .. } => "loose-legs",
             Self::Unjoined => "unjoined",
             Self::Bypassed => "bypassed",
@@ -193,6 +207,7 @@ impl Trouble {
             Self::PinOver { most, .. }
             | Self::ChipOver { most }
             | Self::PartOver { most, .. }
+            | Self::LowSags { most, .. }
             | Self::Sags { most } => Some(most),
             _ => None,
         }
@@ -224,7 +239,11 @@ impl Finding {
     /// What tells it from another of its sort: the parts, or the points.
     fn place(&self) -> (&[usize], &[Terminal]) {
         match self.trouble {
-            Trouble::Short | Trouble::ChipOver { .. } | Trouble::Sags { .. } => (&[], &[]),
+            Trouble::Short
+            | Trouble::LowShort { .. }
+            | Trouble::ChipOver { .. }
+            | Trouble::LowSags { .. }
+            | Trouble::Sags { .. } => (&[], &[]),
             Trouble::ShortsWhenClosed { .. }
             | Trouble::NoResistor { .. }
             | Trouble::DrivenStraight { .. }
@@ -309,16 +328,21 @@ impl Search<'_> {
         self.wiring.five == self.wiring.ground
     }
 
-    /// 5 V joined to ground, and by which wires.
+    /// 5 V joined to ground, or 3.3 V to either, and by which wires.
     fn short(&mut self) {
-        if !self.is_shorted() {
+        let project = self.wiring.project;
+        let (trouble, wires) = if self.is_shorted() {
+            (Trouble::Short, shorting(project))
+        } else if let Some(to) = self.wiring.low_to() {
+            let wires = joining(project, Terminal::Three, to);
+            (Trouble::LowShort { to }, wires.unwrap_or_default())
+        } else {
             return;
-        }
-        let wires = shorting(self.wiring.project);
+        };
         let ends = wires.iter().map(|n| &self.wiring.project.wires[*n]);
         let at = ends.flat_map(|wire| [wire.from, wire.to]).collect();
         self.found.push(Finding {
-            trouble: Trouble::Short,
+            trouble,
             severity: Severity::Breaks,
             parts: Vec::new(),
             wires,
@@ -503,12 +527,13 @@ impl Search<'_> {
         for (plus, minus) in self.polar(part, |way| !self.is_held_back(way)) {
             let up = wiring.reach(plus, is_end, |way, along| lets(way, !along));
             let down = wiring.reach(minus, is_end, lets);
+            let is_bare_end = |net: usize| is_end(net) && !wiring.is_held_back(net);
             let feeds = up
                 .iter()
-                .filter(|net| is_end(**net) && **net != wiring.ground);
+                .filter(|net| is_bare_end(**net) && **net != wiring.ground);
             let takes = down
                 .iter()
-                .filter(|net| is_end(**net) && **net != wiring.five);
+                .filter(|net| is_bare_end(**net) && **net != wiring.five);
             let takes: Vec<usize> = takes.copied().collect();
             if feeds.clone().any(|net| takes.iter().any(|to| to != net)) {
                 is_bare = true;
@@ -669,14 +694,7 @@ impl Search<'_> {
                 .filter_map(|(part, leg)| wiring.project.parts[*part].legs.get(*leg).copied());
             let mut at = pins;
             at.extend(legs);
-            if is_held {
-                let is_five = net == wiring.five;
-                at.push(if is_five {
-                    Terminal::Five
-                } else {
-                    Terminal::Ground
-                });
-            }
+            at.extend(wiring.power_at(net).filter(|_| is_held));
             found.push((parts, at));
         }
         for (parts, at) in found {
@@ -712,10 +730,8 @@ impl Search<'_> {
                     How::Metal | How::Contact | How::Channel | How::Diode
                 )
             };
-            if wiring
-                .reach(net, |net| wiring.is_end(net), passes)
-                .contains(&wanted)
-            {
+            let reached = wiring.reach(net, |net| wiring.is_end(net), passes);
+            if reached.contains(&wanted) || plus && wiring.has_volts(&reached) {
                 continue;
             }
             found.push((plus, parts, at));
@@ -815,7 +831,7 @@ impl Search<'_> {
             };
             let far = wiring.reach(beyond, holds, passes);
             let to_ground = far.contains(&wiring.ground);
-            (to_ground || far.contains(&wiring.five)).then_some((way, to_ground))
+            (to_ground || wiring.has_volts(&far)).then_some((way, to_ground))
         });
         let contacts: Vec<(&Way, bool)> = contacts.collect();
         // Of a part that takes one leg to either of two others, one contact
@@ -856,7 +872,7 @@ impl Search<'_> {
     /// in the wiring already.
     fn measured(&mut self, facts: &Facts) {
         // Nothing measured on a bench with its supply shorted means anything.
-        if self.is_shorted() {
+        if self.is_shorted() || self.wiring.low_to().is_some() {
             return;
         }
         let known = |found: &[Finding], is_it: &dyn Fn(&Finding) -> bool| {
@@ -933,6 +949,13 @@ impl Search<'_> {
             let parts = self.wiring.parts_on(self.wiring.five);
             self.add(Severity::Fails, trouble, parts, at);
         }
+        let limit = self.wiring.project.board.most_from(Terminal::Three);
+        let low = facts.low.zip(limit).zip(self.wiring.low);
+        if let Some(((most, limit), net)) = low.filter(|_| !is_short) {
+            let trouble = Trouble::LowSags { most, limit };
+            let parts = self.wiring.parts_on(net);
+            self.add(Severity::Fails, trouble, parts, vec![Terminal::Three]);
+        }
     }
 }
 
@@ -947,7 +970,9 @@ struct Ends {
 
 impl Ends {
     fn of(wiring: &Wiring, nets: &[usize]) -> Self {
-        let is_fed = |net: &usize| wiring.is_end(*net) && !wiring.is_power(*net);
+        // The 3.3 V of the board feeds too, and is neither of the two.
+        let is_one = |net: usize| net == wiring.five || net == wiring.ground;
+        let is_fed = |net: &usize| wiring.is_end(*net) && !is_one(*net);
         Self {
             five: nets.contains(&wiring.five),
             ground: nets.contains(&wiring.ground),

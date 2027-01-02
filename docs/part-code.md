@@ -39,7 +39,7 @@ Only `interface` has to be there.
   | `level` | A `leg` goes high or low, by `volts` or by a `share` of its supply. One number, which it is high above, or two: high from the second up, and then until it is down to the first. Any number of them. | `heard` |
   | `step` | The voltage `between` two legs moved by so many `volts` | `stepped` |
   | `pulses` | How long each pulse on a `leg` was, all of them once the wire is low for `rests` seconds; `volts` or `share` as above | `burst` |
-  | `i2c` | A talk on the bus, at the address in the `i2c` of the part | `called`, `take`, `give`, `released` |
+  | `i2c` | A talk on the bus, at the address in the `i2c` of the part | `answers`, `called`, `take`, `give`, `released` |
   | `held` | Something began to hold a `leg`, or let go of it. One that nothing holds is at no voltage at all, which the block says as 0. Any number of them; all start let go of, and are told again when power comes. | `held` |
   | `leaves` | A voltage is not between the two the part said last, where it is nothing to it: that of a `leg`; that `between` two; or of a `pull`, how far that leg stays below what the part pulls it to, which by the ohms of that is how much goes out of it. The bench compares and the part is not called, however often it moves. Up to 8 of them; one call for all that moved together. | `wake` |
   | `volts` | The voltage of a `leg` changed, however little | `moved` |
@@ -72,6 +72,9 @@ Only `interface` has to be there.
 - `told_as`: what a run that it stops calls it, where that is not its `id`.
 - `shows`: what it has to be looked at or listened to: `characters`, `dots`,
   `lights`, `tone`, `asked`, `knob`, `steps` or `hours`.
+- `size`: how many `characters` that is, or `dots`, across and down, as in
+  `"size": [20, 4]`. Left out, it is 16 by 2 and 128 by 64. There are at most 40
+  characters in a line, 4 lines and 80 in all, and 128 dots by 64.
 - `lights`: how many there are, in one that `shows` its `lights`: up to 256, and
   8 when it is not told. In `drawing.json` a paint with `"shine": {"light": 0}`
   is lit by the first of them. In an `each` that is at the first place, and at
@@ -96,6 +99,7 @@ what `code` says it hears.
 | `held(at: i64, leg: i32, is_held: i32)` | Something holds a leg it hears that of, or nothing does any more |
 | `moved(at: i64, leg: i32)` | The voltage of a leg it hears the `volts` of changed |
 | `burst(at: i64, count: i32, rests: i32)` | So many pulses are where it said; `rests` is 0 when they are here only because no more fit |
+| `answers(at: i64, reads: i32) -> i32` | Before `called`: whether it answers now at its own address. 0 is to whoever calls as if it were not there, as a memory while it writes. Without it, it always answers. Only for one that hears `i2c`. |
 | `called(at: i64, reads: i32)` | Somebody called its address on the bus |
 | `take(at: i64, byte: i32) -> i32` | A byte came; 0 refuses it |
 | `give(at: i64) -> i32` | The next byte for who reads |
@@ -140,8 +144,8 @@ stops.
 
 | `shows` | Bytes |
 | --- | --- |
-| `characters` | 40 `u32`, a bit for each of 80 by 16 dots; 32 bytes, the character in each place; a byte, whether the light behind it is on |
-| `dots` | 256 `u32`, a bit for each of 128 by 64 dots; a `u32`, how bright, up to 256, or 0 for off |
+| `characters` | 40 `u32`, a bit for each of 80 by 16 dots; 32 bytes, the character in each place; a byte, whether the light behind it is on. Of another `size`, each character takes 40 dots and a byte, and both parts end in a whole `u32` |
+| `dots` | 256 `u32`, a bit for each of 128 by 64 dots; a `u32`, how bright, up to 256, or 0 for off. Of another `size` they are as many, and a row still begins 128 after the one above it |
 | `lights` | A `u32` for each, `0xRRGGBB`, 8 when `lights` does not say how many; three `u32`, how many times they were shown, how many pulses were no bit, and how long the last of those was, in nanoseconds |
 | `tone` | Three `u64`, how many times the voltage went up, when it last did and how long after the time before; a `u32`, by how many millivolts |
 | `asked` | Three `u32`: how many times it answered, was asked too shortly, and too soon |

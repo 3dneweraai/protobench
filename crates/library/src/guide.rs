@@ -284,6 +284,8 @@ pub enum Way {
 pub enum Pin {
     /// The 5 V.
     Five,
+    /// The 3.3 V, for what 5 V would burn.
+    Three,
     /// The ground.
     Ground,
     /// A digital pin.
@@ -306,6 +308,7 @@ impl Pin {
         };
         let pin = match name {
             "5V" => Some(Self::Five),
+            "3V3" => Some(Self::Three),
             "GND" => Some(Self::Ground),
             "SDA" => Some(Self::Sda),
             "SCL" => Some(Self::Scl),
@@ -674,6 +677,18 @@ mod tests {
         assert_eq!(told, "Lamp");
         let told = filled("a {ohms} b", &[("ohms", 5.0)], |_, at| format!("{at} Ω"));
         assert_eq!(told, "a 5 Ω b");
+    }
+
+    #[test]
+    fn a_wire_comes_from_what_gives_3_3_volts_by_its_name() {
+        let pin = |name: &str| {
+            let guide = read(&GOOD.replace("\"GND\"", &format!("\"{name}\"")))?;
+            Ok::<_, String>(guide.wiring.rows[1].pin)
+        };
+        assert_eq!(pin("3V3"), Ok(Some(Pin::Three)));
+        for other in ["3.3V", "3V"] {
+            assert!(pin(other).unwrap_err().contains(other));
+        }
     }
 
     #[test]

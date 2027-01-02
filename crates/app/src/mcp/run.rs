@@ -245,10 +245,11 @@ fn drawn(sim: &Sim) -> String {
         let Some([left, top, right, bottom]) = panel.bounds() else {
             continue;
         };
+        let [across, down] = panel.size();
         let _ = writeln!(
             told,
             "{} shows at the end, # for a dot that is lit, from x {left} to {right} and y {top} \
-             to {bottom} of its 128 x 64:",
+             to {bottom} of its {across} x {down}:",
             made.id
         );
         for row in panel.drawn() {
@@ -560,8 +561,11 @@ fn stretch(sim: &mut Sim, ms: u64, until: Instant, watch: &mut Watch) -> (String
         let _ = writeln!(told, "  {}", seen(sim, part, made, &counted));
         if let Some(screen) = sim.built.screen(part) {
             let lit = if screen.is_lit() { "lit" } else { "dark" };
-            let [first, second] = screen.lines();
-            let _ = writeln!(told, "    it shows, {lit}: |{first}| |{second}|");
+            let _ = writeln!(
+                told,
+                "    it shows, {lit}: |{}|",
+                screen.lines().join("| |")
+            );
         }
         if let Some(text) = sim.built.written(part) {
             let _ = writeln!(told, "    it shows: |{text}|");

@@ -33,7 +33,7 @@ consegue dizer é defeito do formato, e é o formato que muda.
 | O símbolo, o tamanho dele, para que lado se lê | `symbol.json` |
 | Como fica: atravessando o vão, no próprio cabo, qual lado é a frente, em que ordem se coloca | `part.json`, `stands` |
 | O que o guia de montagem avisa, conforme ela foi posta | `part.json`, `assembly` |
-| O primeiro circuito a tentar, e o sketch dele | `guide.json`, `wiring`, e `practice.ino` |
+| O primeiro circuito a tentar, e o sketch dele. Um fio dele vem de `5V`, `3V3`, `GND`, um pino (`2`, `~9`, `A0`), `SDA` ou `SCL` | `guide.json`, `wiring`, e `practice.ino` |
 | O que se conta dela a um assistente | `guide.json`, `note` |
 | A prova de que funciona | `tests/`, projetos com [cenários](scenarios.md) |
 

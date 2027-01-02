@@ -255,6 +255,8 @@ pub struct BoardPin {
     pub chip: Option<String>,
     /// What it gives, where it is one of those that feed.
     pub gives: Option<Gives>,
+    /// The most it gives, in amperes, where that is less than the supply does.
+    pub amps: Option<f64>,
     /// Where it is, in mils from the corner of the board at its left and to its
     /// front.
     pub at: [u16; 2],
@@ -320,6 +322,7 @@ struct WrittenPin {
     print: Option<String>,
     chip: Option<String>,
     gives: Option<Gives>,
+    amps: Option<f64>,
 }
 
 /// From a pin of a header to the next, in mils.
@@ -517,6 +520,14 @@ fn laid(headers: Vec<Header>, size: [u16; 2]) -> Result<Vec<BoardPin>, String> {
             {
                 return Err(format!("{name} gives a voltage above 0, not {volts}"));
             }
+            if let Some(amps) = pin.amps {
+                if !matches!(pin.gives, Some(Gives::Volts(_))) {
+                    return Err(format!("{name}: `amps` is for one that gives `volts`"));
+                }
+                if !(amps.is_finite() && amps > 0.0) {
+                    return Err(format!("{name} gives more than 0 A, not {amps}"));
+                }
+            }
             if let Some(chip) = &pin.chip {
                 if pin.gives.is_some() {
                     return Err(format!("{name} is a pin of the chip, or gives, not both"));
@@ -536,6 +547,7 @@ fn laid(headers: Vec<Header>, size: [u16; 2]) -> Result<Vec<BoardPin>, String> {
                 print,
                 chip: pin.chip,
                 gives: pin.gives,
+                amps: pin.amps,
                 at,
             });
             if pins.len() > PINS {

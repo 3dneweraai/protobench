@@ -59,10 +59,11 @@ the order they are in the row, and what a hand can do with it:
 ```
 
 `pushes` says that the leg drives the wire, so the checker warns when a pin that
-is an output is joined to it. `branches` is what there is between two legs: here,
-what the chip takes from its supply. A resistance can be a formula of the
-settings, as `"1e5 * pow(10, -2 * light)"`. A sensor that only is a resistance
-needs no more than that, and no code.
+is an output is joined to it. `"pushes": {"ohms": 220}` says that it does so
+through a resistor of its own, and an LED on it needs no other. `branches` is
+what there is between two legs: here, what the chip takes from its supply. A
+resistance can be a formula of the settings, as `"1e5 * pow(10, -2 * light)"`. A
+sensor that only is a resistance needs no more than that, and no code.
 
 Every text a person reads is in English and in Portuguese, always as a pair.
 

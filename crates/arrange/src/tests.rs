@@ -946,8 +946,8 @@ fn what_another_board_has_no_place_for_is_told() {
 
     // A pin it has not.
     let mut low = there;
-    low.add_part(resistor(), vec![at("b2"), at("b20")]);
-    let pin = Terminal::Three;
+    low.add_part(resistor(), vec![at("b10"), at("b20")]);
+    let pin = at("A6");
     assert_eq!(change_board(&low, uno), Err(Why::NoPin { pin }));
 
     // A locked part where it goes, and one that is not in its way.

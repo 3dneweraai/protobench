@@ -171,7 +171,8 @@ fn the_thermometer_writes_how_warm_it_is_on_the_display() {
         );
         table.wait(300);
         table.is_safe();
-        let [first, second] = glass.lines();
+        let lines = glass.lines();
+        let (first, second) = (&lines[0], &lines[1]);
         // Its own drawing, the number, the degree sign.
         let number = first
             .strip_prefix("   \u{fffd}")
