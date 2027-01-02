@@ -510,12 +510,13 @@ impl Search<'_> {
         for (plus, minus) in self.polar(part) {
             let up = wiring.reach(plus, is_end, |way, along| lets(way, !along));
             let down = wiring.reach(minus, is_end, lets);
+            let is_bare_end = |net: usize| is_end(net) && !wiring.is_held_back(net);
             let feeds = up
                 .iter()
-                .filter(|net| is_end(**net) && **net != wiring.ground);
+                .filter(|net| is_bare_end(**net) && **net != wiring.ground);
             let takes = down
                 .iter()
-                .filter(|net| is_end(**net) && **net != wiring.five);
+                .filter(|net| is_bare_end(**net) && **net != wiring.five);
             let takes: Vec<usize> = takes.copied().collect();
             if feeds.clone().any(|net| takes.iter().any(|to| to != net)) {
                 is_bare = true;

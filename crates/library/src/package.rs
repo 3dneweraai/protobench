@@ -164,14 +164,65 @@ pub struct Package {
     pub code: Option<Code>,
 }
 
+/// Whether a leg pushes a voltage by itself: `true`, or `{"ohms": 220}` for one
+/// with a resistor of its own in line, so that a light on it needs no other.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(
+    untagged,
+    expecting = "`pushes` is true, false, or the `ohms` in line with it"
+)]
+pub enum Pushes {
+    /// It does, by itself, or it does not.
+    Is(bool),
+    /// It does, through this.
+    Through(InLine),
+}
+
+/// The resistor in line with a leg, inside the part.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InLine {
+    /// Its resistance: 50 or more, as less holds no current back.
+    pub ohms: f64,
+}
+
+impl Default for Pushes {
+    fn default() -> Self {
+        Self::Is(false)
+    }
+}
+
+impl Pushes {
+    /// Whether it pushes at all.
+    #[must_use]
+    pub fn is_any(self) -> bool {
+        self != Self::Is(false)
+    }
+
+    /// Whether what it gives went through a resistor of its own.
+    #[must_use]
+    pub fn is_held_back(self) -> bool {
+        matches!(self, Self::Through(_))
+    }
+
+    fn check(self, leg: &str) -> Result<(), String> {
+        match self {
+            Self::Through(InLine { ohms }) if !(50.0..=1e6).contains(&ohms) => Err(format!(
+                "the `ohms` that `{leg}` pushes through are from 50 to 1000000, not {ohms}"
+            )),
+            _ => Ok(()),
+        }
+    }
+}
+
 /// A leg of a part.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct Leg {
     /// What is written beside it. Empty where it needs none.
     pub name: String,
-    /// Whether it pushes a voltage by itself.
-    pub pushes: bool,
+    /// Whether it pushes a voltage by itself, and through what.
+    pub pushes: Pushes,
     /// Whether it takes, or gives, more than a pin of the board can.
     pub heavy: bool,
     /// How it is told from the others by someone with the part in hand.
@@ -1117,6 +1168,9 @@ impl Package {
                 ));
             }
         }
+        for leg in &legs {
+            leg.pushes.check(&leg.name)?;
+        }
         Ok(Self {
             id: written.id,
             is_missing: false,
@@ -1128,7 +1182,9 @@ impl Package {
             asked_by: written.asked_by.map(|leg| leg.among(&legs)).transpose()?,
             remembers: written.remembers,
             names: legs.iter().map(|leg| kept(&leg.name)).collect(),
-            outputs: (0..legs.len()).filter(|n| legs[*n].pushes).collect(),
+            outputs: (0..legs.len())
+                .filter(|n| legs[*n].pushes.is_any())
+                .collect(),
             heavy: (0..legs.len()).filter(|n| legs[*n].heavy).collect(),
             reversed: written.reversed,
             i2c,
@@ -1313,7 +1369,7 @@ impl Package {
     /// there for.
     pub fn feeds(&self) -> Option<(usize, usize)> {
         let ends = self.ends.first().copied();
-        ends.filter(|(plus, _)| self.is_module() && self.legs[*plus].pushes)
+        ends.filter(|(plus, _)| self.is_module() && self.legs[*plus].pushes.is_any())
     }
 
     /// The most volts a module is fed with. `None` for what is no module, or
@@ -1327,7 +1383,9 @@ impl Package {
     /// drives a motor does to each of its coils.
     pub fn bridges(&self) -> Vec<(usize, usize)> {
         let mut all = self.ways(|branch| branch.is == Element::Pushes);
-        all.retain(|(one, other)| self.legs[*one].pushes && self.legs[*other].pushes);
+        all.retain(|(one, other)| {
+            self.legs[*one].pushes.is_any() && self.legs[*other].pushes.is_any()
+        });
         all
     }
 
@@ -1461,6 +1519,16 @@ mod tests {
             ("\"Lamp\"", "\"{ohms} lamp\"", "ohms"),
             ("\"stands\"", "\"presses\": 3, \"stands\"", "`presses`"),
             ("\"row\"", "\"row\", \"rows\": 6", "`rows`"),
+            (
+                "{\"name\": \"+\"",
+                "{\"name\": \"+\", \"pushes\": {\"ohms\": 10}",
+                "from 50 to 1000000, not 10",
+            ),
+            (
+                "{\"name\": \"+\"",
+                "{\"name\": \"+\", \"pushes\": 220",
+                "`pushes` is true, false",
+            ),
             (
                 "\"stands\"",
                 "\"assembly\": [\"legs\"], \"stands\"",

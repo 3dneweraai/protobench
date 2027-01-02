@@ -125,6 +125,51 @@ fn an_led_needs_a_resistor_on_either_side() {
     is_right(&after, None);
 }
 
+/// The flasher of the library of the tests, which pushes its OUT so.
+#[cfg(not(target_arch = "wasm32"))]
+fn flasher(from: &str, pushes: &str) -> Kind {
+    use protobench_library::{pack, pack_folder, shelve, unpack};
+    use std::collections::BTreeMap;
+    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../library/tests/lamps");
+    let packed = pack_folder(folder.as_ref()).unwrap();
+    let files = unpack(&packed).unwrap().into_iter();
+    let mut files: BTreeMap<_, _> = files
+        .map(|(at, file)| (at.to_owned(), file.to_vec()))
+        .collect();
+    let part = files.get_mut("parts/flasher/part.json").unwrap();
+    let text = String::from_utf8(part.clone()).unwrap();
+    let to = text.replace("\"pushes\": true", &format!("\"pushes\": {pushes}"));
+    *part = to.into_bytes();
+    let (_, library) = shelve(from, &pack(&files).unwrap()).unwrap();
+    let mut parts = library.parts.iter();
+    Kind::of(parts.find(|part| part.id.ends_with("flasher")).unwrap())
+}
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn an_led_on_an_output_with_its_own_resistor_needs_no_other() {
+    for (from, pushes, is_bare) in [
+        ("ada/plain", "true", true),
+        ("ada/held", "{\"ohms\": 220}", false),
+    ] {
+        for led in [["U1.OUT", "D1.+"], ["U1.OUT", "D1.-"]] {
+            let other = if led[1] == "D1.+" {
+                ["D1.-", "GND"]
+            } else {
+                ["D1.+", "5V"]
+            };
+            let project = table(
+                &[("U1", flasher(from, pushes)), ("D1", *RED)],
+                &[["U1.VCC", "5V"], ["U1.GND", "GND"], led, other],
+            );
+            let found = findings(&project, None);
+            let mut told = found.iter().map(|found| &found.trouble);
+            let is_told = told.any(|it| matches!(it, Trouble::NoResistor { .. }));
+            assert_eq!(is_told, is_bare, "{pushes}, {found:?}");
+        }
+    }
+}
+
 #[test]
 fn a_button_or_a_transistor_on_the_way_of_an_led_is_no_resistor() {
     let button = table(

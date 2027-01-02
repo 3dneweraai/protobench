@@ -164,6 +164,21 @@ impl<'a> Wiring<'a> {
         self.outputs.iter().any(|(at, ..)| *at == net) || self.has_generator(net)
     }
 
+    /// Whether all there is at the net is what parts give through resistors of
+    /// their own.
+    pub(crate) fn is_held_back(&self, net: usize) -> bool {
+        let parts = &self.project.parts;
+        let mut own = self.outputs.iter().filter(|(at, ..)| *at == net).peekable();
+        own.peek().is_some()
+            && own.all(|(_, part, leg)| {
+                let leg = parts[*part].kind.package().legs.get(*leg);
+                leg.is_some_and(|leg| leg.pushes.is_held_back())
+            })
+            && !self.is_power(net)
+            && !self.has_generator(net)
+            && !self.pins_on(net).any(|pin| self.feeds(pin))
+    }
+
     /// Whether a generator that is on drives the net.
     pub(crate) fn has_generator(&self, net: usize) -> bool {
         self.generators.iter().any(|(at, ..)| *at == net)

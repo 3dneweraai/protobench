@@ -133,7 +133,7 @@ impl Heeds {
                 // In the order of what they give, each once.
                 let package = kind.package();
                 let given = package.ways(is_pushed).into_iter().map(|(_, to)| to);
-                let given = given.filter(|leg| package.legs[*leg].pushes);
+                let given = given.filter(|leg| package.legs[*leg].pushes.is_any());
                 let pins = given.map(pin_of);
                 pins.map(|pin| one(Watched::Pin(engine, pin))).collect()
             }

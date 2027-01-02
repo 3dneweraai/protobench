@@ -273,7 +273,7 @@ impl Built {
             }
             // What it gives comes in by its supply; what it takes leaves by
             // its ground.
-            Is::Pushes if package.legs[to].pushes => given(to).map(|i| i.max(0.0)),
+            Is::Pushes if package.legs[to].pushes.is_any() => given(to).map(|i| i.max(0.0)),
             Is::Pushes => given(from).map(|i| (-i).max(0.0)),
             _ => {
                 last = on_bench.next().copied();
