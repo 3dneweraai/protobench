@@ -146,6 +146,10 @@ pub enum Need {
     Answers(usize),
     /// A program that looks at the pin this leg is on.
     Read(usize),
+    /// One of these legs, whichever of them, on a pin that the program looks
+    /// at: a module says the same on two of them, and whoever wires it takes
+    /// one.
+    Either(&'static [usize]),
     /// Between a pin that something holds and the supply, or ground, so that
     /// the pin changes when it closes.
     Contact,
@@ -193,6 +197,7 @@ enum Written {
     Low(Which),
     Answers(Which),
     Read(Which),
+    Either(Vec<Which>),
     Contact,
     Divides(Option<Which>),
     Keys,
@@ -236,6 +241,16 @@ impl Written {
             },
             Self::Answers(leg) => Need::Answers(at(leg)?),
             Self::Read(leg) => Need::Read(at(leg)?),
+            Self::Either(some) => {
+                let some = some.into_iter().map(at).collect::<Result<Vec<_>, _>>()?;
+                let is_told_twice = |(n, leg)| some[..n].contains(leg);
+                if some.len() < 2 || some.iter().enumerate().any(is_told_twice) {
+                    return Err("`either` takes two legs or more, each once".into());
+                }
+                // Kept for as long as the program runs, as the names of its
+                // legs are.
+                Need::Either(some.leak())
+            }
             Self::Contact => Need::Contact,
             Self::Divides(leg) => Need::Divides(leg.map(at).transpose()?),
             Self::Keys => Need::Keys,

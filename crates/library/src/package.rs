@@ -1499,6 +1499,19 @@ mod tests {
     }
 
     #[test]
+    fn a_part_can_ask_for_one_of_its_legs_whichever_it_is() {
+        let needs = "{\"current\": {\"least\": 0.001}}";
+        let either = |legs: &str| with(needs, &format!("{{\"either\": {legs}}}"));
+        let lamp = either("[\"+\", 3]").unwrap();
+        assert_eq!(lamp.deeds[0].1, [Need::Joined, Need::Either(&[0, 2])]);
+        for legs in ["[]", "[\"+\"]", "[\"+\", 2, 1]"] {
+            let wrong = either(legs).unwrap_err();
+            assert!(wrong.contains("two legs or more"), "{legs}: {wrong}");
+        }
+        assert!(either("[\"+\", \"A\"]").unwrap_err().contains("`A`"));
+    }
+
+    #[test]
     fn a_leg_that_is_high_adds_to_the_address() {
         let bus = "\"i2c\": {\"address\": \"0x68\", \"sda\": 2, \"scl\": 3, \"adds\": {\"+\": 1}}";
         let lamp = with("\"stands\"", &format!("{bus}, \"stands\"")).unwrap();
