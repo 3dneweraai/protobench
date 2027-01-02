@@ -24,18 +24,6 @@ fn what_is_not_simulated_says_so_and_stops() {
         ),
         ("the interrupt vectors moved", put(0x55, 0x02)),
         (
-            "a conversion started by the comparator",
-            with(put(ADCSRB, 1), put(ADCSRA, 0xa0)),
-        ),
-        (
-            "a conversion started by INT0",
-            with(put(ADCSRB, 2), put(ADCSRA, 0xa0)),
-        ),
-        (
-            "a conversion started by a capture",
-            with(put(ADCSRB, 7), put(ADCSRA, 0xa0)),
-        ),
-        (
             "the temperature of the chip",
             with(put(ADMUX, 0xc8), put(ADCSRA, 0xc0)),
         ),

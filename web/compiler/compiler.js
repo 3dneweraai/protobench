@@ -21,7 +21,7 @@ const leave = () => {
   worker = null;
 };
 
-const one = (code, isSketch, tell, define, variant) => new Promise((done) => {
+const one = (code, isSketch, tell, define, variant, others) => new Promise((done) => {
   clearTimeout(idle);
   worker ??= new Worker(new URL("worker.js", import.meta.url), { type: "module" });
   const number = ++asked;
@@ -52,16 +52,17 @@ const one = (code, isSketch, tell, define, variant) => new Promise((done) => {
     end({ unreachable: event.message || "worker.js" }, true);
   };
   wait();
-  worker.postMessage({ number, code, isSketch, define, variant, base });
+  worker.postMessage({ number, code, isSketch, define, variant, others, base });
 });
 
 /// Compiles plain C, or an Arduino sketch: `{ elf, said }`, with no `elf` when
 /// it does not compile; `{ unreachable, library }` when the compiler, or a
 /// library, did not come; `{ late }` when it was stopped. `tell(got, all)`
 /// hears of the bytes that come. `define` and `variant` are what the Arduino
-/// core calls the board: left out, the Uno. One at a time.
-export const compile = (code, isSketch, tell = () => {}, define, variant) => {
-  const next = last.then(() => one(code, isSketch, tell, define, variant));
+/// core calls the board: left out, the Uno. `others` are the files it has
+/// besides, each its name and its text. One at a time.
+export const compile = (code, isSketch, tell = () => {}, define, variant, others = []) => {
+  const next = last.then(() => one(code, isSketch, tell, define, variant, others));
   last = next.catch(() => {});
   return next;
 };

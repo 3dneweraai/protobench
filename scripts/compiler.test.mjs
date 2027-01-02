@@ -183,6 +183,28 @@ test("a sketch for a Nano has the pins of a Nano", async () => {
   assert.match((await all.compile(pins, true, "ARDUINO_AVR_LEONARDO", "leonardo")).said, /no variant leonardo/);
 });
 
+test("a program of more than one file compiles", async () => {
+  const main = '#include "pitches.h"\nvoid loop() { more(); other(); }\n';
+  // As crates/app/src/firmware/files.rs makes them.
+  const others = [
+    ["pitches.h", '#line 4 "sketch.ino"\n#include <Servo.h>\n#define NOTE_A4 440\n#ifdef __cplusplus\nextern "C"\n#endif\nvoid count(void);\nvoid more();\n'],
+    ["more.cpp", '#line 12 "sketch.ino"\n#include <Arduino.h>\n#include "pitches.h"\nvoid more() { tone(8, NOTE_A4); count(); }\n'],
+    ["count.c", '#line 16 "sketch.ino"\nstatic int all;\nvoid count(void) { all++; }\n'],
+    ["other.ino", '#line 19 "sketch.ino"\nServo arm;\nvoid setup() { arm.attach(9); }\nvoid other() {}\n'],
+  ];
+  const ino = await all.compile(main, true, undefined, undefined, others);
+  assert.ok(ino.elf, ino.said);
+  assert.equal(ino.said, "");
+  const wrong = others.map(([name, body]) => [name, body.replace("all++", "none++").replace("other() {}", "other() { half(); }")]);
+  const tab = await all.compile(main, true, undefined, undefined, wrong);
+  assert.match(tab.said, /^sketch\.ino:21:16: error: 'half' was not declared/m);
+  const apart = await all.compile(main, true, undefined, undefined, [...wrong.slice(0, 3), others[3]]);
+  assert.match(apart.said, /^sketch\.ino:17:20: error: 'none' undeclared/m);
+  const c = await all.compile('#include "lamp.h"\nint main(void) { lamp(); }\n', false, undefined, undefined,
+    [["lamp.h", "void lamp(void);\n"], ["lamp.c", "void lamp(void) {}\n"]]);
+  assert.ok(c.elf, c.said);
+});
+
 test("what is wrong is said of its line", async () => {
   const c = await all.compile("int main(void) {\n  return half;\n}\n", false);
   assert.equal(c.elf, null);

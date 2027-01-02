@@ -11,7 +11,7 @@ use protobench_publish::write_hex;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 use web_sys::js_sys::{Array, Function, Promise, Uint8Array};
 
-use super::{Kit, Written, avr_only, brief, plain, refused, remember};
+use super::{Kit, Written, avr_only, brief, files, plain, refused, remember};
 use crate::{
     debug::program,
     libraries,
@@ -87,13 +87,19 @@ impl Page {
         });
         let is_sketch = Written::of(&code) == Written::Sketch;
         let of = &board.package().program;
+        let all = files::all(&code);
+        let others: Array = all[1..]
+            .iter()
+            .map(|file| Array::of2(&file.name.as_str().into(), &file.text.as_str().into()))
+            .collect();
         let given = Array::of5(
-            &JsValue::from_str(&code),
+            &JsValue::from_str(&all[0].text),
             &JsValue::from_bool(is_sketch),
             tell.as_ref(),
             &JsValue::from_str(&of.define),
             &JsValue::from_str(&of.variant),
         );
+        given.push(&others);
         let asked = self.compile.apply(&JsValue::NULL, &given);
         let coming = self.coming.clone();
         spawn_local(async move {

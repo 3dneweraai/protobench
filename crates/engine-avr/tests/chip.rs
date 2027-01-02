@@ -503,6 +503,77 @@ fn a_flag_of_a_timer_starts_the_converter() {
 }
 
 #[test]
+fn the_top_of_timer_1_starts_the_converter() {
+    // As the one before, by ICF1, which goes up where the count is ICR1. So
+    // the pedals for a guitar measure the sound once in each round of their PWM.
+    let main = words![
+        showing(),       // 3 to 5
+        ldi(16, 0x62),   // to 6
+        sts(ADMUX, 16),  // to 8
+        ldi(16, 0x07),   // to 9
+        sts(ADCSRB, 16), // to 11: started by ICF1
+        ldi(16, 0xaa),   // to 12
+        sts(ADCSRA, 16), // to 14: ADEN, ADATE and ADIE
+        ldi(16, 0x18),   // to 15
+        sts(TCCR1B, 16), // to 17: up to ICR1, and around
+        ldi(16, 99),     // to 18
+        sts(ICR1L, 16),  // to 20
+        ldi(16, 0x1a),   // to 21
+        sts(TCCR1B, 16), // to 23: on the clock over 8
+        ldi(18, 0x20),   // to 24
+        SEI,             // to 25
+        rjmp(-1),
+    ];
+    let handler = words![out(TIFR1, 18), TELLS.to_vec()];
+    let inputs = vec![
+        volts(0, pc(2), 1.0),
+        volts(1_626, pc(2), 2.5),
+        volts(2_427, pc(2), 4.0),
+    ];
+    let trace = run(&program(&main, ADC, &handler), inputs, 3_300);
+    assert_eq!(shown(&trace), [(930, 51), (1_685, 128), (3_285, 204)]);
+}
+
+#[test]
+fn a_pin_starts_the_converter_by_a_capture_by_int0_and_by_the_comparator() {
+    for (source, register, setup, pin, at) in [
+        // ICP1 catches the count of timer 1 as it goes up.
+        (7, TCCR1B, 0x41, pb(0), 816),
+        // INT0 asks as it goes up, whether or not its interrupt is let in.
+        (2, EICRA, 0x03, pd(2), 816),
+        // ACI, as AIN0 goes above AIN1, two cycles after it does.
+        (1, 0x50, 0x03, pd(6), 814),
+    ] {
+        let main = words![
+            ldi(16, 0xbb),     // 3 to 4: PD2 and PD6 are inputs
+            out(DDRD, 16),     // to 5
+            ldi(16, 0x62),     // to 6
+            sts(ADMUX, 16),    // to 8
+            ldi(16, source),   // to 9
+            sts(ADCSRB, 16),   // to 11
+            ldi(16, setup),    // to 12
+            sts(register, 16), // to 14
+            ldi(16, 0xaa),     // to 15
+            sts(ADCSRA, 16),   // to 17: ADEN, ADATE and ADIE
+            NOP,               // to 18
+            SEI,               // to 19
+            rjmp(-1),
+        ];
+        let inputs = vec![
+            volts(0, pc(2), 1.0),
+            volts(0, pd(7), 2.0),
+            volts(0, pin, 0.0),
+            volts(at, pin, 5.0),
+            // The flag is still up the second time: that is no edge of it.
+            volts(1_500, pin, 0.0),
+            volts(1_616, pin, 5.0),
+        ];
+        let trace = run(&program(&main, ADC, &TELLS), inputs, 3_300);
+        assert_eq!(shown(&trace), [(929, 51)], "started by {source}");
+    }
+}
+
+#[test]
 fn going_over_to_a_flag_that_is_up_starts_the_converter() {
     let main = words![
         showing(),       // 3 to 5

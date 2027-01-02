@@ -129,6 +129,9 @@ export const source = (code, file = "sketch.ino") => {
     const over = under(lines, from).slice(under(lines, at).length);
     return [...over.flat(), declares, ...over.map(() => "#endif")].join("\n");
   });
-  const line = code.slice(0, at).split("\n").length;
+  // By the last line that says which it is, where there are more files.
+  const before = code.slice(0, at).split("\n");
+  const told = before.findLastIndex((one) => /^#line \d+/.test(one));
+  const line = before.length - (told < 0 ? 0 : told + 2 - Number(before[told].slice(6).split(" ")[0]));
   return `${top}${code.slice(0, at)}${declared.join("\n")}\n#line ${line} "${file}"\n${code.slice(at)}`;
 };

@@ -35,10 +35,9 @@
 //! what pulls the two wires up, as the chip does.
 //!
 //! Of what is there a few corners are left out: timer 2 on a watch crystal,
-//! the noise canceler of the capture, a converter started by the comparator,
-//! by INT0 or by a capture, reading the temperature of the chip, or turned off
-//! in `PRR` while it is on, an EEPROM write in the mode the chip has not, the
-//! lock bits, the fuses and the signature read by the program, the interrupt of
+//! the noise canceler of the capture, a converter reading the temperature of
+//! the chip, or turned off in `PRR` while it is on, an EEPROM write in the mode
+//! the chip has not, the lock bits written by the program, the interrupt of
 //! SPM, the interrupt vectors moved to the boot section, a sleep that begins in
 //! the middle of a frame or of a byte on a bus; and a serial port that is synchronous, an SPI master, in
 //! multi-processor mode, or turned off in `PRR`. Of I²C: the chip as a slave, called by its own address or by the

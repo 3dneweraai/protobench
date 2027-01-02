@@ -126,7 +126,9 @@ simulated. Each part says how a sketch drives it. tone() plays on a `passive_buz
 tells its note in Hz; a `buzzer` beeps by itself at 5 V. A sketch has 32256 bytes of flash, \
 30720 on the Nano, and 2048 of memory; on the Mega, 253952 and 8192. Plain C is for avr-gcc with avr-libc (<avr/io.h>, \
 <avr/interrupt.h>, <util/delay.h>), with int main(void), the registers of the chip and F_CPU \
-already 16000000UL: it is the smaller of the two. Simulated: the ports, the analog converter, the \
+already 16000000UL: it is the smaller of the two. Either may be of more than one file, in the \
+one text of `code`: each other file comes after a line that names it, `//// file: pitches.h`, \
+and ends where the next begins. Simulated: the ports, the analog converter, the \
 three timers with PWM, the serial port (D0 RX, D1 TX), I2C as a master (A4 SDA, A5 SCL) and SPI \
 as a master (D11 MOSI, D12 MISO, D13 SCK, D10 SS), the EEPROM, the watchdog, the analog \
 comparator, their interrupts and those of pins, and every sleep. Not yet: the chip as a slave on \

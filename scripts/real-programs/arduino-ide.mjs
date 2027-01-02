@@ -15,7 +15,6 @@ const lacks = (path, en, pt) => ide(path, null, null, { gap: { all: { en, pt } }
 
 const noUsb = { all: { en: "needs a chip with USB of its own, such as that of a Leonardo", pt: "precisa de um chip com USB próprio, como o do Leonardo" } };
 const second = { en: "has one serial port, and this one needs two", pt: "só tem uma porta serial, e este precisa de duas" };
-const oneFile = { all: { en: "has a second file beside it, `pitches.h`, and a program here is one file", pt: "tem um segundo arquivo ao lado, `pitches.h`, e aqui um programa é um arquivo só" } };
 
 ide("01.Basics/AnalogReadSerial", knob("A0"), [says("<505 to 518>"), turn("100%"), says("1023"), turn("0%"), says("0")]);
 ide("01.Basics/BareMinimum", nothing, [see({ L: "dark", problems: "none" })], { isQuiet: true });
@@ -35,8 +34,8 @@ ide("02.Digital/StateChangeDetection", button("D2"), [see({ L: "lit" }), { press
   ...[2, 3, 4].flatMap((n) => [wait("100 ms"), { press: "S1", for: "100 ms" }, says(`number of button pushes: ${n}`)]), see({ L: "lit" })]);
 ide("02.Digital/toneKeyboard", all(knob("A0", "P1"), knob("A1", "P2"), knob("A2", "P3"), speaker("D8")),
   [turn("0%", "P2"), turn("0%", "P3"), see({ B1: { sounds: "440 Hz" } }), turn("0%", "P1"), turn("50%", "P2"), see({ B1: { sounds: "494 Hz" } })],
-  { gap: oneFile, ...in_place("knobs in the place of its force sensors", "botões de girar no lugar dos sensores de força") });
-ide("02.Digital/toneMelody", speaker("D8"), [see({ B1: { sounds: "262 Hz" } }), see({ B1: { sounds: "196 Hz" } }), see({ B1: { sounds: "220 Hz" } })], { gap: oneFile });
+  in_place("knobs in the place of its force sensors", "botões de girar no lugar dos sensores de força"));
+ide("02.Digital/toneMelody", speaker("D8"), [see({ B1: { sounds: "262 Hz" } }), see({ B1: { sounds: "196 Hz" } }), see({ B1: { sounds: "220 Hz" } })]);
 ide("02.Digital/toneMultiple", all(speaker("D6", "B1"), speaker("D7", "B2"), speaker("D8", "B3")),
   [see({ B1: { sounds: "440 Hz" } }), see({ B2: { sounds: "494 Hz" } }), see({ B3: { sounds: "523 Hz" } }), see({ B1: { sounds: "440 Hz" } })]);
 ide("02.Digital/tonePitchFollower", all(eye("A0", "E1", 4700), speaker("D9")), [shines("100%"), says("<830 to 855>"), see({ B1: { sounds: "1120 to 1160 Hz" } })]);

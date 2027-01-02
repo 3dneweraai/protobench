@@ -145,7 +145,8 @@ Firmware is an Arduino sketch or plain C, and `build` tells which by what the
 code has. A sketch has `setup()` and `loop()` and no `main()`, or includes
 `<Arduino.h>`. Anything else is C, with `int main(void)` and the registers of
 the chip. The source is kept beside the project, `<name>.ino` for a sketch and
-`<name>.c` for C, and goes to GitHub with it.
+`<name>.c` for C, and goes to GitHub with it. One of more than one file has them
+all in that text: [Programs of more than one file](program-files.md).
 
 A sketch is compiled for the board of the project by arduino-cli, as the Arduino IDE does it,
 with the Arduino core for AVR. The server looks for it in this order:

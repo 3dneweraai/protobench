@@ -10,6 +10,9 @@
 //! few, 4 on an `ATmega328P` and 8 on an `ATmega2560`, the processor stops until
 //! it is done.
 //!
+//! It also makes the next LPM, when that begins within three cycles, read what
+//! is not in the flash: what the chip says it is, or its fuses and lock bits.
+//!
 //! The datasheet does not say how many cycles SPM itself takes: here it is
 //! one. What it leaves undefined stops the run.
 
@@ -31,6 +34,9 @@ const FILL: u8 = SPMEN;
 const ERASE: u8 = PGERS | SPMEN;
 const WRITE: u8 = PGWRT | SPMEN;
 const OPEN: u8 = RWWSRE | SPMEN;
+/// The next LPM reads the signature row, or the fuses and the lock bits.
+const ROW: u8 = SIGRD | SPMEN;
+const BITS: u8 = BLBSET | SPMEN;
 
 /// Cycles SPM has to come within.
 const ARMED: u64 = 4;
@@ -121,17 +127,44 @@ impl<C: Chip> Burner<C> {
         if value & SPMEN == 0 {
             return Ok(());
         }
-        if value & SIGRD != 0 {
-            return Err("the signature read by the program".into());
-        }
-        if value & 0x1f == BLBSET | SPMEN {
-            return Err("the lock bits and the fuses used by the program".into());
-        }
         // Any other mix of them has no effect.
-        if matches!(value & 0x1f, FILL | ERASE | WRITE | OPEN) {
-            (self.asked, self.armed) = (value & 0x1f, when + ARMED);
+        let asked = value & 0x3f;
+        if matches!(asked, FILL | ERASE | WRITE | OPEN | ROW | BITS) {
+            (self.asked, self.armed) = (asked, when + ARMED);
         }
         Ok(())
+    }
+
+    /// Whether an LPM that begins at the cycle `when` reads what is not in the
+    /// flash.
+    pub(crate) fn is_aside(&self, when: u64) -> bool {
+        matches!(self.asked, ROW | BITS) && when < self.armed
+    }
+
+    /// What that LPM reads, with what Z holds, in a chip whose fuses leave
+    /// `boot` bytes for the bootloader: the other fuses are those of the board
+    /// it comes on.
+    pub(crate) fn aside(&mut self, z: usize, boot: usize) -> Result<u8, Unsupported> {
+        let asked = std::mem::take(&mut self.asked);
+        self.armed = 0;
+        match (asked, z) {
+            (ROW, 0 | 2 | 4) => Ok(C::SIGNATURE[z / 2]),
+            (ROW, 1) => Err("the calibration of the chip's own clock read by the program".into()),
+            // Low: a crystal, from the slowest start.
+            (BITS, 0) => Ok(0xff),
+            // The lock bits: SPM cannot write where the bootloader is.
+            (BITS, 1) => Ok(0xcf),
+            // Extended: it resets with less than 2.7 V.
+            (BITS, 2) => Ok(0xfd),
+            // High: written by SPI, and it starts in the bootloader, as long
+            // as the two bits of BOOTSZ say.
+            (BITS, 3) => {
+                let most = (C::FLASH - C::RESIDENT) * 2;
+                let halves = u8::try_from((most / boot).max(1).ilog2()).unwrap_or(3);
+                Ok(0xd8 | halves << 1)
+            }
+            _ => Err("what the datasheet says nothing of, in the signature row".into()),
+        }
     }
 
     /// SPM, over at the cycle `when`, with the address in bytes that Z holds,
@@ -173,6 +206,7 @@ impl<C: Chip> Burner<C> {
                 (self.closed, self.buffer) = (false, C::Page::each(|_| None));
                 Ok(Struck::Opened)
             }
+            BITS => Err("the lock bits written by the program".into()),
             _ => Ok(Struck::Nothing),
         }
     }
@@ -258,18 +292,34 @@ mod tests {
     }
 
     #[test]
+    fn what_is_not_in_the_flash_is_read_within_three_cycles() {
+        let mut burner = burner();
+        assert!(!burner.is_aside(0));
+        let mut read = |asked, z, boot| {
+            burner.write(asked, 10).unwrap();
+            assert!(burner.is_aside(10) && burner.is_aside(13) && !burner.is_aside(14));
+            let read = burner.aside(z, boot);
+            assert!(!burner.is_aside(11));
+            read
+        };
+        assert_eq!(
+            [0, 2, 4].map(|z| read(ROW, z, 512).unwrap()),
+            [0x1e, 0x95, 0x0f]
+        );
+        assert!(read(ROW, 1, 512).is_err() && read(ROW, 14, 512).is_err());
+        // As an Uno is fused, and a Nano.
+        let fuses = [0, 1, 2, 3].map(|z| read(BITS, z, 512).unwrap());
+        assert_eq!(fuses, [0xff, 0xcf, 0xfd, 0xde]);
+        assert_eq!(read(BITS, 3, 2_048), Ok(0xda));
+    }
+
+    #[test]
     fn what_is_not_simulated_is_refused() {
         let mut burner = burner();
-        for (value, what) in [
-            (SPMIE, "the interrupt of a page that was written"),
-            (SIGRD | SPMEN, "the signature read by the program"),
-            (
-                BLBSET | SPMEN,
-                "the lock bits and the fuses used by the program",
-            ),
-        ] {
-            assert_eq!(burner.write(value, 10), Err(what.to_owned()));
-        }
+        let what = "the interrupt of a page that was written";
+        assert_eq!(burner.write(SPMIE, 10), Err(what.to_owned()));
+        burner.write(BITS, 10).unwrap();
+        assert!(burner.strike(1, 0, 11).is_err());
         strike(&mut burner, FILL, 4, 1, 20);
         burner.write(FILL, 30).unwrap();
         assert!(burner.strike(4, 1, 31).is_err());

@@ -77,7 +77,9 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
       console.error(`the compiler of the page knows no board called ${fqbn}`);
       process.exit(1);
     }
-    const { elf, said } = await here().compile(await readFile("sketch/sketch.ino", "utf8"), true, board.define, board.variant);
+    const names = (await readdir("sketch")).filter((name) => name !== "sketch.ino").sort();
+    const others = await Promise.all(names.map(async (name) => [name, await readFile(join("sketch", name), "utf8")]));
+    const { elf, said } = await here().compile(await readFile("sketch/sketch.ino", "utf8"), true, board.define, board.variant, others);
     if (said) console.error(said);
     if (!elf) process.exit(1);
     await mkdir(out, { recursive: true });

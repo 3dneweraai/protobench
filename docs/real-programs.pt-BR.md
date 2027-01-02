@@ -20,20 +20,19 @@ dizem os autores e quem os usa. O que o chip em si faz é
   ali. O programa não sabe.
 
 <!-- told -->
-**Uno: 103 de 126, Nano: 103 de 126, Mega 2560: 106 de 129**
+**Uno: 155 de 190, Nano: 155 de 190, Mega 2560: 158 de 193**
 
-19 dos que rodam têm outra peça no lugar de uma que a bancada não tem, o que se diz em cada um.
+40 dos que rodam têm outra peça no lugar de uma que a bancada não tem, o que se diz em cada um.
 
-4 não fazem nada que se veja: deles só se sabe que compilam, rodam e não causam problema.
+5 não fazem nada que se veja: deles só se sabe que compilam, rodam e não causam problema.
 
 ## Os exemplos do Arduino IDE
 
-[arduino/arduino-examples](https://github.com/arduino/arduino-examples/tree/50b66a3ce1e4e5e69cd96d3af5ca41a3383b311a), CC0-1.0. Uno: 63 de 71, Nano: 63 de 71, Mega 2560: 66 de 74.
+[arduino/arduino-examples](https://github.com/arduino/arduino-examples/tree/50b66a3ce1e4e5e69cd96d3af5ca41a3383b311a), CC0-1.0. Uno: 65 de 71, Nano: 65 de 71, Mega 2560: 68 de 74.
 
 | Programa | Uno | Nano | Mega 2560 |  |
 | --- | --- | --- | --- | --- |
-| [toneKeyboard.ino](https://github.com/arduino/arduino-examples/blob/50b66a3ce1e4e5e69cd96d3af5ca41a3383b311a/examples/02.Digital/toneKeyboard/toneKeyboard.ino) | **não** | **não** | **não** | com botões de girar no lugar dos sensores de força; tem um segundo arquivo ao lado, `pitches.h`, e aqui um programa é um arquivo só |
-| [toneMelody.ino](https://github.com/arduino/arduino-examples/blob/50b66a3ce1e4e5e69cd96d3af5ca41a3383b311a/examples/02.Digital/toneMelody/toneMelody.ino) | **não** | **não** | **não** | tem um segundo arquivo ao lado, `pitches.h`, e aqui um programa é um arquivo só |
+| [toneKeyboard.ino](https://github.com/arduino/arduino-examples/blob/50b66a3ce1e4e5e69cd96d3af5ca41a3383b311a/examples/02.Digital/toneKeyboard/toneKeyboard.ino) | sim | sim | sim | com botões de girar no lugar dos sensores de força |
 | [AnalogWriteMega.ino](https://github.com/arduino/arduino-examples/blob/50b66a3ce1e4e5e69cd96d3af5ca41a3383b311a/examples/03.Analog/AnalogWriteMega/AnalogWriteMega.ino) | não é para ela | não é para ela | sim | é para o Mega, que tem PWM nesses doze pinos |
 | [MultiSerial.ino](https://github.com/arduino/arduino-examples/blob/50b66a3ce1e4e5e69cd96d3af5ca41a3383b311a/examples/04.Communication/MultiSerial/MultiSerial.ino) | não é para ela | não é para ela | sim | só tem uma porta serial, e este precisa de duas |
 | [ReadASCIIString.ino](https://github.com/arduino/arduino-examples/blob/50b66a3ce1e4e5e69cd96d3af5ca41a3383b311a/examples/04.Communication/ReadASCIIString/ReadASCIIString.ino) | sim | sim | sim | com três LEDs no lugar de um de três cores com o positivo em comum |
@@ -58,6 +57,44 @@ dizem os autores e quem os usa. O que o chip em si faz é
 | [p13_TouchSensorLamp.ino](https://github.com/arduino/arduino-examples/blob/50b66a3ce1e4e5e69cd96d3af5ca41a3383b311a/examples/10.StarterKit_BasicKit/p13_TouchSensorLamp/p13_TouchSensorLamp.ino) | **não** | **não** | **não** | a biblioteca dele, CapacitiveSensor, não está entre as da bancada |
 | [p15_HackingButtons.ino](https://github.com/arduino/arduino-examples/blob/50b66a3ce1e4e5e69cd96d3af5ca41a3383b311a/examples/10.StarterKit_BasicKit/p15_HackingButtons/p15_HackingButtons.ino) | sim | sim | sim | com um LED no lugar do que há dentro do optoacoplador |
 | [ArduinoISP.ino](https://github.com/arduino/arduino-examples/blob/50b66a3ce1e4e5e69cd96d3af5ca41a3383b311a/examples/11.ArduinoISP/ArduinoISP/ArduinoISP.ino) | **não** | **não** | **não** | a bancada não tem um segundo chip para ser gravado |
+
+## FastLED
+
+[FastLED/FastLED](https://github.com/FastLED/FastLED/tree/de02bc1829df15a13babe88f457e2316fb3e2e39), MIT. Uno: 23 de 27, Nano: 23 de 27, Mega 2560: 23 de 27.
+
+| Programa | Uno | Nano | Mega 2560 |  |
+| --- | --- | --- | --- | --- |
+| [Apa102HD.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/Apa102HD/Apa102HD.ino) | **não** | **não** | **não** | a bancada não tem luzes com fio de relógio, como as APA102 |
+| [Apa102HDOverride.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/Apa102HDOverride/Apa102HDOverride.ino) | **não** | **não** | **não** | a bancada não tem luzes com fio de relógio, como as APA102 |
+| [1653_S3_Apa102_Hardware_Pins.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/_bugs/1653_S3_Apa102_Hardware_Pins/1653_S3_Apa102_Hardware_Pins.ino) | não é para ela | não é para ela | não é para ela | é para um ESP32-S3 |
+| [ColorPalette.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/ColorPalette/ColorPalette.ino) | sim | sim | sim | com oito luzes no lugar de 50 |
+| [ColorTemperature.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/ColorTemperature/ColorTemperature.ino) | sim | sim | sim | com oito luzes no lugar de 60 |
+| [Cylon.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/Cylon/Cylon.ino) | sim | sim | sim | com oito luzes no lugar de 64 |
+| [DemoReel100.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/DemoReel100/DemoReel100.ino) | sim | sim | sim | com oito luzes no lugar de 64 |
+| [Esp32Rmt51.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/Esp32Rmt51/Esp32Rmt51.ino) | não é para ela | não é para ela | não é para ela | é para um ESP32 |
+| [EspI2SDemo.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/EspI2SDemo/EspI2SDemo.ino) | não é para ela | não é para ela | não é para ela | é para um ESP32 |
+| [Fire2012.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/Fire2012/Fire2012.ino) | sim | sim | sim | com oito luzes no lugar de 30 |
+| [Fire2012WithPalette.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/Fire2012WithPalette/Fire2012WithPalette.ino) | sim | sim | sim | com oito luzes no lugar de 30 |
+| [FirstLight.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/FirstLight/FirstLight.ino) | sim | sim | sim | com oito luzes no lugar de 60 |
+| [ArrayOfLedArrays.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/Multiple/ArrayOfLedArrays/ArrayOfLedArrays.ino) | sim | sim | sim | com oito luzes no lugar de 60 |
+| [MirroringSample.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/Multiple/MirroringSample/MirroringSample.ino) | sim | sim | sim | com oito luzes no lugar de 60 |
+| [MultiArrays.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/Multiple/MultiArrays/MultiArrays.ino) | sim | sim | sim | com oito luzes no lugar de 60 |
+| [MultipleStripsInOneArray.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/Multiple/MultipleStripsInOneArray/MultipleStripsInOneArray.ino) | sim | sim | sim | com oito luzes no lugar de 60 |
+| [OctoWS2811Demo.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/Multiple/OctoWS2811Demo/OctoWS2811Demo.ino) | não é para ela | não é para ela | não é para ela | é para um Teensy |
+| [OctoWS2811.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/OctoWS2811/OctoWS2811.ino) | não é para ela | não é para ela | não é para ela | é para um Teensy |
+| [PJRCSpectrumAnalyzer.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/Ports/PJRCSpectrumAnalyzer/PJRCSpectrumAnalyzer.ino) | não é para ela | não é para ela | não é para ela | é para um Teensy |
+| [SmartMatrix.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/SmartMatrix/SmartMatrix.ino) | não é para ela | não é para ela | não é para ela | é para um Teensy |
+| [ParallelOutputDemo.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/Multiple/ParallelOutputDemo/ParallelOutputDemo.ino) | não é para ela | não é para ela | não é para ela | é para um Arduino Due ou um Teensy |
+| [Noise.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/Noise/Noise.ino) | sim | sim | sim | com oito luzes no lugar de 256 |
+| [NoisePlayground.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/NoisePlayground/NoisePlayground.ino) | sim | sim | sim | com oito luzes no lugar de 256 |
+| [NoisePlusPalette.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/NoisePlusPalette/NoisePlusPalette.ino) | sim | sim | sim | com oito luzes no lugar de 256 |
+| [Pacifica.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/Pacifica/Pacifica.ino) | sim | sim | sim | com oito luzes no lugar de 60 |
+| [Pride2015.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/Pride2015/Pride2015.ino) | sim | sim | sim | com oito luzes no lugar de 200 |
+| [RGBSetDemo.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/RGBSetDemo/RGBSetDemo.ino) | sim | sim | sim | com oito luzes no lugar de 40 |
+| [RGBWEmulated.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/RGBWEmulated/RGBWEmulated.ino) | **não** | **não** | **não** | a bancada não tem luzes com branco próprio |
+| [RGBW.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/RGBW/RGBW.ino) | **não** | **não** | **não** | a bancada não tem luzes com branco próprio |
+| [TwinkleFox.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/TwinkleFox/TwinkleFox.ino) | sim | sim | sim | com oito luzes no lugar de 100 |
+| [XYMatrix.ino](https://github.com/FastLED/FastLED/blob/de02bc1829df15a13babe88f457e2316fb3e2e39/examples/XYMatrix/XYMatrix.ino) | sim | sim | sim | com oito luzes no lugar de 256 |
 
 ## EEPROM, SoftwareSerial, SPI, Wire
 
@@ -140,6 +177,43 @@ dizem os autores e quem os usa. O que o chip em si faz é
 | [ssd1306_128x64_i2c.ino](https://github.com/adafruit/Adafruit_SSD1306/blob/67dee7c809a9b1442362f1ba331cf4105e222526/examples/ssd1306_128x64_i2c/ssd1306_128x64_i2c.ino) | **não** | **não** | **não** | pede um OLED no endereço 0x3D, e o da bancada fica no 0x3C |
 | [ssd1306_128x64_spi.ino](https://github.com/adafruit/Adafruit_SSD1306/blob/67dee7c809a9b1442362f1ba331cf4105e222526/examples/ssd1306_128x64_spi/ssd1306_128x64_spi.ino) | **não** | **não** | **não** | o OLED da bancada é de I²C |
 | [ssd1306_64x32_i2c.ino](https://github.com/adafruit/Adafruit_SSD1306/blob/67dee7c809a9b1442362f1ba331cf4105e222526/examples/ssd1306_64x32_i2c/ssd1306_64x32_i2c.ino) | **não** | **não** | **não** | a bancada não tem OLED de 64 × 32 |
+
+## Stepper
+
+[arduino-libraries/Stepper](https://github.com/arduino-libraries/Stepper/tree/cee62bb4de4519f05b68f2a5732cd20e2f324568), LGPL-2.1. Uno: 4 de 4, Nano: 4 de 4, Mega 2560: 4 de 4.
+
+## AccelStepper
+
+[waspinator/AccelStepper](https://github.com/waspinator/AccelStepper/tree/1255ab56820746137aba3d5d788f5d0b9baf6d4a), GPL-3.0. Uno: 10 de 13, Nano: 10 de 13, Mega 2560: 10 de 13.
+
+| Programa | Uno | Nano | Mega 2560 |  |
+| --- | --- | --- | --- | --- |
+| [AFMotor_ConstantSpeed.pde](https://github.com/waspinator/AccelStepper/blob/1255ab56820746137aba3d5d788f5d0b9baf6d4a/examples/AFMotor_ConstantSpeed/AFMotor_ConstantSpeed.pde) | **não** | **não** | **não** | pede a biblioteca AFMotor, de um shield que a bancada não tem |
+| [AFMotor_MultiStepper.pde](https://github.com/waspinator/AccelStepper/blob/1255ab56820746137aba3d5d788f5d0b9baf6d4a/examples/AFMotor_MultiStepper/AFMotor_MultiStepper.pde) | **não** | **não** | **não** | pede a biblioteca AFMotor, de um shield que a bancada não tem |
+| [MotorShield.pde](https://github.com/waspinator/AccelStepper/blob/1255ab56820746137aba3d5d788f5d0b9baf6d4a/examples/MotorShield/MotorShield.pde) | **não** | **não** | **não** | pede o shield de motores da Adafruit, com um motor de três fios |
+| [MultipleSteppers.pde](https://github.com/waspinator/AccelStepper/blob/1255ab56820746137aba3d5d788f5d0b9baf6d4a/examples/MultipleSteppers/MultipleSteppers.pde) | sim | sim | sim | com dois dos três motores: o terceiro é de dois fios só |
+
+## RTClib
+
+[adafruit/RTClib](https://github.com/adafruit/RTClib/tree/5298434167b770c4602661d682e3b340d565073f), MIT. Uno: 9 de 14, Nano: 9 de 14, Mega 2560: 9 de 14.
+
+| Programa | Uno | Nano | Mega 2560 |  |
+| --- | --- | --- | --- | --- |
+| [customWire_DS3231onSAMD21.ino](https://github.com/adafruit/RTClib/blob/5298434167b770c4602661d682e3b340d565073f/examples/customWire_DS3231onSAMD21/customWire_DS3231onSAMD21.ino) | não é para ela | não é para ela | não é para ela | é para outro chip, o SAMD21 |
+| [interrupts1Hz.ino](https://github.com/adafruit/RTClib/blob/5298434167b770c4602661d682e3b340d565073f/examples/interrupts1Hz/interrupts1Hz.ino) | **não** | **não** | **não** | a bancada não tem o PCF8523 |
+| [pcf8523Countdown.ino](https://github.com/adafruit/RTClib/blob/5298434167b770c4602661d682e3b340d565073f/examples/pcf8523Countdown/pcf8523Countdown.ino) | **não** | **não** | **não** | a bancada não tem o PCF8523 |
+| [pcf8523.ino](https://github.com/adafruit/RTClib/blob/5298434167b770c4602661d682e3b340d565073f/examples/pcf8523/pcf8523.ino) | **não** | **não** | **não** | a bancada não tem o PCF8523 |
+| [pcf8563_interrupt.ino](https://github.com/adafruit/RTClib/blob/5298434167b770c4602661d682e3b340d565073f/examples/pcf8563_interrupt/pcf8563_interrupt.ino) | **não** | **não** | **não** | a bancada não tem o PCF8563 |
+| [pcf8563.ino](https://github.com/adafruit/RTClib/blob/5298434167b770c4602661d682e3b340d565073f/examples/pcf8563/pcf8563.ino) | **não** | **não** | **não** | a bancada não tem o PCF8563 |
+
+## Adafruit MPU6050
+
+[adafruit/Adafruit_MPU6050](https://github.com/adafruit/Adafruit_MPU6050/tree/502a7caccda630a151dfb03ecbdd4b8452809ef7), BSD-3-Clause. Uno: 4 de 6, Nano: 4 de 6, Mega 2560: 4 de 6.
+
+| Programa | Uno | Nano | Mega 2560 |  |
+| --- | --- | --- | --- | --- |
+| [MPU6050_oled.ino](https://github.com/adafruit/Adafruit_MPU6050/blob/502a7caccda630a151dfb03ecbdd4b8452809ef7/examples/MPU6050_oled/MPU6050_oled.ino) | **não** | **não** | **não** | a bancada não tem OLED de 128 × 32 |
+| [sleep_demo.ino](https://github.com/adafruit/Adafruit_MPU6050/blob/502a7caccda630a151dfb03ecbdd4b8452809ef7/examples/sleep_demo/sleep_demo.ino) | **não** | **não** | **não** | pede para o sensor dormir e acordar sozinho, o que ele faz a partir da próxima versão das peças |
 <!-- /told -->
 
 ## Para experimentar

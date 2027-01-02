@@ -131,6 +131,8 @@ pub(crate) struct Cpu<C: Chip> {
     /// The word any reset starts at: the bootloader's, if it was told there
     /// is one.
     first: usize,
+    /// Where the boot section starts, in words, as the fuses say.
+    section: usize,
     pub(crate) data: Box<C::Data>,
     pub(crate) sreg: u8,
     pub(crate) sp: u16,
@@ -217,7 +219,7 @@ kept!(struct Cpu {
 } many {
     data, ports, pins, timers, caught, uarts, rose, fell,
 } leaves {
-    flash, ops, countdowns, given, first, stops, passed, paused, diary,
+    flash, ops, countdowns, given, first, section, stops, passed, paused, diary,
     #[cfg(test)] is_slow,
 });
 
@@ -282,6 +284,7 @@ impl<C: Chip> Cpu<C> {
             given: None,
             burner: Burner::new(16_000_000),
             first: 0,
+            section: C::BOOT,
             countdowns: countdowns(&ops),
             ops,
             data: Box::new(C::Data::each(|_| 0)),
@@ -345,14 +348,14 @@ impl<C: Chip> Cpu<C> {
     /// program, which has not begun. The section is this many bytes of the end
     /// of the flash, as the fuses say.
     pub(crate) fn boot(&mut self, bytes: usize) {
-        let first = C::FLASH - bytes / 2;
-        (self.first, self.pc) = (first, first);
+        self.keep_for_boot(bytes);
+        (self.first, self.pc) = (self.section, self.section);
     }
 
-    /// Where the boot section starts, in words: as the board comes, unless it
-    /// was told.
-    fn boot_section(&self) -> usize {
-        if self.first == 0 { C::BOOT } else { self.first }
+    /// The boot section is this many bytes of the end of the flash, as the
+    /// fuses say, whatever is in it.
+    pub(crate) fn keep_for_boot(&mut self, bytes: usize) {
+        self.section = C::FLASH - bytes / 2;
     }
 
     /// Power comes on: nothing is left of what was before, the EEPROM is as it
@@ -840,6 +843,8 @@ impl<C: Chip> Cpu<C> {
     fn is_triggered(&self) -> bool {
         match self.converter.source() {
             Some(Source::Timer(n, flag)) => self.timers[n].is_up(flag, self.when),
+            Some(Source::Comparator) => self.comparator.is_up(self.when),
+            Some(Source::Outside) => self.outside & 1 != 0,
             Some(Source::Free) => self.converter.is_flagged(),
             None => false,
         }
@@ -859,6 +864,7 @@ impl<C: Chip> Cpu<C> {
         // Its output may be what catches the count of timer 1.
         let captures = self.comparator.captures();
         if captures && let Some(count) = self.timers[1].caught(rising, cycle) {
+            self.capture(1, cycle);
             self.timers[1].catch(count);
         }
         // Most of the time nothing listens to it.
@@ -867,6 +873,21 @@ impl<C: Chip> Cpu<C> {
         }
         self.stale = true;
         true
+    }
+
+    /// A timer catches its count at `cycle`, which may start the converter.
+    fn capture(&mut self, n: usize, cycle: u64) {
+        if self.converter.source() == Some(Source::Timer(n, ICF))
+            && !self.timers[n].is_up(ICF, cycle)
+        {
+            self.trip(cycle);
+        }
+    }
+
+    /// The flag that starts the converter went up at `cycle`, by a pin.
+    fn trip(&mut self, cycle: u64) {
+        self.converter.run_to(cycle, &self.analog);
+        self.converter.start(cycle);
     }
 
     /// The voltage on a pin changed, at `cycle`: only on one the converter or
@@ -959,6 +980,16 @@ impl<C: Chip> Cpu<C> {
         self.data[usize::from(EICR) + n / 4] >> (2 * (n % 4)) & 3
     }
 
+    /// Whether an external interrupt asks when its pin goes up, or down.
+    fn hears(&self, n: usize, rising: bool) -> bool {
+        match self.sense(n) {
+            0 => false,
+            1 => true,
+            2 => !rising,
+            _ => rising,
+        }
+    }
+
     /// Whether an external interrupt asks at the level of its pin, and does.
     fn is_low(&self, n: usize) -> bool {
         let (port, bit) = C::OUTSIDE[n];
@@ -1015,8 +1046,8 @@ impl<C: Chip> Cpu<C> {
     /// the watchdog resets the chip.
     pub(crate) fn refresh(&mut self) {
         self.stale = false;
-        if let Some(Source::Timer(n, flag)) = self.converter.source() {
-            self.expect(n, flag);
+        if let Some(source) = self.converter.source() {
+            self.expect(source);
         }
         self.bite = self.watchdog.bites();
         let asks = if self.depth == IDLE {
@@ -1072,10 +1103,18 @@ impl<C: Chip> Cpu<C> {
 
     /// Tells the converter when the flag that starts it next goes up.
     #[cold]
-    fn expect(&mut self, n: usize, flag: u8) {
+    fn expect(&mut self, source: Source) {
         self.converter.run_to(self.cycles, &self.analog);
-        let rises = self.timers[n].rises(flag).unwrap_or(u64::MAX);
-        self.converter.expect(rises);
+        let rises = match source {
+            Source::Timer(n, flag) => self.timers[n].rises(flag),
+            Source::Comparator => {
+                self.comparator.run_to(self.cycles);
+                self.comparator.rises()
+            }
+            // By itself, or by a pin, which no one knows when moves.
+            Source::Free | Source::Outside => return,
+        };
+        self.converter.expect(rises.unwrap_or(u64::MAX));
     }
 
     /// Whether the next thing it does is to go into an interrupt.
@@ -1262,6 +1301,14 @@ impl<C: Chip> Cpu<C> {
                 self.stale = true;
             }
         }
+        if self.converter.source() == Some(Source::Outside)
+            && C::OUTSIDE[0] == (port, bit)
+            && !deep
+            && self.outside & 1 == 0
+            && self.hears(0, rising)
+        {
+            self.trip(cycle);
+        }
         for (n, reach) in C::TIMERS.all().iter().enumerate() {
             // A timer catches its count here, unless the comparator took
             // that place, as it may of timer 1.
@@ -1270,6 +1317,7 @@ impl<C: Chip> Cpu<C> {
                 && !(n == 1 && self.comparator.captures())
                 && let Some(count) = self.timers[n].caught(rising, cycle)
             {
+                self.capture(n, cycle);
                 self.caught[n] = Some(count);
             }
             // Or counts the edges, when told to.
@@ -1363,12 +1411,7 @@ impl<C: Chip> Cpu<C> {
                 }
                 let moved = |pins: &C::Ports<u8>| pins[port] >> bit & 1 == 1;
                 let (rose, fell) = (moved(&self.rose), moved(&self.fell));
-                let asks = match self.sense(n) {
-                    0 => false,
-                    1 => rose || fell,
-                    2 => fell,
-                    _ => rose,
-                };
+                let asks = rose && self.hears(n, true) || fell && self.hears(n, false);
                 self.outside |= u8::from(asks) << n;
             }
         }
@@ -1801,9 +1844,10 @@ impl<C: Chip> Cpu<C> {
         }
     }
 
-    /// Whether part of the flash is shut, because of a page that was written.
-    pub(crate) fn is_closed(&self) -> bool {
-        self.burner.is_closed()
+    /// Whether an LPM that begins at the cycle `when` may read anything but
+    /// what is in the flash.
+    pub(crate) fn is_apart(&self, when: u64) -> bool {
+        self.burner.is_closed() || self.burner.is_aside(when)
     }
 
     /// Whether the word `at` cannot be run nor read, because of a page that
@@ -1815,10 +1859,10 @@ impl<C: Chip> Cpu<C> {
     /// SPM: the program writes to its own flash.
     #[cold]
     fn burn(&mut self) -> Result<(), Unsupported> {
-        if self.pc < self.boot_section() {
+        if self.pc < self.section {
             return Err(format!(
                 "SPM outside the last {} bytes of the flash, where the chip of {} ignores it",
-                (C::FLASH - self.boot_section()) * 2,
+                (C::FLASH - self.section) * 2,
                 C::BOARD
             ));
         }
@@ -1930,6 +1974,14 @@ impl<C: Chip> Cpu<C> {
                 }
             }
             Op::Spm => self.burn()?,
+            Op::Lpm { d, after, far } if self.burner.is_aside(self.cycles) => {
+                let boot = (C::FLASH - self.section) * 2;
+                let value = self.burner.aside(self.aimed(far), boot)?;
+                self.set(d, value);
+                if after {
+                    self.set_pair(30, self.pair(30).wrapping_add(1));
+                }
+            }
             Op::Lpm { far, .. } if self.is_shut(self.aimed(far) / 2 % C::FLASH) => {
                 return Err(
                     "a read of the flash it wrote to and did not open again (RWWSRE)".into(),

@@ -1692,24 +1692,6 @@
           "worst": 0.0
         },
         {
-          "name": "a conversion started by the comparator",
-          "compared": 1,
-          "matched": 1,
-          "worst": 0.0
-        },
-        {
-          "name": "a conversion started by INT0",
-          "compared": 1,
-          "matched": 1,
-          "worst": 0.0
-        },
-        {
-          "name": "a conversion started by a capture",
-          "compared": 1,
-          "matched": 1,
-          "worst": 0.0
-        },
-        {
           "name": "the temperature of the chip",
           "compared": 1,
           "matched": 1,

@@ -39,3 +39,31 @@ export const type = (text) => ({ type: text });
 export const inTurn = (...pins) => pins.map((pin, n) => see({ [`D${pin}`]: "lit", ...(n && { [`D${pins[n - 1]}`]: "dark" }) }, "250 ms"));
 
 export const in_place = (en, pt) => ({ stands: { en: `with ${en}`, pt: `com ${pt}` } });
+
+export const [SDA, SCL] = [(board) => (board === "mega" ? "D20" : "A4"), (board) => (board === "mega" ? "D21" : "A5")];
+/// A part on the two wires of I²C, which are others on a Mega.
+export const wired = (kind, id = "U1") => (board) => ({ parts: [{ id, kind }], nets: [["GND", `${id}.GND`], ["5V", `${id}.VCC`], [SDA(board), `${id}.SDA`], [SCL(board), `${id}.SCL`]] });
+
+/// A strip of eight lights, behind the resistor its makers ask for.
+export const strip = (pin, id = "L1") => ({ parts: [{ id, kind: "ws2812" }, { id: `R${id}`, kind: "resistor", ohms: 470 }], nets: [["5V", `${id}.VCC`], ["GND", `${id}.GND`], [pin, `R${id}.1`], [`R${id}.2`, `${id}.DIN`]] });
+export const eight = (n) => in_place(`eight lights in the place of ${n}`, `oito luzes no lugar de ${n}`);
+/// So many of the eight in a color, and the others dark.
+export const shine = (color, within, lit = 8) => see({ L1: { colors: Array.from({ length: 8 }, (_, n) => (n < lit ? color : "off")) } }, within);
+
+/// Lists of the examples of libraries, and what begins one of them.
+export const shelf = () => {
+  const lists = [];
+  /// A list, and what adds to it: one program, by the folder it is in.
+  const library = (id, name, address, commit, license, { end = "ino", under = "examples" } = {}) => {
+    const programs = [];
+    lists.push({ id, name: { en: name, pt: name }, address, commit, license, programs });
+    const add = (path, circuit, sees, more = {}) => {
+      const last = path.split("/").at(-1);
+      programs.push({ id: path.replaceAll("/", "-"), path: `${path.includes("/examples/") ? path : `${under}/${path}`}/${last}.${end}`, circuit, sees, ...more });
+    };
+    add.lacks = (path, en, pt) => add(path, null, null, { gap: { all: { en, pt } } });
+    add.not = (path, en, pt) => add(path, null, null, { not: { all: { en, pt } } });
+    return add;
+  };
+  return { lists, library };
+};

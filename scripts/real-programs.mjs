@@ -92,10 +92,14 @@ const tried = async (tools, one, board, sources, from) => {
   await mkdir(folder, { recursive: true });
   const path = join(folder, `${name}.json`);
   const { parts, nets, generators } = typeof one.circuit === "function" ? one.circuit(board) : one.circuit;
-  // The bench takes one file. A sketch of more is told as one that does not run.
-  const beside = (await readdir(dirname(file))).filter((other) => /\.(ino|h|hpp|c|cpp|S)$/.test(other) && other !== basename(file));
+  // The other tabs of a sketch go after it, as docs/program-files.md says.
+  const beside = (await readdir(dirname(file))).filter((other) => /\.(ino|h|hpp|c|cpp)$/.test(other) && other !== basename(file)).sort();
+  const code = async () => {
+    const [main, ...others] = await Promise.all([file, ...beside.map((other) => join(dirname(file), other))].map((one) => readFile(one, "utf8")));
+    return [main, ...others.map((body, n) => `//// file: ${beside[n]}\n${body}`)].join("\n");
+  };
   try {
-    const asked = { path, name, board, parts, nets, code: isBlank ? BLANK : await readFile(file, "utf8") };
+    const asked = { path, name, board, parts, nets, code: isBlank ? BLANK : await code() };
     await tools.call("build", asked).catch((error) => {
       // What has no room on the breadboard goes on the desk, as anyone does.
       if (!error.message.startsWith("no room left")) throw error;
@@ -108,7 +112,7 @@ const tried = async (tools, one, board, sources, from) => {
     const { status, stdout, stderr } = spawnSync(program, ["test", path, "--no-build"], { encoding: "utf8" });
     return status === 0 && /^1 passed, 0 failed/m.test(stdout) ? null : stdout + stderr;
   } catch (error) {
-    return `${error.message}${beside.length ? `\n(with ${beside.join(", ")} beside it)` : ""}`;
+    return error.message;
   }
 };
 
