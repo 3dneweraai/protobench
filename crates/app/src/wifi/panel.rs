@@ -707,7 +707,7 @@ fn draw(
         } => {
             let send = theme::chip(ui, text, true, None);
             let said = (name.clone(), value.clone());
-            send.clicked().then(|| Goes::Send(*form, said))
+            send.clicked().then_some(Goes::Send(*form, said))
         }
     }
 }
