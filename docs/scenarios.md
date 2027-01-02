@@ -143,6 +143,8 @@ asterisk. A line that was found is not found again by the next `prints`.
 - A current and a voltage are as a meter shows them: the average of the last
   100 ms, and never of what came before the last thing that was done. `peak` is
   the most there was since then, with every pulse in it.
+- The current of a supply is what it gives, and that of a chip what it takes in,
+  with what its outputs give.
 - A blink takes three times of coming on to be one.
 - A pin is `high` or `low` when it was so for all of the last millisecond.
 

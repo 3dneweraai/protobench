@@ -3,9 +3,9 @@ mod rewind;
 use std::{any::Any, fmt};
 
 use protobench_contracts::{
-    Ampere, Change, Circuit, Coulomb, Drive, Element, ElementId, Engine, EngineError, Input, Joule,
-    Netlist, NodeId, Ohm, Output, PinId, PortId, Span, Stop, Time, TransistorModel, Unfit, Volt,
-    Watt,
+    Ampere, Change, Circuit, Coulomb, Drive, Element, ElementId, Engine, EngineError, FieldModel,
+    Input, Joule, Netlist, NodeId, Ohm, Output, PinId, PortId, Span, Stop, Time, TransistorModel,
+    Unfit, Volt, Watt,
 };
 
 use crate::{
@@ -375,6 +375,25 @@ impl Bench {
         self.part(element, collector, emitter)
     }
 
+    /// Puts a field-effect transistor between three nets: drain, gate and
+    /// source. Its current and voltage are those from drain to source.
+    pub fn field(
+        &mut self,
+        model: FieldModel,
+        [drain, gate, source]: [NetId; 3],
+    ) -> Result<PartId, BenchError> {
+        if gate.0 >= self.nets.len() {
+            return Err(BenchError::UnknownPin);
+        }
+        let element = Element::Field {
+            drain: NodeId(0),
+            gate: node(gate.0),
+            source: NodeId(0),
+            model,
+        };
+        self.part(element, drain, source)
+    }
+
     /// Changes a resistor now: a finger on a button, a knob turned.
     pub fn set_resistance(&mut self, part: PartId, to: Ohm) -> Result<(), BenchError> {
         let element = &mut self
@@ -502,7 +521,9 @@ impl Bench {
         for what in &self.watches[id].what {
             let node = match *what {
                 Watched::Part(part) => self.parts.get(part.0).map(|p| p.element.nodes().0),
-                Watched::Pin(engine, pin) => self.pin(engine, pin).map(|p| p.node),
+                Watched::Pin(engine, pin)
+                | Watched::Gives(engine, pin)
+                | Watched::Takes(engine, pin) => self.pin(engine, pin).map(|p| p.node),
                 Watched::Net(net) => (net.0 < self.nets.len()).then(|| node(net.0)),
             };
             let Some(node) = node else { continue };
@@ -1023,6 +1044,12 @@ fn between(element: Element, from: NodeId, to: NodeId) -> Element {
             collector: from,
             base,
             emitter: to,
+            model,
+        },
+        Element::Field { gate, model, .. } => Element::Field {
+            drain: from,
+            gate,
+            source: to,
             model,
         },
         other => other,
