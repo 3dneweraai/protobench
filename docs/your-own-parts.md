@@ -23,6 +23,9 @@ The first makes a library that works, with the touch sensor in it. The second
 opens the window with the sensor on a breadboard. Press the sensor, put the
 finger on it in the panel, and the light of the board comes on.
 
+The first time, the window asks for your GitHub, as it does to build anything.
+The project of a trial stays on your computer: nothing of it is published.
+
 What is in the folder:
 
 | | |
