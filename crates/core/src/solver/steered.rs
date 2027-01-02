@@ -4,7 +4,7 @@
 //! Its aim is a straight line of the voltages around it, held between how near
 //! it gets to each side and how fast it goes; what it gives is a straight line
 //! of how far the leg is from that, held between nothing and the most it can.
-//! So at each place it is on a straight piece, and Newton goes from a piece to
+//! So at each place it is on a straight piece, and all go along from a piece to
 //! the one beside it, never over one: with an amplifier of a hundred thousand
 //! times, whose whole range is fifty microvolts at its input, one that jumps
 //! from end to end goes back and forth for ever.
@@ -16,6 +16,8 @@ use crate::math::exp;
 
 /// Less than this over an end is still on it, in volts and in amperes.
 const EDGE: f64 = 1e-9;
+/// How many times it goes twice as far to find where a piece ends.
+const FARTHEST: usize = 60;
 
 /// How a leg goes to its aim while the rest is solved.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -273,40 +275,117 @@ impl Leg {
             takes: (-gives).clamp(0.0, down),
         }
     }
+}
 
-    /// The piece to try next, on the way from one to another.
-    pub(super) fn toward(&self, on: On, to: On) -> On {
-        let is_none = |flow: i8| match flow {
-            0 => true,
-            1 => !Self::has(self.high),
-            -1 => !Self::has(self.low),
-            _ => false,
-        };
-        let way = (to.flow - on.flow).signum();
-        let mut flow = on.flow + way;
-        // To let go is beside to give a little, and not beside to give it all.
-        let (is_loose, lets_go) = (on.end.abs() == 2, to.end.abs() == 2);
-        if on.flow == 0 || to.flow == 0 {
-            flow = to.flow;
-        } else if is_loose != lets_go {
-            let little = if is_loose { to.flow } else { on.flow }.signum();
-            let is_far = if is_loose { to.flow } else { on.flow }.abs() == 2;
-            if is_far && !is_none(little) {
-                return On {
-                    speed: on.speed,
-                    end: if is_loose { to.end } else { on.end },
-                    flow: little,
-                };
+/// All the legs of a piece of circuit, and the row each node is in.
+pub(super) struct Walk<'a> {
+    pub(super) laws: &'a [(usize, Leg, Law)],
+    pub(super) row_of: &'a [usize],
+}
+
+impl Walk<'_> {
+    fn find<'a>(&'a self, all: &'a [f64]) -> impl Iterator<Item = (usize, &'a Leg, Found)> {
+        self.laws.iter().map(|(element, leg, law)| {
+            let volts = |node: NodeId| all[self.row_of[node.0 as usize]];
+            (*element, leg, leg.find(volts, law))
+        })
+    }
+
+    /// Whether one of them is on another piece than the one it is taken to be
+    /// on.
+    fn leaves(&self, all: &[f64], kept: &[[f64; 2]]) -> bool {
+        let mut found = self.find(all);
+        found.any(|(element, _, found)| found.on != On::of(kept[element][0]))
+    }
+
+    fn put(&self, all: &[f64], kept: &mut [[f64; 2]]) {
+        for (element, _, found) in self.find(all) {
+            kept[element] = [found.on.kept(), found.aim];
+        }
+    }
+
+    /// Goes from `at`, where all of them are on the pieces they are kept on,
+    /// in a straight line to what comes of those, and stops where the first of
+    /// them leaves its own: there it takes the next one, and no other does.
+    /// Nothing is skipped, so it cannot go around, and where the whole is
+    /// turned, as in the middle of what feeds itself, the way out of it is
+    /// back. That is how Katzenelson went through circuits of straight pieces.
+    ///
+    /// `at` is empty before the first of them, which goes there at once. It is
+    /// left at where it stopped, and so is `solution`. Whether it is not there
+    /// yet.
+    pub(super) fn go(
+        &self,
+        at: &mut Vec<f64>,
+        solution: &mut [f64],
+        kept: &mut [[f64; 2]],
+        is_turned: bool,
+    ) -> bool {
+        let is_off = self.leaves(solution, kept);
+        if at.is_empty() {
+            if is_turned && !is_off {
+                // It is held in the middle only as a pencil is on its tip, and
+                // falls to a side. One that takes its time does so by itself.
+                let mut found = self.find(solution);
+                let tips = found.find(|(_, leg, found)| !leg.is_slow() && found.on.end == 0);
+                if let Some((element, leg, found)) = tips {
+                    let end = if Leg::has(leg.high) { 1 } else { -1 };
+                    let flow = end;
+                    let on = On {
+                        end,
+                        flow,
+                        ..found.on
+                    };
+                    kept[element][0] = on.kept();
+                    return true;
+                }
             }
-            flow = to.flow;
+            self.put(solution, kept);
+            at.extend_from_slice(solution);
+            return is_off;
         }
-        while flow != to.flow && is_none(flow) {
-            flow += way;
+        let along = |far: f64, all: &mut Vec<f64>| {
+            all.clear();
+            let pairs = at.iter().zip(&*solution);
+            all.extend(pairs.map(|(from, to)| from + far * (to - from)));
+        };
+        let mut all = Vec::new();
+        let way = if is_turned { -1.0 } else { 1.0 };
+        let mut far = 1.0;
+        let mut ends = is_off;
+        if is_turned {
+            ends = false;
+            for _ in 0..FARTHEST {
+                along(way * far, &mut all);
+                ends = self.leaves(&all, kept);
+                if ends {
+                    break;
+                }
+                far *= 2.0;
+            }
         }
-        On {
-            speed: on.speed + (to.speed - on.speed).signum(),
-            end: if on.end * to.end < 0 { 0 } else { to.end },
-            flow,
+        if !ends {
+            self.put(solution, kept);
+            at.copy_from_slice(solution);
+            return is_off;
         }
+        let mut near = 0.0;
+        loop {
+            let middle = f64::midpoint(near, far);
+            if middle <= near || middle >= far {
+                break;
+            }
+            along(way * middle, &mut all);
+            if self.leaves(&all, kept) {
+                far = middle;
+            } else {
+                near = middle;
+            }
+        }
+        along(way * far, &mut all);
+        self.put(&all, kept);
+        solution.copy_from_slice(&all);
+        at.copy_from_slice(&all);
+        true
     }
 }

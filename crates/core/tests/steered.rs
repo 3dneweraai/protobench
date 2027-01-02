@@ -629,6 +629,94 @@ fn what_follows_something_slow_costs_what_it_always_did() {
     assert!(run.events < 600, "{} steps for 20 turns", run.events);
 }
 
+/// It only takes, from `out` to the ground, at once and up to `most`.
+fn taker(out: u32, of: [u32; 2], volts: f64, gain: f64, drop: f64, most: f64) -> Element {
+    Element::Steered {
+        out: NodeId(out),
+        high: None,
+        low: Some(Side {
+            node: NodeId(0),
+            drop: Volt(drop),
+            most: Ampere(most),
+        }),
+        steering: Steering {
+            from: NodeId(0),
+            of: Some(of.map(NodeId)),
+            volts: Volt(volts),
+            gain,
+            hertz: f64::INFINITY,
+            slew: f64::INFINITY,
+            series: Ohm(0.2),
+        },
+    }
+}
+
+#[test]
+fn many_of_them_by_one_supply_all_find_their_place() {
+    // Two regulators, one with too little to give its 5 V, and two references,
+    // one of twice its volts, all on a supply that gives no more than 0.3 A.
+    for fed in [9.0, 12.0, 24.0] {
+        let mut drawn = Drawn::new();
+        drawn.feed(1, fed);
+        drawn.put(regulator(fed, 0.0, 0.3, 0, 2, 1));
+        drawn.feed(3, 6.0);
+        drawn.put(regulator(5.0, 2.0, 1.5, 0, 4, 2));
+        drawn.put(regulator(5.0, 2.0, 1.5, 0, 5, 3));
+        drawn.capacitor(4, 0, 1e-5);
+        drawn.resistor(4, 0, 220.0);
+        drawn.resistor(5, 0, 220.0);
+        drawn.resistor(2, 6, 1000.0);
+        drawn.put(taker(6, [0, 6], 2.495, 1e4, 1.9, 0.1));
+        drawn.resistor(2, 7, 470.0);
+        drawn.resistor(7, 8, 10e3);
+        drawn.resistor(8, 0, 10e3);
+        drawn.put(taker(7, [0, 8], 2.495, 1e4, 1.9, 0.1));
+        // And what joins them, as the legs of a board do.
+        drawn.resistor(4, 5, 1e8);
+        drawn.resistor(5, 6, 1e8);
+        drawn.resistor(6, 7, 1e8);
+        let mut run = drawn.done();
+        run.run(0.1);
+        for (node, paper) in [(2, fed), (4, 5.0), (5, 4.0), (6, 2.495), (7, 4.99)] {
+            near(run.volts(node), paper, 0.01);
+        }
+    }
+}
+
+#[test]
+fn what_feeds_itself_is_at_one_side_or_the_other_and_never_between() {
+    // An open collector held up by 10 kOhm, and 100 kOhm from there to its
+    // input +, which two of 10 kOhm hold at the half.
+    let mut drawn = Drawn::new();
+    drawn.feed(1, 5.0);
+    let signal = drawn.feed(2, 2.5);
+    drawn.put(taker(3, [4, 2], 0.0, 1e5, 0.0, 0.016));
+    drawn.resistor(1, 3, 10e3);
+    drawn.resistor(3, 4, 100e3);
+    drawn.resistor(1, 4, 10e3);
+    drawn.resistor(4, 0, 10e3);
+    let mut run = drawn.done();
+    let is_high = |run: &Running| {
+        let out = run.volts(3);
+        assert!(!(0.01..4.7).contains(&out), "{out}");
+        out > 4.7
+    };
+    is_high(&run);
+    let (mut was, mut turned) = (is_high(&run), Vec::new());
+    let up = (0..500).map(|n| f64::from(n) / 100.0 + 0.005);
+    for given in up.clone().chain(up.rev()) {
+        run.set(signal, given);
+        let is = is_high(&run);
+        if is != was {
+            turned.push(given);
+        }
+        was = is;
+    }
+    let last = &turned[turned.len() - 2..];
+    near(last[0], (0.5 + 5.0 / 110.0) / (0.2 + 1.0 / 110.0), 0.011);
+    near(last[1], 0.5 / 0.21, 0.011);
+}
+
 #[test]
 fn it_goes_back_in_time_to_the_last_bit() {
     let mut drawn = two_sided(LM741, [4, 5]);
