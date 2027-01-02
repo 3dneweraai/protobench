@@ -19,6 +19,8 @@ const CHASER: [&str; 2] = [
 const SUPPLY: &str = r##"{
   "format": 1,
   "name": "A supply at work",
+  "license": "MIT",
+  "firmware": "blink.hex",
   "parts": [
     {"id": "PS1", "kind": "supply", "volts": 12, "legs": ["a10", "a11"]},
     {"id": "R1", "kind": "resistor", "ohms": 1000, "legs": ["c10", "c11"]}
