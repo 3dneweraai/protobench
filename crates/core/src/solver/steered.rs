@@ -213,8 +213,8 @@ impl Leg {
         }
     }
 
-    /// What it comes to at these voltages.
-    pub(super) fn find(&self, volts: impl Fn(NodeId) -> f64, law: &Law) -> Found {
+    /// What it comes to at these voltages, when it was taken to be on `was`.
+    pub(super) fn find(&self, volts: impl Fn(NodeId) -> f64, law: &Law, was: On) -> Found {
         let (from, out) = (volts(self.steering.from), volts(self.out));
         let across = self
             .steering
@@ -227,7 +227,7 @@ impl Leg {
         let top = self.high.map(|high| volts(high.node) - high.drop.0);
         let bottom = self.low.map(|low| volts(low.node) + low.drop.0);
         if let (Some(top), Some(bottom)) = (top, bottom)
-            && top < bottom
+            && top < bottom - EDGE
         {
             // There is not enough to feed it.
             let on = On {
@@ -262,6 +262,9 @@ impl Leg {
         let flow = match gives {
             _ if gives > up + EDGE => 2,
             _ if gives < -down - EDGE => -2,
+            // With nothing through it, either side does: rounding chooses none.
+            _ if gives.abs() <= EDGE && was.flow == 1 && Self::has(self.high) => 1,
+            _ if gives.abs() <= EDGE && was.flow == -1 && Self::has(self.low) => -1,
             _ if gives > 0.0 && Self::has(self.high) => 1,
             _ if gives < 0.0 && Self::has(self.low) => -1,
             _ if Self::has(self.high) => 1,
@@ -284,23 +287,26 @@ pub(super) struct Walk<'a> {
 }
 
 impl Walk<'_> {
-    fn find<'a>(&'a self, all: &'a [f64]) -> impl Iterator<Item = (usize, &'a Leg, Found)> {
-        self.laws.iter().map(|(element, leg, law)| {
-            let volts = |node: NodeId| all[self.row_of[node.0 as usize]];
-            (*element, leg, leg.find(volts, law))
-        })
+    fn find(&self, n: usize, all: &[f64], kept: &[[f64; 2]]) -> (On, Found) {
+        let (element, leg, law) = &self.laws[n];
+        let volts = |node: NodeId| all[self.row_of[node.0 as usize]];
+        let was = On::of(kept[*element][0]);
+        (was, leg.find(volts, law, was))
     }
 
     /// Whether one of them is on another piece than the one it is taken to be
     /// on.
     fn leaves(&self, all: &[f64], kept: &[[f64; 2]]) -> bool {
-        let mut found = self.find(all);
-        found.any(|(element, _, found)| found.on != On::of(kept[element][0]))
+        (0..self.laws.len()).any(|n| {
+            let (was, found) = self.find(n, all, kept);
+            found.on != was
+        })
     }
 
     fn put(&self, all: &[f64], kept: &mut [[f64; 2]]) {
-        for (element, _, found) in self.find(all) {
-            kept[element] = [found.on.kept(), found.aim];
+        for (n, (element, ..)) in self.laws.iter().enumerate() {
+            let (_, found) = self.find(n, all, kept);
+            kept[*element] = [found.on.kept(), found.aim];
         }
     }
 
@@ -326,17 +332,18 @@ impl Walk<'_> {
             if is_turned && !is_off {
                 // It is held in the middle only as a pencil is on its tip, and
                 // falls to a side. One that takes its time does so by itself.
-                let mut found = self.find(solution);
-                let tips = found.find(|(_, leg, found)| !leg.is_slow() && found.on.end == 0);
-                if let Some((element, leg, found)) = tips {
+                for (n, (element, leg, _)) in self.laws.iter().enumerate() {
+                    let (_, found) = self.find(n, solution, kept);
+                    if leg.is_slow() || found.on.end != 0 {
+                        continue;
+                    }
                     let end = if Leg::has(leg.high) { 1 } else { -1 };
-                    let flow = end;
                     let on = On {
                         end,
-                        flow,
+                        flow: end,
                         ..found.on
                     };
-                    kept[element][0] = on.kept();
+                    kept[*element][0] = on.kept();
                     return true;
                 }
             }
