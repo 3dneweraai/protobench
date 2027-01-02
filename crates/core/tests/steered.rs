@@ -365,7 +365,10 @@ fn a_relaxation_oscillator_has_the_period_of_the_textbook() {
         let paper = 2.0 * ohms * farads * libm::log(3.0);
         let (mut was, mut ups) = (0.0, Vec::new());
         let before = run.events;
-        run.run_and(paper * 10.0, |at, run| {
+        // Besides, it takes 32 us to go from end to end, in which the capacitor
+        // goes on: 50 us in all, by the same circuit in steps of 20 ns.
+        let whole = paper + 50e-6;
+        run.run_and(whole * 10.0, |at, run| {
             let is = run.volts(3);
             if was < 0.0 && is >= 0.0 {
                 ups.push(at);
@@ -375,9 +378,7 @@ fn a_relaxation_oscillator_has_the_period_of_the_textbook() {
         assert!(ups.len() >= 8, "{} turns", ups.len());
         let turns = u32::try_from(ups.len() - 2).unwrap();
         let each = (ups[ups.len() - 1] - ups[1]) / f64::from(turns);
-        // Besides, it takes 32 us to go from end to end, in which the capacitor
-        // goes on: 50 us in all, by the same circuit in steps of 20 ns.
-        near(each, paper + 50e-6, 5e-3 * paper + 5e-6);
+        near(each, whole, 5e-3 * paper + 5e-6);
         // Some four hundred each time around, with the turns of its output.
         assert!(run.events - before < 4_500, "{} steps", run.events - before);
     }
