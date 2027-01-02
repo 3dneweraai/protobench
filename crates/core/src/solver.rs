@@ -29,6 +29,8 @@ use self::steered::{Aims, Law, Leg, On, Walk};
 use crate::math::{exp, log};
 
 /// kT/q at 27 °C.
+static DBG: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+static STEPS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 const THERMAL: f64 = 0.025_852;
 /// A leak across every junction, so a node behind a blocked one is still
 /// solved.
@@ -399,7 +401,7 @@ impl Resistive {
         let width = size + 1;
         work.last.clear();
         work.last.resize(size, f64::INFINITY);
-        for _ in 0..rounds {
+        for round in 0..rounds {
             #[cfg(test)]
             crate::math::ROUNDS.set(crate::math::ROUNDS.get() + 1);
             work.matrix.clear();
@@ -458,6 +460,10 @@ impl Resistive {
 
             let mut moved = false;
             if !work.laws.is_empty() {
+                if round > 30 && DBG.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 1500 {
+                    let on: Vec<_> = work.laws.iter().map(|(e, ..)| (*e, On::of(self.junctions[*e][0]))).collect();
+                    eprintln!("DBG round {round} piece {index} {capacitors:?} {aims:?} turned {is_turned} on {on:?} solution {:?} at {:?} junctions {:?}", work.solution, work.at, piece.elements.iter().map(|e| self.junctions[*e]).collect::<Vec<_>>());
+                }
                 let walk = Walk {
                     laws: &work.laws,
                     row_of: &self.row_of,
@@ -540,6 +546,7 @@ impl Resistive {
             }
             std::mem::swap(&mut work.last, &mut work.solution);
         }
+        eprintln!("DBG FAILED piece {index} {capacitors:?} {aims:?} rounds {rounds} sources {:?}", work.sources);
         Err(EngineError::Failed("the circuit did not converge".into()))
     }
 
@@ -944,6 +951,10 @@ impl Resistive {
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let span = |seconds: f64| Span::from_ps((seconds.clamp(1e-9, 3_600.0) * 1e12) as u64);
         self.pieces[index].next = first.map(|seconds| self.now + span(seconds));
+        let n = STEPS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if n < 400 || n % 20_000 < 12 {
+            eprintln!("DBG {n} piece {index} now {:?} next {first:?} held {:?}", self.now, self.pieces[index].capacitors.iter().map(|c| (self.held[*c], self.goals[*c], self.currents[*c].0)).collect::<Vec<_>>());
+        }
     }
 }
 
