@@ -7,7 +7,7 @@ use protobench_engine_avr::{AnyAvr, Model};
 use protobench_engine_esp::{Chip as _, Esp32c3};
 use protobench_parts::{Framing, Line};
 
-use crate::{Board, Problem};
+use crate::{Board, CHIP_LIMIT, PIN_VOLTS, Problem};
 
 /// A chip the program simulates.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -87,6 +87,23 @@ impl Chip {
         match self {
             Self::Avr(model) => model.ram().len(),
             Self::Esp32c3 => 400 << 10,
+        }
+    }
+
+    /// The most volts a pin of it stands. An ESP32-C3 is fed with 3.3 V, and
+    /// its data sheet has 3.6 V as the most of any pin.
+    pub fn stands(self) -> f64 {
+        match self {
+            Self::Avr(_) => PIN_VOLTS,
+            Self::Esp32c3 => 3.6,
+        }
+    }
+
+    /// What all its pins together give, or take, at most, in amperes.
+    pub fn gives(self) -> f64 {
+        match self {
+            Self::Avr(_) => CHIP_LIMIT,
+            Self::Esp32c3 => 1.0,
         }
     }
 
