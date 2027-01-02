@@ -70,6 +70,9 @@ Only `interface` has to be there.
 - `told_as`: what a run that it stops calls it, where that is not its `id`.
 - `shows`: what it has to be looked at or listened to: `characters`, `dots`,
   `lights`, `tone`, `asked`, `knob`, `steps` or `hours`.
+- `size`: how many `characters` that is, or `dots`, across and down, as in
+  `"size": [20, 4]`. Left out, it is 16 by 2 and 128 by 64. There are at most 40
+  characters in a line, 4 lines and 80 in all, and 128 dots by 64.
 
 ## What it exports
 
@@ -132,8 +135,8 @@ stops.
 
 | `shows` | Bytes |
 | --- | --- |
-| `characters` | 40 `u32`, a bit for each of 80 by 16 dots; 32 bytes, the character in each place; a byte, whether the light behind it is on |
-| `dots` | 256 `u32`, a bit for each of 128 by 64 dots; a `u32`, how bright, up to 256, or 0 for off |
+| `characters` | 40 `u32`, a bit for each of 80 by 16 dots; 32 bytes, the character in each place; a byte, whether the light behind it is on. Of another `size`, each character takes 40 dots and a byte, and both parts end in a whole `u32` |
+| `dots` | 256 `u32`, a bit for each of 128 by 64 dots; a `u32`, how bright, up to 256, or 0 for off. Of another `size` they are as many, and a row still begins 128 after the one above it |
 | `lights` | 8 `u32`, `0xRRGGBB`; three `u32`, how many times they were shown, how many pulses were no bit, and how long the last of those was, in nanoseconds |
 | `tone` | Three `u64`, how many times the voltage went up, when it last did and how long after the time before; a `u32`, by how many millivolts |
 | `asked` | Three `u32`: how many times it answered, was asked too shortly, and too soon |

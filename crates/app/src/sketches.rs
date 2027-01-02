@@ -694,14 +694,16 @@ mod tests {
             table.wait(1_500);
             let glass = table.built.screen(lcd).unwrap().clone();
             assert!(glass.is_lit());
-            let [first, second] = glass.lines();
+            let lines = glass.lines();
+            let (first, second) = (&lines[0], &lines[1]);
             assert_eq!(first, "\u{fffd} 23.0°C        ");
-            assert_eq!(second, format!("{}{}", "█".repeat(9), " ".repeat(7)));
+            assert_eq!(*second, format!("{}{}", "█".repeat(9), " ".repeat(7)));
             table.set("R1", Kind::ours("temperature_sensor").with("celsius", -7.5));
             table.wait(500);
-            let [first, second] = glass.lines();
+            let lines = glass.lines();
+            let (first, second) = (&lines[0], &lines[1]);
             assert!(first.starts_with("\u{fffd} -7."), "{first}");
-            assert_eq!(second, " ".repeat(16));
+            assert_eq!(*second, " ".repeat(16));
             table.is_safe();
         });
     }
@@ -983,8 +985,8 @@ mod tests {
             let mut table = Table::new(on, &text, sketch.code);
             let lcd = table.part("LCD1");
             table.wait(1_500);
-            let [_, second] = table.built.screen(lcd).unwrap().lines();
-            assert_eq!(second, " Set the clock  ");
+            let lines = table.built.screen(lcd).unwrap().lines();
+            assert_eq!(lines[1], " Set the clock  ");
         });
     }
 

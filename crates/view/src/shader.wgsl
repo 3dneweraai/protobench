@@ -32,16 +32,20 @@ struct Globals {
     // What too much current did to each thing, four to a vector: up to 1 for
     // how charred it is, below 0 for how much it glows, 2 when it is marked.
     harm: array<vec4<f32>, 64>,
-    // The dots of each display that are dark, a bit each, row after row: ten
+    // The dots of each display that are dark, a bit each, row after row: 25
     // vectors a display.
-    screens: array<vec4<u32>, 40>,
+    screens: array<vec4<u32>, 100>,
     // 1 for each display with the light behind it on.
     screen_lit: vec4<f32>,
+    // How many characters each has in a line, and how many lines.
+    screen_size: array<vec4<f32>, 4>,
     // The dots of each display that shines by itself, a bit for each that is
-    // lit, row after row: 64 vectors a display.
+    // lit, row after row of 128: 64 vectors a display.
     panels: array<vec4<u32>, 128>,
     // How bright each of them shines, from 0 to 1.
     panel_level: vec4<f32>,
+    // How many dots each has, across and down.
+    panel_size: array<vec4<f32>, 2>,
 }
 
 @group(0) @binding(0) var<uniform> g: Globals;
@@ -192,24 +196,26 @@ fn film(x: vec3<f32>) -> vec3<f32> {
 /// light behind it is on. `wide` is how much of the glass a pixel takes.
 fn glass(uv: vec2<f32>, wide: vec2<f32>) -> vec2<f32> {
     let screen = u32((uv.x - 2.0) / 2.0);
-    // In dots: what is written is 95 by 17, in the middle of 107 by 25.
-    let size = vec2(107.0, 25.0);
-    let at = vec2(uv.x - 2.0 - f32(screen) * 2.0, uv.y) * size - vec2(6.0, 4.0);
-    // A character takes 5 by 8, with one more between it and the next.
-    let place = floor(at / vec2(6.0, 9.0));
-    let within = at - place * vec2(6.0, 9.0);
-    let is_dot = all(at >= vec2(0.0)) && all(at < vec2(95.0, 17.0)) && within.x < 5.0 && within.y < 8.0;
     // A display that is being carried has its light on and nothing on it.
     if screen >= 4u {
         return vec2(0.0, 1.0);
     }
+    // In dots: a character takes 5 by 8, with one more between it and the next,
+    // and there is a little room around what is written.
+    let many = g.screen_size[screen].xy;
+    let wrote = many * vec2(6.0, 9.0) - 1.0;
+    let size = wrote + vec2(12.0, 8.0);
+    let at = vec2(uv.x - 2.0 - f32(screen) * 2.0, uv.y) * size - vec2(6.0, 4.0);
+    let place = floor(at / vec2(6.0, 9.0));
+    let within = at - place * vec2(6.0, 9.0);
+    let is_dot = all(at >= vec2(0.0)) && all(at < wrote) && within.x < 5.0 && within.y < 8.0;
     let lit = g.screen_lit[screen];
     if !is_dot {
         return vec2(0.0, lit);
     }
     let dot = vec2<u32>(place * vec2(5.0, 8.0) + floor(within));
-    let bit = dot.x + dot.y * 80u;
-    let word = g.screens[screen * 10u + bit / 128u][(bit / 32u) % 4u];
+    let bit = dot.x + dot.y * u32(many.x) * 5u;
+    let word = g.screens[screen * 25u + bit / 128u][(bit / 32u) % 4u];
     let on = f32((word >> (bit % 32u)) & 1u);
     // Each is a square with a little room around it.
     let soft = wide * size;
@@ -220,7 +226,7 @@ fn glass(uv: vec2<f32>, wide: vec2<f32>) -> vec2<f32> {
 
 /// Whether one dot of a display that shines by itself is lit.
 fn shines(panel: u32, dot: vec2<i32>) -> f32 {
-    if any(dot < vec2(0)) || any(dot >= vec2(128, 64)) {
+    if any(dot < vec2(0)) || any(dot >= vec2<i32>(g.panel_size[panel].xy)) {
         return 0.0;
     }
     let bit = u32(dot.x) + u32(dot.y) * 128u;
@@ -238,7 +244,7 @@ fn glow(uv: vec2<f32>, wide: vec2<f32>) -> f32 {
     if panel >= 2u {
         return 0.0;
     }
-    let size = vec2(128.0, 64.0);
+    let size = g.panel_size[panel].xy;
     let at = vec2(uv.x - 20.5 - f32(panel) * 2.0, uv.y) * size;
     let soft = wide * size;
     // From far no dot is told from the next: they fill most of the glass.

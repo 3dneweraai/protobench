@@ -489,18 +489,31 @@ fn measure(
             })
         }
         "shows" => {
-            let is_lcd =
-                matches!(subject, Subject::Part(n) if project.parts[n].kind.package().has_screen());
-            if is_lcd && texts.len() <= protobench_project::Screen::LINES {
+            let lines = match subject {
+                Subject::Part(n) => project.parts[n].kind.package().lines(),
+                _ => 0,
+            };
+            let is_lcd = lines > 0;
+            if is_lcd && texts.len() <= lines {
                 return Ok(Want::Shows(patterns()));
             }
             if !is_lcd && texts.len() == 1 && digit(text) {
                 return Ok(Want::Digit(text.to_uppercase()));
             }
-            let said = if is_lcd {
+            let said = if lines == 1 {
+                pick(
+                    "the display has one line: a text",
+                    "o display tem uma linha: um texto",
+                )
+            } else if lines == 2 {
                 pick(
                     "the display has two lines: a text, or a list of two",
                     "o display tem duas linhas: um texto, ou uma lista de dois",
+                )
+            } else if is_lcd {
+                pick(
+                    "the display has a few lines: a text, or a list of no more than it has",
+                    "o display tem algumas linhas: um texto, ou uma lista de no máximo quantas ele tem",
                 )
             } else {
                 pick(

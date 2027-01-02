@@ -44,6 +44,8 @@ pub struct Code {
     pub told_as: Option<String>,
     /// What it has to be looked at or listened to, if it has any.
     pub shows: Option<Face>,
+    /// How many characters or dots that has, across and down, if it is a glass.
+    pub size: Option<[usize; 2]>,
 }
 
 /// Between which legs a part is fed, and how much it needs.
@@ -127,6 +129,40 @@ pub enum Threshold {
     Share([f64; 2]),
 }
 
+impl Face {
+    /// How many it has across and down, when nothing is said of it.
+    pub fn usual(self) -> Option<[usize; 2]> {
+        match self {
+            Self::Characters => Some([16, 2]),
+            Self::Dots => Some([128, 64]),
+            _ => None,
+        }
+    }
+
+    /// How many it has with what is said of it.
+    fn sized(self, size: Option<[usize; 2]>) -> Result<Option<[usize; 2]>, String> {
+        let Some([across, down]) = size else {
+            return Ok(self.usual());
+        };
+        let (is_so, told) = match self {
+            Self::Characters => (
+                (1..=40).contains(&across) && (1..=4).contains(&down) && across * down <= 80,
+                "a glass of `characters` has up to 40 in a line and 4 lines, 80 in all",
+            ),
+            Self::Dots => (
+                (1..=128).contains(&across) && (1..=64).contains(&down),
+                "a glass of `dots` has up to 128 across and 64 down",
+            ),
+            _ => (false, "only `characters` and `dots` have a `size`"),
+        };
+        if is_so {
+            Ok(Some([across, down]))
+        } else {
+            Err(format!("{told}, not {across} by {down}"))
+        }
+    }
+}
+
 impl Threshold {
     /// Whether a leg at so many volts is high, for one that was so or not.
     pub fn is_high(&self, volts: f64, supply: f64, was: bool) -> bool {
@@ -143,9 +179,9 @@ impl Threshold {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Face {
-    /// A glass of two lines of 16 characters.
+    /// A glass of characters: two lines of 16, or what its `size` says.
     Characters,
-    /// A glass of 128 by 64 dots that shine.
+    /// A glass of dots that shine: 128 by 64, or what its `size` says.
     Dots,
     /// Lights of any color.
     Lights,
@@ -177,6 +213,7 @@ pub(crate) struct Written {
     hair: f64,
     told_as: Option<String>,
     shows: Option<Face>,
+    size: Option<[usize; 2]>,
 }
 
 #[derive(Deserialize)]
@@ -358,6 +395,13 @@ impl Written {
                 self.hair
             ));
         }
+        let size = match self.shows {
+            Some(face) => face.sized(self.size)?,
+            None if self.size.is_some() => {
+                return Err("`size` is of what it `shows`, and it shows nothing".into());
+            }
+            None => None,
+        };
         Ok(Code {
             wasm: wasm.to_vec(),
             fed,
@@ -367,6 +411,7 @@ impl Written {
             hair: self.hair,
             told_as: self.told_as,
             shows: self.shows,
+            size,
         })
     }
 }
@@ -403,5 +448,33 @@ mod tests {
         }
         let wrong = read(r#"{"interface": 1, "hears": [{"held": {"leg": "A"}}]}"#).unwrap_err();
         assert!(wrong.contains("`A`"), "{wrong}");
+    }
+
+    #[test]
+    fn a_glass_is_of_the_size_it_says_and_of_the_usual_one_if_it_says_none() {
+        let sized = |rest: &str| read(&format!(r#"{{"interface": 1{rest}}}"#));
+        for (rest, size) in [
+            ("", None),
+            (r#", "shows": "lights""#, None),
+            (r#", "shows": "characters""#, Some([16, 2])),
+            (r#", "shows": "characters", "size": [20, 4]"#, Some([20, 4])),
+            (r#", "shows": "dots""#, Some([128, 64])),
+            (r#", "shows": "dots", "size": [128, 32]"#, Some([128, 32])),
+        ] {
+            assert_eq!(sized(rest).unwrap().size, size, "{rest}");
+        }
+        for (rest, told) in [
+            (r#", "size": [20, 4]"#, "it shows nothing"),
+            (
+                r#", "shows": "lights", "size": [8, 1]"#,
+                "only `characters`",
+            ),
+            (r#", "shows": "characters", "size": [40, 4]"#, "80 in all"),
+            (r#", "shows": "characters", "size": [16, 0]"#, "16 by 0"),
+            (r#", "shows": "dots", "size": [128, 128]"#, "64 down"),
+        ] {
+            let wrong = sized(rest).unwrap_err();
+            assert!(wrong.contains(told), "{wrong}");
+        }
     }
 }
