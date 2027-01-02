@@ -23,8 +23,8 @@ consegue dizer é defeito do formato, e é o formato que muda.
 | Como se chama numa loja, por valor; pacotes; em que termina o cabo dela; como se reconhece cada perna | `part.json`, `shopping` |
 | Ajustes: faixa, valor de fábrica e em repouso, unidade, como se escreve; se a mão mexe nele com tudo andando, até onde e com que palavras, ou os valores entre os quais se escolhe | `part.json`, `settings` |
 | Pernas: nome, para que serve cada uma, seu lugar no símbolo e na pegada do KiCad, quais têm de estar ligadas, ao resto do circuito ou uma na outra | `part.json`, `legs` |
-| O que há entre as pernas: resistência, capacitor, diodo, [transistor](#um-transistor), contato, por fórmulas dos ajustes | `part.json`, `branches` |
-| O máximo que aguenta, como se tira a média disso, o que acontece com ela além disso, e a maior tensão que um módulo aguenta | `part.json`, `limits` |
+| O que há entre as pernas: resistência, capacitor, diodo, [transistor](#um-transistor), contato, por fórmulas dos ajustes; e a saída de [um amplificador ou regulador](part-amplifiers.pt-BR.md), que vai pelo que está em volta | `part.json`, `branches` e `inside` |
+| O máximo que aguenta, como se tira a média disso, o que acontece com ela além disso, a maior tensão que um módulo aguenta, e [o máximo de calor](part-amplifiers.pt-BR.md#calor) | `part.json`, `limits` |
 | O que precisam o verificador, o "por que não funciona" e o teste de ligação: por onde conduz, que perna empurra, escuta, responde ou é de um barramento, e o que ela está ali para fazer | `part.json`, `legs`, `branches` e `deeds` |
 | O que faz no tempo | `code.wasm`, e o que ela ouve e mostra em `part.json`, `code` |
 | O que um cenário enxerga dela: luz, cor, texto, pontos, ângulo, velocidade, nota, saídas | `part.json`, `shows` |
@@ -76,6 +76,20 @@ pela metade, e ele fica com parte da tensão e esquenta. A porta não puxa corre
 e descida de um pino é resolvida em algumas dezenas de passos, e uma porta que
 ninguém segura fica um tempo como estava. O diodo que todo MOSFET de potência tem por
 dentro é um ramo à parte. Ainda não há o de canal P.
+
+### Uma bobina
+
+Um fio enrolado resiste, e o que passa por ele não muda de uma vez:
+
+```json
+{"between": [1, 2], "how": "resists", "ohms": 20, "henries": 0.01}
+```
+
+`ohms` é a resistência do fio, e em repouso ela é só isso. A corrente cresce e cai
+como nos livros, pelos `henries` sobre todos os ohms em volta. Cortada de uma vez,
+ela empurra quantos volts precisar para continuar: é para isso o diodo ao lado de
+um relé. Uma de verdade também deixa passar um pouco de uma volta do fio à outra,
+e um ramo ao lado dela, de algumas dezenas de kΩ, diz isso.
 
 Código é para o que tem memória ou relógio: um display, um servo, um sensor que
 responde a uma pergunta. O código é um módulo WebAssembly, rodado por um

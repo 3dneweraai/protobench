@@ -397,6 +397,47 @@ impl Bench {
         self.part(element, drain, source)
     }
 
+    /// The node a net is, for what joins more than two: see [`Bench::whole`].
+    pub fn node(&self, net: NetId) -> Result<NodeId, BenchError> {
+        let is_known = net.0 < self.nets.len();
+        is_known.then(|| node(net.0)).ok_or(BenchError::UnknownPin)
+    }
+
+    /// Puts a part that says its own nodes, each as [`Bench::node`] tells it.
+    pub fn whole(&mut self, element: Element) -> Result<PartId, BenchError> {
+        let (from, to) = element.nodes();
+        let highest = element.others().chain([from, to]).map(|node| node.0).max();
+        if highest.is_none_or(|highest| highest as usize >= self.nets.len()) {
+            return Err(BenchError::UnknownPin);
+        }
+        self.part(element, NetId(from.0 as usize), NetId(to.0 as usize))
+    }
+
+    /// What a part is to the circuit, for another that is told by it.
+    pub fn element(&self, part: PartId) -> ElementId {
+        element_id(part.0)
+    }
+
+    /// Changes what is added to what steers a leg, now: how warm a sensor is.
+    pub fn set_aim(&mut self, part: PartId, to: Volt) -> Result<(), BenchError> {
+        let known = self.parts.get_mut(part.0).ok_or(BenchError::UnknownPin)?;
+        let Element::Steered { steering, .. } = &mut known.element else {
+            return Err(BenchError::UnknownPin);
+        };
+        steering.volts = to;
+        if !self.wired {
+            return Ok(());
+        }
+        self.meter()?;
+        let change = Change::Aim {
+            element: element_id(part.0),
+            volts: to,
+        };
+        self.circuit.change(change).map_err(BenchError::Circuit)?;
+        self.touch(self.parts[part.0].element.nodes().0);
+        self.settle()
+    }
+
     /// Changes a resistor now: a finger on a button, a knob turned.
     pub fn set_resistance(&mut self, part: PartId, to: Ohm) -> Result<(), BenchError> {
         let element = &mut self
@@ -1078,6 +1119,14 @@ fn between(element: Element, from: NodeId, to: NodeId) -> Element {
             a: from,
             b: to,
             capacitance,
+        },
+        Element::Coil {
+            inductance, series, ..
+        } => Element::Coil {
+            a: from,
+            b: to,
+            inductance,
+            series,
         },
         Element::Diode { model, .. } => Element::Diode {
             anode: from,

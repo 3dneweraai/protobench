@@ -1,0 +1,34 @@
+{
+  "name": {"name": ["Amplifier", "Amplificador"]},
+  "short": "Amp",
+  "search": "amplifier amplificador",
+  "shelf": "chips",
+  "hint": [
+    "For the tests",
+    "Para os testes"
+  ],
+  "what": [
+    "For the tests.",
+    "Para os testes."
+  ],
+  "how": [
+    "It goes where what is around it says.",
+    "Ela vai aonde diz o que está em volta."
+  ],
+  "note": "for the tests",
+  "facts": [
+    "5 V"
+  ],
+  "needs": [
+    ["5 V, and GND", "5 V, e GND"]
+  ],
+  "practice": ["The board lights up with it.", "A placa acende junto com ela."],
+  "wiring": {
+    "rows": [
+      {"pin": "5V", "legs": ["VCC"]},
+      {"pin": "A1", "legs": ["+IN"]},
+      {"pin": "A0", "legs": ["OUT"]},
+      {"pin": "GND", "legs": ["GND"]}
+    ]
+  }
+}

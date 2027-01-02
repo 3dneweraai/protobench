@@ -1,0 +1,22 @@
+{
+  "format": 1,
+  "id": "amplifier",
+  "letter": "U",
+  "shopping": {"name": ["Amplifier", "Amplificador"]},
+  "legs": [
+    {"name": "OUT", "pushes": true},
+    {"name": "-IN"},
+    {"name": "+IN"},
+    {"name": "GND"},
+    {"name": "VCC"}
+  ],
+  "branches": [
+    {"between": ["VCC", "GND"], "how": "supply", "ohms": 10000},
+    {"between": ["VCC", "OUT"], "how": "pushes", "drop": 1.5, "amperes": 0.04, "steered": {"from": "GND", "of": ["+IN", "-IN"], "gain": 100000.0, "hertz": 1000000.0, "slew": 500000.0, "ohms": 50}},
+    {"between": ["OUT", "GND"], "how": "pushes", "drop": 0.005, "amperes": 0.02}
+  ],
+  "deeds": [
+    {"does": "outputs", "needs": ["joined", {"power": 2}]}
+  ],
+  "stands": {"holes": "row", "placed": 5}
+}

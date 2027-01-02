@@ -42,6 +42,7 @@ impl Kind {
         Some(match range.unit {
             Some(Unit::Ohm) => nominal(at, "Ω"),
             Some(Unit::Farad) => capacitance(at),
+            Some(Unit::Henry) => nominal(at, "H"),
             Some(Unit::Share) => format!("{:.digits$}%", at * 100.0),
             Some(Unit::Volt) => nominal(at, "V"),
             Some(Unit::Ampere) => nominal(at, "A"),

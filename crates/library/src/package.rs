@@ -5,13 +5,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::Deserialize;
 
 use crate::{
-    Deed, Element, Formula, Need, Setting,
+    Deed, Element, Formula, Inside, Need, Reach, Setting,
     circuit::{Junction, Told, Transistor},
     code::{self, Code},
     date,
     drawing::{Drawing, Known, Rgb, maybe_color},
     guide::{self, Guide, check_filled},
     needs::WrittenDeed,
+    steered::{self, INSIDE, Places},
     symbol::Symbol,
 };
 
@@ -166,6 +167,8 @@ pub struct Package {
     pub stands: Stands,
     /// What it does in time, where that takes code.
     pub code: Option<Code>,
+    /// What is in it that no leg reaches.
+    pub inside: Inside,
 }
 
 /// A leg of a part.
@@ -276,6 +279,8 @@ pub enum Unit {
     Ohm,
     /// pF, nF, µF.
     Farad,
+    /// µH, mH.
+    Henry,
     /// From nothing to all of it, written in percent.
     Share,
     /// V.
@@ -513,7 +518,10 @@ impl Named {
 impl Range {
     /// Whether it is a value the part is picked with, such as its resistance.
     pub fn is_measured(&self) -> bool {
-        matches!(self.unit, Some(Unit::Ohm | Unit::Farad | Unit::Volt))
+        matches!(
+            self.unit,
+            Some(Unit::Ohm | Unit::Farad | Unit::Henry | Unit::Volt)
+        )
     }
 
     /// From where to where a hand takes it, where it goes little by little.
@@ -625,6 +633,9 @@ pub struct Limits {
     /// The most it is fed with, in volts, where it is a module that stands
     /// more than what works at 5 V does.
     pub volts: Option<f64>,
+    /// The most it turns into heat all the time, in watts, as it is on a
+    /// breadboard: with no heat sink.
+    pub watts: Option<f64>,
 }
 
 /// How a part stands on the table.
@@ -816,6 +827,16 @@ struct Written {
     #[serde(default)]
     assembly: Vec<Note>,
     code: Option<code::Written>,
+    #[serde(default)]
+    inside: WrittenInside,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WrittenInside {
+    points: Vec<String>,
+    #[serde(default)]
+    branches: Vec<WrittenBranch>,
 }
 
 #[derive(Deserialize)]
@@ -828,9 +849,14 @@ struct WrittenBranch {
     #[serde(default)]
     farads: Option<Formula>,
     #[serde(default)]
+    henries: Option<Formula>,
+    #[serde(default)]
     junction: Option<Junction>,
     #[serde(default)]
     transistor: Option<Transistor>,
+    steered: Option<steered::Written>,
+    drop: Option<f64>,
+    amperes: Option<f64>,
     #[serde(default)]
     closed: Formula,
     #[serde(default)]
@@ -954,6 +980,174 @@ impl Which {
                 }
             }
         }
+    }
+}
+
+/// Which branches the code of a part closes at once.
+fn at_once(written: &[WrittenBranch], is_coded: bool) -> Result<Vec<usize>, String> {
+    let all = written.iter().enumerate().filter(|(_, way)| way.at_once);
+    let all = all.map(|(n, way)| match way.how {
+        How::Contact if is_coded => Ok(n),
+        _ => Err(format!(
+            "branch {}: `at_once` is of a `contact` that the code of the part closes",
+            n + 1
+        )),
+    });
+    all.collect()
+}
+
+/// What a branch may be between, and go by.
+struct Around<'a> {
+    legs: &'a [Leg],
+    points: &'a [String],
+    is_number: &'a dyn Fn(&str) -> bool,
+    choice: &'a dyn Fn(&str) -> Option<Vec<String>>,
+}
+
+/// A point inside a part, as if it were a leg.
+fn point(name: &str) -> Leg {
+    Leg {
+        name: name.to_owned(),
+        pushes: true,
+        ..Leg::default()
+    }
+}
+
+impl Around<'_> {
+    /// What each of these is, between these `ends`.
+    fn read(
+        &self,
+        written: Vec<WrittenBranch>,
+        ends: &[(usize, usize)],
+    ) -> Result<Vec<Branch>, String> {
+        let all: Vec<Leg> = self
+            .legs
+            .iter()
+            .cloned()
+            .chain(self.points.iter().map(|name| point(name)))
+            .collect();
+        let places = Places {
+            find: &|which| which.among(&all),
+            pushes: &|leg| all[leg].pushes,
+        };
+        let mut branches: Vec<Branch> = Vec::new();
+        for (n, branch) in written.into_iter().enumerate() {
+            let wrong = |what: String| format!("branch {}: {what}", n + 1);
+            let steered = branch.steered.map(|steered| steered.read(ends[n], &places));
+            let is_steered = steered.is_some() || branch.drop.is_some() || branch.amperes.is_some();
+            let reach = is_steered.then(|| Reach::read(branch.drop, branch.amperes));
+            let told = Told {
+                ohms: branch.ohms,
+                farads: branch.farads,
+                henries: branch.henries,
+                junction: branch.junction,
+                transistor: branch.transistor,
+                steered: steered.transpose().map_err(wrong)?,
+                reach: reach.transpose().map_err(wrong)?,
+            };
+            let before = branches.last().map(|branch| &branch.is);
+            let is = told.read(branch.how, before, self.is_number, self.choice);
+            branches.push(Branch {
+                how: branch.how,
+                is: is.map_err(wrong)?,
+                closed: branch.closed,
+                strong: branch.strong,
+            });
+        }
+        for (n, branch) in branches.iter().enumerate() {
+            let wrong = |what: &str| Err(format!("branch {}: {what}", n + 1));
+            match &branch.is {
+                // The two branches of a transistor share its emitter, or its
+                // source.
+                Element::Transistor(_) | Element::Field(_) => {
+                    let is_field = matches!(branch.is, Element::Field(_));
+                    let next = branches.get(n + 1).map(|next| (next.how, &next.is));
+                    let is_next = match next {
+                        Some((_, Element::Base)) => true,
+                        Some((How::Holds, _)) => is_field,
+                        _ => false,
+                    };
+                    if !(is_next && ends[n + 1].1 == ends[n].1) {
+                        return wrong(if is_field {
+                            "after a transistor comes its gate, which `holds`, to the same source"
+                        } else {
+                            "after a transistor comes its base, to the same emitter"
+                        });
+                    }
+                }
+                // What a leg gives comes before what it takes.
+                Element::Shares(_) => {
+                    let (given, taken) = (ends[n - 1], ends[n]);
+                    let leg = match &branches[n - 1].is {
+                        Element::Steered(steered, _) => Some(steered.leg),
+                        _ => None,
+                    };
+                    if leg != Some(given.1) || given.1 != taken.0 {
+                        return wrong(
+                            "what a `steered` leg takes comes after what it gives, and from the same leg",
+                        );
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(branches)
+    }
+
+    /// What is in it that no leg reaches.
+    fn inside(&self, written: Vec<WrittenBranch>) -> Result<Inside, String> {
+        let wrong = |what: String| format!("`inside`: {what}");
+        let all: Vec<Leg> = self
+            .legs
+            .iter()
+            .cloned()
+            .chain(self.points.iter().map(|name| point(name)))
+            .collect();
+        if self.points.len() > INSIDE || all.len() > LEGS {
+            return Err(wrong(format!(
+                "a part has up to {INSIDE} points inside, and {LEGS} with its legs"
+            )));
+        }
+        for (n, name) in self.points.iter().enumerate() {
+            let is_plain = (1..=NAME).contains(&name.chars().count());
+            if !is_plain
+                || all[..self.legs.len() + n]
+                    .iter()
+                    .any(|leg| leg.name == *name)
+            {
+                return Err(wrong(format!(
+                    "`{name}` is no name for a point, or there is one"
+                )));
+            }
+        }
+        let mut ends = Vec::new();
+        at_once(&written, false).map_err(wrong)?;
+        for branch in &written {
+            let [from, to] = [0, 1].map(|end| branch.between[end].among(&all));
+            let (from, to) = (from.map_err(wrong)?, to.map_err(wrong)?);
+            if from == to {
+                return Err(wrong("a branch goes from a point to itself".into()));
+            }
+            // A contact is closed by a hand, a light is seen, and what a module
+            // takes is counted: none of that is inside.
+            let is_hidden = match branch.how {
+                How::Pushes => branch.amperes.is_some(),
+                How::Resists | How::Metal | How::Holds | How::Diode | How::Channel => true,
+                How::Contact | How::Light | How::Supply => false,
+            };
+            if !is_hidden {
+                return Err(wrong(
+                    "what a hand, an eye or the supply reaches is in `branches`".into(),
+                ));
+            }
+            ends.push((from, to));
+        }
+        let branches = self.read(written, &ends).map_err(wrong)?;
+        Ok(Inside {
+            points: self.points.to_vec(),
+            branches,
+            ends,
+        })
     }
 }
 
@@ -1123,59 +1317,35 @@ impl Package {
         let bits = written.bits.iter().map(|leg| leg.among(&legs));
         let bits = bits.collect::<Result<_, _>>()?;
         let i2c = written.i2c.map(|bus| bus.read(&legs)).transpose()?;
+        let is_number = |name: &str| settings.iter().any(|range| range.name == name);
+        let around = Around {
+            legs: &legs,
+            points: &written.inside.points,
+            is_number: &is_number,
+            choice: &choice,
+        };
+        let at_once = at_once(&written.branches, written.code.is_some())?;
+        let branches = around.read(written.branches, &ends)?;
+        let inside = around.inside(written.inside.branches)?;
         let code = written.code;
-        let code = code.map(|code| code.read(files.code, &legs, i2c.as_ref()));
+        let code = code.map(|code| {
+            // It reaches what is inside as it does a leg.
+            let mut all = legs.clone();
+            all.extend(inside.points.iter().map(|name| point(name)));
+            code.read(files.code, &all, i2c.as_ref())
+        });
         let mut code = code
             .transpose()
             .map_err(|wrong| format!("`code`: {wrong}"))?;
-        let mut branches: Vec<Branch> = Vec::new();
-        for branch in written.branches {
-            let before = branches.last().map(|branch| &branch.is);
-            let is_number = |name: &str| settings.iter().any(|range| range.name == name);
-            let told = Told {
-                ohms: branch.ohms,
-                farads: branch.farads,
-                junction: branch.junction,
-                transistor: branch.transistor,
-            };
-            let is = told.read(branch.how, before, &is_number, &choice);
-            let is = is.map_err(|what| format!("branch {}: {what}", branches.len() + 1))?;
-            if branch.at_once {
-                let code = code.as_mut().filter(|_| branch.how == How::Contact);
-                let code = code.ok_or_else(|| {
-                    format!(
-                        "branch {}: `at_once` is of a `contact` that the code of the part closes",
-                        branches.len() + 1
-                    )
-                })?;
-                code.at_once.push(branches.len());
-            }
-            branches.push(Branch {
-                how: branch.how,
-                is,
-                closed: branch.closed,
-                strong: branch.strong,
-            });
+        if let Some(code) = &mut code {
+            code.at_once = at_once;
         }
-        // The two branches of a transistor share its emitter, or its source.
-        for (n, branch) in branches.iter().enumerate() {
-            let missing = match branch.is {
-                Element::Transistor(_) => "its base, to the same emitter",
-                Element::Field(_) => "its gate, which `holds`, to the same source",
-                _ => continue,
-            };
-            let next = branches.get(n + 1).map(|next| (next.how, &next.is));
-            let is_next = match next {
-                Some((_, Element::Base)) => true,
-                Some((How::Holds, _)) => matches!(branch.is, Element::Field(_)),
-                _ => false,
-            };
-            if !(is_next && ends[n + 1].1 == ends[n].1) {
-                return Err(format!(
-                    "branch {}: after a transistor comes {missing}",
-                    n + 1
-                ));
-            }
+        if written
+            .limits
+            .watts
+            .is_some_and(|watts| !(1e-3..=1e3).contains(&watts))
+        {
+            return Err("`limits`: its `watts` are from 0.001 to 1000".into());
         }
         Ok(Self {
             id: written.id,
@@ -1193,6 +1363,7 @@ impl Package {
             reversed: written.reversed,
             i2c,
             code,
+            inside,
             must_join,
             deeds,
             settings,
@@ -1224,8 +1395,9 @@ impl Package {
     /// Nothing where they make no sense.
     pub fn moved(&self, settings: &[Setting]) -> Vec<(usize, f64)> {
         let mut all = Vec::new();
-        for (n, branch) in self.branches.iter().enumerate() {
-            let is_moved = self.is_moved(n);
+        let branches = self.branches.iter().chain(&self.inside.branches);
+        for (n, branch) in branches.enumerate() {
+            let is_moved = self.is_by_hand(branch);
             let Some(ohms) = branch.is.ohms(settings).filter(|_| is_moved) else {
                 continue;
             };
@@ -1244,9 +1416,25 @@ impl Package {
         }
     }
 
+    /// What is added to what steers each of its legs that go by what a hand
+    /// changes, in volts, with these settings: by its branch, those inside
+    /// after the others.
+    pub fn aims(&self, settings: &[Setting]) -> Vec<(usize, f64)> {
+        let all = self.branches.iter().chain(&self.inside.branches);
+        let aims = all.enumerate().filter_map(|(n, branch)| {
+            let volts = match &branch.is {
+                Element::Steered(steered, _) if self.is_by_hand(branch) => &steered.volts,
+                _ => return None,
+            };
+            Some((n, volts.with(settings)))
+        });
+        aims.filter(|(_, volts)| volts.is_finite()).collect()
+    }
+
     /// Whether what a way through it is goes by this setting.
     pub fn is_felt(&self, setting: &str) -> bool {
-        self.branches.iter().any(|branch| {
+        let all = self.branches.iter().chain(&self.inside.branches);
+        all.into_iter().any(|branch| {
             branch.is.goes_by(|name| name == setting)
                 || branch.closed.names().any(|name| name == setting)
         })
@@ -1254,13 +1442,17 @@ impl Package {
 
     /// Whether a hand changes what this way of it is.
     pub fn is_moved(&self, branch: usize) -> bool {
+        let mut all = self.branches.iter().chain(&self.inside.branches);
+        all.nth(branch)
+            .is_some_and(|branch| self.is_by_hand(branch))
+    }
+
+    fn is_by_hand(&self, branch: &Branch) -> bool {
         let is_by_hand = |name: &str| {
             let mut all = self.settings.iter();
             all.any(|range| range.name == name && range.rest.is_some())
         };
-        self.branches.get(branch).is_some_and(|branch| {
-            branch.is.goes_by(is_by_hand) || branch.closed.names().any(is_by_hand)
-        })
+        branch.is.goes_by(is_by_hand) || branch.closed.names().any(is_by_hand)
     }
 
     /// The ways through it that `is` tells, each from one leg to another.
@@ -1328,7 +1520,8 @@ impl Package {
     /// Whether it has two legs and nothing but a resistance between them that is
     /// the same all the time.
     pub fn is_plain_resistor(&self) -> bool {
-        let resists = |branch: &Branch| matches!(branch.how, How::Resists);
+        let resists =
+            |branch: &Branch| matches!((branch.how, &branch.is), (How::Resists, Element::Ohms(_)));
         self.is_seen_through()
             && self.branches.iter().all(resists)
             && self.settings.iter().all(|range| range.rest.is_none())

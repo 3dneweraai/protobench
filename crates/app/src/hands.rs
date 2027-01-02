@@ -115,6 +115,7 @@ fn sign(unit: Option<Unit>) -> &'static str {
         Some(Unit::Ampere) => "A",
         Some(Unit::Ohm) => "Ω",
         Some(Unit::Farad) => "F",
+        Some(Unit::Henry) => "H",
         Some(Unit::YesOrNo | Unit::Clicks | Unit::Date) | None => "",
     }
 }

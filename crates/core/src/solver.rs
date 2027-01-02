@@ -1,23 +1,35 @@
 //! The solver the bench uses unless told otherwise: resistors, contacts,
-//! diodes, transistors and capacitors. It solves by nodal analysis, one
+//! diodes, transistors, capacitors and coils. It solves by nodal analysis, one
 //! connected piece of the circuit at a time, and only the pieces that changed.
 //!
 //! A capacitor moves by the trapezoidal rule, in steps as long as it takes it to
-//! go a fiftieth of its way: many right after a change, and none at rest.
+//! go a fiftieth of its way: many right after a change, and none at rest. So
+//! does the current of a coil. Where there is one, what it holds goes back and
+//! forth to the capacitors, each passing by where it would rest with all speed:
+//! there a step is a share of how long all that is held takes to go where it
+//! rests, by its energy.
 //!
 //! A pin that goes up and down takes its piece back and forth between a few
 //! states. Each is solved once and then known again, when all that the solution
 //! came from is the same to the last bit: so is what comes out.
 //!
+//! A leg that an amplifier brings somewhere is solved with all the rest, and not
+//! after it: how is in `steered`. It takes as long as the real one to get there,
+//! in steps, when it has far to go; while it only follows what is slow, it is
+//! where it aims.
+//!
 //! And it is on every system and in a browser: the exponential and the
 //! logarithm are those of `libm`, and not of each system, whose last digits
 //! are its own.
+
+mod steered;
 
 use protobench_contracts::{
     Ampere, Change, Circuit, Drive, Element, ElementId, EngineError, FieldModel, Netlist, NodeId,
     PortId, Span, State, Time, TransistorModel, Unfit, Volt, state,
 };
 
+use self::steered::{Aims, Law, Leg, On, Walk};
 use crate::math::{exp, log};
 
 /// kT/q at 27 °C.
@@ -44,12 +56,43 @@ const REST: f64 = 2e-3;
 /// its time constant.
 const STEP: f64 = 0.02;
 const SHARE: f64 = 0.02;
+/// The same share where there is a coil, by the energy of all: a hundred and
+/// twenty steps or so each time it goes around.
+const TURN: f64 = 0.05;
+/// The current of a coil is at rest when it is this close, by its share and in
+/// amperes, and no more than `REST` is across it.
+const NEARLY: f64 = 1e-3;
+const LITTLE: f64 = 1e-6;
+/// What a coil lets through beside what it holds, at an instant, in siemens:
+/// when nothing else takes its current, it is seen in volts.
+const LOOSE: f64 = 1e-9;
+/// The least a step is, in seconds.
+const SHORTEST: f64 = 1e-9;
 /// One that moves slower than this, in volts a second, does not move.
 const SLOW: f64 = 1e-3;
+/// A steered leg this close to where it aims, in volts, is there.
+const ARRIVED: f64 = 1e-3;
+/// The share of its way that one moves in a step, and the least, in volts.
+const STRIDE: f64 = 0.35;
+const LEAST: f64 = 2e-3;
+/// What has nowhere to rest moves by this much, in volts: a capacitor, and a
+/// leg, which goes in a straight line.
+const ASTRAY: f64 = 0.1;
+const FAR: f64 = 0.5;
+/// With less than this to go, in volts, it gets there in one step. And it only
+/// follows what goes no farther in a step, nor faster than this share of what it
+/// can.
+const NEAR: f64 = 0.2;
+const EASY: f64 = 0.1;
+/// What goes away from where it could rest, in volts a second, does not rest.
+const LEAVING: f64 = 1e-2;
+/// Rounds to find where they would rest, which there may be none of.
+const TRIES: usize = 60;
 /// Solutions kept of each piece.
 const KEPT: usize = 16;
 
-/// Solves circuits of resistors, contacts, diodes, transistors and capacitors.
+/// Solves circuits of resistors, contacts, diodes, transistors, capacitors and
+/// legs that are steered.
 #[derive(Debug, Default)]
 pub struct Resistive {
     now: Time,
@@ -67,9 +110,13 @@ pub struct Resistive {
     junctions: Vec<[f64; 2]>,
     currents: Vec<Ampere>,
     bases: Vec<Ampere>,
-    /// The voltage each capacitor holds, and where it is going.
+    /// The voltage each capacitor holds, or the current each coil does, and
+    /// where it is going. Of a steered
+    /// leg, how far above what it is told from it is brought.
     held: Vec<f64>,
     goals: Vec<f64>,
+    /// How each steered leg goes.
+    ways: Vec<Way>,
     /// Which elements let nothing through but a leak.
     open: Vec<bool>,
     work: Work,
@@ -84,8 +131,14 @@ struct Work {
     matrix: Vec<f64>,
     /// The rows each element joins, and the conductance between them.
     ties: Vec<(usize, usize, f64)>,
+    /// The steered elements, and what the aim of each is by.
+    laws: Vec<(usize, Leg, Law)>,
+    /// How far they went on their way to the solution.
+    at: Vec<f64>,
     last: Vec<f64>,
     solution: Vec<f64>,
+    /// How long the step being taken is.
+    seconds: f64,
 }
 
 /// A solution of a piece, and all it came from but the resistances, which
@@ -106,7 +159,15 @@ struct Piece {
     nodes: Vec<usize>,
     elements: Vec<usize>,
     ports: Vec<usize>,
+    /// What holds something: coils too.
     capacitors: Vec<usize>,
+    /// How many of those are coils.
+    coils: usize,
+    /// The steered legs in it, and those of them that take a while.
+    steered: Vec<usize>,
+    slow: Vec<usize>,
+    /// Whether those are on their way somewhere, and do not only follow.
+    is_going: bool,
     /// Whether the current of something in it is no straight line.
     bends: bool,
     dirty: bool,
@@ -117,9 +178,27 @@ struct Piece {
     oldest: usize,
 }
 
+/// How a steered leg goes, in volts and seconds.
+#[derive(Debug, Clone, Copy, Default)]
+struct Way {
+    speed: f64,
+    /// What share of its speed is added to it in a second: without end when it
+    /// stood still until now, and that is not known.
+    quickens: f64,
+    /// How far what steers it is past what holds it at an end, and how fast
+    /// that is closing.
+    past: f64,
+    closing: f64,
+    /// The same of what goes at once and is between its ends: in how long it
+    /// will be at the one it is going to, without end when it goes to none.
+    arrives: f64,
+}
+
+state!(value Way { speed, quickens, past, closing, arrives });
+
 // What is known is only there to be fast, and nothing is dirty once settled.
 state!(struct Piece { next } leaves {
-    nodes, elements, ports, capacitors, bends, dirty, known, oldest,
+    nodes, elements, ports, capacitors, coils, steered, slow, is_going, bends, dirty, known, oldest,
 });
 
 impl State for Resistive {
@@ -139,6 +218,7 @@ impl State for Resistive {
             bases,
             held,
             goals,
+            ways,
             open,
             work: _,
         } = self;
@@ -157,6 +237,17 @@ impl State for Resistive {
         State::save(&held[..], to);
         State::save(&goals[..], to);
         State::save(&open[..], to);
+        // A circuit with none of these has the state it always had.
+        for (piece, slow) in pieces
+            .iter()
+            .flat_map(|p| p.steered.iter().map(move |s| (p, s)))
+        {
+            if let Element::Steered { steering, .. } = &netlist.elements[*slow] {
+                steering.volts.save(to);
+            }
+            piece.is_going.save(to);
+            ways[*slow].save(to);
+        }
     }
 
     fn restore(&mut self, from: &mut &[u8]) -> Result<(), Unfit> {
@@ -175,6 +266,15 @@ impl State for Resistive {
         State::restore(&mut self.held[..], from)?;
         State::restore(&mut self.goals[..], from)?;
         State::restore(&mut self.open[..], from)?;
+        for piece in &mut self.pieces {
+            for &slow in &piece.steered {
+                if let Element::Steered { steering, .. } = &mut self.netlist.elements[slow] {
+                    steering.volts.restore(from)?;
+                }
+                piece.is_going.restore(from)?;
+                self.ways[slow].restore(from)?;
+            }
+        }
         self.dirty.clear();
         for piece in &mut self.pieces {
             piece.dirty = false;
@@ -185,10 +285,10 @@ impl State for Resistive {
     }
 }
 
-/// What capacitors are while the rest is solved.
+/// What capacitors, and coils, are while the rest is solved.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Capacitors {
-    /// At rest nothing goes through them.
+    /// At rest nothing goes through them, and a coil is its wire.
     Open,
     /// At an instant they are what they hold.
     Held,
@@ -238,6 +338,13 @@ fn is_same(a: &Drive, b: &Drive) -> bool {
     }
 }
 
+impl Piece {
+    /// Whether what it is at goes by what it was.
+    fn has_memory(&self) -> bool {
+        !(self.capacitors.is_empty() && self.slow.is_empty())
+    }
+}
+
 impl Resistive {
     /// An empty circuit.
     pub fn new() -> Self {
@@ -246,9 +353,14 @@ impl Resistive {
 
     /// Solves a piece, into the room kept for it. `false` when nothing holds
     /// it.
-    fn solve(&mut self, index: usize, capacitors: Capacitors) -> Result<bool, EngineError> {
+    fn solve(
+        &mut self,
+        index: usize,
+        capacitors: Capacitors,
+        aims: Aims,
+    ) -> Result<bool, EngineError> {
         let mut work = std::mem::take(&mut self.work);
-        let solved = self.solve_in(&mut work, index, capacitors);
+        let solved = self.solve_in(&mut work, index, capacitors, aims);
         self.work = work;
         solved
     }
@@ -258,6 +370,7 @@ impl Resistive {
         work: &mut Work,
         index: usize,
         capacitors: Capacitors,
+        aims: Aims,
     ) -> Result<bool, EngineError> {
         let piece = &self.pieces[index];
         work.sources.clear();
@@ -280,16 +393,36 @@ impl Resistive {
             work.solution.push(voltage);
             return Ok(true);
         }
-        let has_memory = !piece.capacitors.is_empty();
+        let has_memory = piece.has_memory();
         if work.sources.is_empty() && !has_memory {
             return Ok(false);
         }
+        work.laws.clear();
+        for &element in piece.steered.iter().filter(|e| !self.open[**e]) {
+            if let Some(leg) = self.leg(element) {
+                let (aim, speed) = (self.held[element], self.ways[element].speed);
+                let law = leg.law(aims, aim, speed, self.goals[element] - aim);
+                work.laws.push((element, leg, law));
+            }
+        }
+        // What only listens holds no node either.
+        let has_air = has_memory || !piece.steered.is_empty();
+        // Where there may be no rest at all, it is not looked for for long.
+        let is_sought = aims == Aims::There && !piece.slow.is_empty();
+        let rounds = if is_sought { TRIES } else { MAX_ITERATIONS };
+        // With nothing else that bends, where they stay on the pieces they are
+        // on is the solution, and not only near it.
+        let is_straight = !work.laws.is_empty() && {
+            let mut all = piece.elements.iter().map(|e| &self.netlist.elements[*e]);
+            all.all(|e| !e.bends() || matches!(e, Element::Steered { .. }))
+        };
+        work.at.clear();
 
         let size = piece.nodes.len();
         let width = size + 1;
         work.last.clear();
         work.last.resize(size, f64::INFINITY);
-        for _ in 0..MAX_ITERATIONS {
+        for _ in 0..rounds {
             #[cfg(test)]
             crate::math::ROUNDS.set(crate::math::ROUNDS.get() + 1);
             work.matrix.clear();
@@ -303,15 +436,24 @@ impl Resistive {
                 rows.matrix[at * width + at] += conductance;
                 rows.matrix[at * width + size] += conductance * voltage;
             }
-            if has_memory {
+            if has_air {
                 for at in 0..size {
                     rows.matrix[at * width + at] += AIR;
                 }
             }
             work.ties.clear();
             let row = |node: NodeId| self.row_of[node.0 as usize];
+            for (element, leg, law) in &work.laws {
+                leg.add(&mut rows, On::of(self.junctions[*element][0]), law);
+            }
             for &element in &piece.elements {
-                let (a, b) = self.netlist.elements[element].nodes();
+                let what = &self.netlist.elements[element];
+                if !self.open[element] && matches!(what, Element::Steered { .. })
+                    || matches!(what, Element::Sunk { .. })
+                {
+                    continue;
+                }
+                let (a, b) = what.nodes();
                 if let Some((near, [c, b, e])) = self.bent(element) {
                     rows.current(c, e, &[(near.c[0], b, e), (near.c[1], b, c)], near.c[2]);
                     rows.current(b, e, &[(near.b[0], b, e), (near.b[1], b, c)], near.b[2]);
@@ -330,16 +472,27 @@ impl Resistive {
                     }
                 }
             }
-            if !eliminate(&mut work.matrix, size, &mut work.solution) {
+            let Some(is_turned) = eliminate(&mut work.matrix, size, &mut work.solution) else {
                 return Err(EngineError::Failed("the circuit has no solution".into()));
-            }
+            };
             if !piece.bends {
                 return Ok(true);
             }
 
+            let mut moved = false;
+            if !work.laws.is_empty() {
+                let walk = Walk {
+                    laws: &work.laws,
+                    row_of: &self.row_of,
+                };
+                let (at, solution) = (&mut work.at, &mut work.solution);
+                moved = walk.go(at, solution, &mut self.junctions, is_turned);
+                if is_straight && !moved {
+                    return Ok(true);
+                }
+            }
             let solution = &work.solution;
             let volts = |node: NodeId| solution[self.row_of[node.0 as usize]];
-            let mut moved = false;
             for &element in &piece.elements {
                 if self.open[element] {
                     continue;
@@ -404,7 +557,7 @@ impl Resistive {
             let mut sources = work.sources.iter();
             let is_still = ties.all(|&(a, b, slope)| is_little(step(a) - step(b), slope))
                 && sources.all(|&(at, _, conductance)| is_little(step(at), conductance))
-                && (!has_memory || (0..size).all(|at| is_little(step(at), AIR)));
+                && (!has_air || (0..size).all(|at| is_little(step(at), AIR)));
             if is_still && !moved {
                 return Ok(true);
             }
@@ -436,6 +589,25 @@ impl Resistive {
         }
     }
 
+    /// What is steered by an element, where that is what it is.
+    fn leg(&self, element: usize) -> Option<Leg> {
+        let Element::Steered {
+            out,
+            high,
+            low,
+            steering,
+        } = self.netlist.elements[element]
+        else {
+            return None;
+        };
+        Some(Leg {
+            out,
+            high,
+            low,
+            steering,
+        })
+    }
+
     /// An element of two nodes as a conductance and a current beside it, around
     /// what it was last seen at.
     fn line(&self, element: usize, capacitors: Capacitors) -> (f64, f64) {
@@ -455,6 +627,28 @@ impl Resistive {
                     )
                 }
             },
+            Element::Coil {
+                inductance, series, ..
+            } => match capacitors {
+                Capacitors::Open => (1.0 / series.0, 0.0),
+                Capacitors::Held => (LOOSE, self.held[element]),
+                Capacitors::After(seconds) => {
+                    let (held, before) = (self.held[element], self.junctions[element][0]);
+                    let push = before - series.0 * held;
+                    // What ends within the shortest step would go around what
+                    // it ends at, from one side to the other: it is taken there.
+                    let goes = (push / inductance.0 * seconds).abs();
+                    let is_sudden =
+                        seconds < 1.5 * SHORTEST && goes > (self.goals[element] - held).abs();
+                    let (by, push) = if is_sudden {
+                        (seconds / inductance.0, 0.0)
+                    } else {
+                        (seconds / inductance.0 / 2.0, push)
+                    };
+                    let scale = 1.0 / (1.0 + by * series.0);
+                    (by * scale, (held + by * push) * scale)
+                }
+            },
             Element::Diode { model, .. } => {
                 let junction = self.junctions[element][0];
                 let width = model.emission * THERMAL;
@@ -471,7 +665,7 @@ impl Resistive {
     }
 
     /// Takes a solution as what the piece is at now.
-    fn take(&mut self, index: usize, is_held: bool, capacitors: Capacitors) {
+    fn take(&mut self, index: usize, is_held: bool, capacitors: Capacitors, aims: Aims) {
         if !is_held {
             for &node in &self.pieces[index].nodes {
                 self.voltages[node] = None;
@@ -496,6 +690,10 @@ impl Resistive {
                 let sum = |t: [f64; 3]| Ampere(t[0] * forward + t[1] * backward + t[2]);
                 self.currents[element] = sum(near.c);
                 self.bases[element] = sum(near.b);
+            } else if let (Some(leg), false) = (self.leg(element), self.open[element]) {
+                self.take_leg(element, &leg, aims);
+            } else if let Element::Sunk { of, .. } = what {
+                self.currents[element] = self.bases[of.0 as usize];
             } else {
                 let across = volts(a) - volts(b);
                 let (slope, offset) = self.line(element, capacitors);
@@ -507,8 +705,67 @@ impl Resistive {
                 {
                     self.held[element] = across;
                 }
+                if matches!(what, Element::Coil { .. }) && !self.open[element] {
+                    if capacitors != Capacitors::Held {
+                        self.held[element] = self.currents[element].0;
+                    }
+                    self.junctions[element][0] = across;
+                }
             }
         }
+    }
+
+    /// The same for a steered leg, whose voltages are already those of now.
+    fn take_leg(&mut self, element: usize, leg: &Leg, aims: Aims) {
+        let volts = |node: NodeId| self.voltages[node.0 as usize].map_or(0.0, |v| v.0);
+        let law = match aims {
+            // Where it is by now was found with the rest.
+            Aims::After(_) if leg.is_slow() => {
+                leg.law(Aims::Held, self.junctions[element][1], 0.0, 0.0)
+            }
+            _ => leg.law(aims, self.held[element], 0.0, 0.0),
+        };
+        let found = leg.find(volts, &law, On::of(self.junctions[element][0]));
+        let end = found.on.end;
+        let past = match end {
+            0 => 0.0,
+            _ => (found.wants - found.aim) * f64::from(end.signum()) / leg.steering.gain,
+        };
+        let speed = if leg.is_slow() {
+            leg.speed(found.aim, found.wants, end)
+        } else {
+            0.0
+        };
+        // How fast these change is known from one step to the next.
+        let (was, seconds) = (self.ways[element], self.work.seconds);
+        let each = |more: f64, is: bool| {
+            if seconds > 0.0 && is {
+                more / seconds
+            } else {
+                0.0
+            }
+        };
+        let (moved, room) = (found.aim - self.held[element], found.room);
+        let arrives = match each(moved, end == 0 && !leg.is_slow()) {
+            up if up > 0.0 => room[1] / up,
+            down if down < 0.0 => room[0] / -down,
+            _ => f64::INFINITY,
+        };
+        self.ways[element] = Way {
+            arrives,
+            speed,
+            quickens: if was.speed.abs() < LEAVING && speed.abs() > LEAVING {
+                f64::INFINITY
+            } else {
+                each(speed / was.speed - 1.0, speed * was.speed > 0.0)
+            },
+            past,
+            closing: each(was.past - past, was.past > 0.0 && past > 0.0),
+        };
+        self.held[element] = found.aim;
+        self.bases[element] = Ampere(found.takes);
+        let is_higher = leg.high.is_some();
+        self.currents[element] = Ampere(if is_higher { found.gives } else { found.takes });
     }
 
     /// Puts a piece as a solution left it, if one is known that came from
@@ -559,24 +816,34 @@ impl Resistive {
     }
 
     fn settle_piece(&mut self, index: usize) -> Result<(), EngineError> {
+        self.work.seconds = 0.0;
         let piece = &mut self.pieces[index];
         piece.next = None;
-        if piece.capacitors.is_empty() {
+        if !piece.has_memory() {
             if self.recall(index) {
                 return Ok(());
             }
             let elements = self.pieces[index].elements.iter();
             let from = elements.map(|e| self.junctions[*e]).collect();
-            let rest = self.solve(index, Capacitors::Open)?;
-            self.take(index, rest, Capacitors::Open);
+            let rest = self.solve(index, Capacitors::Open, Aims::There)?;
+            self.take(index, rest, Capacitors::Open, Aims::There);
             self.keep(index, from);
             return Ok(());
         }
-        let rest = self.solve(index, Capacitors::Open)?;
+        let is_slow = !piece.slow.is_empty();
+        let before = is_slow.then(|| self.kept_junctions(index));
+        if self.pieces[index].capacitors.is_empty() {
+            return self.steer(index, Capacitors::Open);
+        }
+        let rest = match self.solve(index, Capacitors::Open, Aims::There) {
+            // It has nowhere to rest: an oscillator.
+            Err(_) if is_slow => None,
+            rest => Some(rest?),
+        };
         // Where everything would end up says how far each has to go.
         let solution = &self.work.solution;
         let volts = |node: NodeId| {
-            if rest {
+            if rest == Some(true) {
                 solution[self.row_of[node.0 as usize]]
             } else {
                 0.0
@@ -584,24 +851,135 @@ impl Resistive {
         };
         for &capacitor in &self.pieces[index].capacitors {
             let (a, b) = self.netlist.elements[capacitor].nodes();
-            self.goals[capacitor] = volts(a) - volts(b);
+            let series = match &self.netlist.elements[capacitor] {
+                Element::Coil { series, .. } => series.0,
+                _ => 1.0,
+            };
+            self.goals[capacitor] = match rest {
+                Some(_) => (volts(a) - volts(b)) / series,
+                None => f64::INFINITY,
+            };
         }
-        if self.is_at_rest(index) {
-            self.take(index, rest, Capacitors::Open);
+        // All of it has to be there: a capacitor may only be passing by.
+        let is_there = |e: &usize| (self.junctions[*e][1] - self.held[*e]).abs() < ARRIVED;
+        let is_there = self.pieces[index].slow.iter().all(is_there);
+        if let Some(rest) = rest
+            && self.is_at_rest(index)
+            && is_there
+        {
+            self.take(index, rest, Capacitors::Open, Aims::There);
             return Ok(());
         }
-        let now = self.solve(index, Capacitors::Held)?;
-        self.take(index, now, Capacitors::Held);
+        if let Some(before) = before {
+            self.put_junctions(index, &before);
+            return self.steer(index, Capacitors::Held);
+        }
+        let now = self.solve(index, Capacitors::Held, Aims::There)?;
+        self.take(index, now, Capacitors::Held, Aims::There);
         self.plan(index);
         Ok(())
     }
 
-    fn is_at_rest(&self, index: usize) -> bool {
-        let mut capacitors = self.pieces[index].capacitors.iter();
-        capacitors.all(|&c| self.open[c] || (self.goals[c] - self.held[c]).abs() < REST)
+    fn kept_junctions(&self, index: usize) -> Vec<[f64; 2]> {
+        let elements = self.pieces[index].elements.iter();
+        elements.map(|e| self.junctions[*e]).collect()
     }
 
-    /// Finds when the first capacitor will have moved a step.
+    fn put_junctions(&mut self, index: usize, all: &[[f64; 2]]) {
+        for (element, was) in self.pieces[index].elements.iter().zip(all) {
+            self.junctions[*element] = *was;
+        }
+    }
+
+    /// Sees what the steered legs of a piece do from now on, where they are now
+    /// and the capacitors with them.
+    fn steer(&mut self, index: usize, capacitors: Capacitors) -> Result<(), EngineError> {
+        let now = self.solve(index, capacitors, Aims::Held)?;
+        self.take(index, now, capacitors, Aims::Held);
+        self.seek(index, capacitors);
+        Ok(())
+    }
+
+    /// Finds where the steered legs of a piece are going, puts them there if
+    /// they are as good as there, and plans the next step.
+    fn seek(&mut self, index: usize, capacitors: Capacitors) {
+        let before = self.kept_junctions(index);
+        let found = self.solve(index, capacitors, Aims::There);
+        let is_found = found.is_ok();
+        let (mut furthest, mut is_toward) = (0.0_f64, true);
+        for &slow in &self.pieces[index].slow {
+            let left = self.junctions[slow][1] - self.held[slow];
+            let speed = self.ways[slow].speed;
+            self.goals[slow] = if is_found {
+                self.junctions[slow][1]
+            } else {
+                self.held[slow]
+            };
+            furthest = furthest.max(left.abs());
+            is_toward &= speed * left >= 0.0 || speed.abs() < LEAVING;
+        }
+        let is_still = self.pieces[index]
+            .slow
+            .iter()
+            .all(|e| self.ways[*e].speed.abs() < LEAVING);
+        let arrives = is_toward && (furthest < ARRIVED || is_still);
+        if let (Ok(held), true) = (found, arrives) {
+            self.take(index, held, capacitors, Aims::There);
+            self.pieces[index].is_going = false;
+        } else {
+            self.put_junctions(index, &before);
+            self.pieces[index].is_going = true;
+        }
+        self.plan(index);
+    }
+
+    /// Whether the steered legs of a piece are not where they aim yet.
+    fn is_on_its_way(&self, index: usize) -> bool {
+        self.pieces[index].is_going
+    }
+
+    fn is_at_rest(&self, index: usize) -> bool {
+        let mut capacitors = self.pieces[index].capacitors.iter();
+        capacitors.all(|&c| {
+            let left = (self.goals[c] - self.held[c]).abs();
+            let Element::Coil { series, .. } = &self.netlist.elements[c] else {
+                return self.open[c] || left < REST;
+            };
+            let across = self.junctions[c][0] - series.0 * self.held[c];
+            let near = (NEARLY * self.goals[c].abs()).max(LITTLE);
+            self.open[c] || across.abs() < REST && left < near
+        })
+    }
+
+    /// How long a step of a piece with a coil is: what all it holds is away
+    /// from where it rests, by how fast it all goes, both by the energy in it.
+    fn turn(&self, index: usize) -> Option<f64> {
+        let (mut away, mut speed) = (0.0, 0.0);
+        for &c in &self.pieces[index].capacitors {
+            let (each, moves) = match &self.netlist.elements[c] {
+                _ if self.open[c] => continue,
+                Element::Capacitor { capacitance, .. } => {
+                    (capacitance.0, self.currents[c].0 / capacitance.0)
+                }
+                Element::Coil {
+                    inductance, series, ..
+                } => {
+                    let across = self.junctions[c][0] - series.0 * self.held[c];
+                    (inductance.0, across / inductance.0)
+                }
+                _ => continue,
+            };
+            // With nowhere to rest, it is counted from nothing.
+            let goal = self.goals[c];
+            let left = if goal.is_finite() { goal } else { 0.0 } - self.held[c];
+            away += each * left * left;
+            speed += each * moves * moves;
+        }
+        (speed > 0.0).then(|| TURN * (away / speed).sqrt())
+    }
+
+    /// Finds when the first capacitor will have moved a step, or the first leg
+    /// that is on its way.
     fn plan(&mut self, index: usize) {
         let whole = self.pieces[index].capacitors.iter();
         let whole = whole.filter(|capacitor| !self.open[**capacitor]);
@@ -610,14 +988,129 @@ impl Resistive {
                 return None;
             };
             let speed = self.currents[c].0.abs() / capacitance.0;
-            let step = (SHARE * (self.goals[c] - self.held[c]).abs()).max(STEP);
+            let way = self.goals[c] - self.held[c];
+            // Away from where it could rest, by what legs make of it, that says
+            // nothing of how far it goes.
+            let is_toward = self.pieces[index].slow.is_empty() || way * self.currents[c].0 > 0.0;
+            let step = if way.is_finite() && is_toward {
+                (SHARE * way.abs()).max(STEP)
+            } else {
+                ASTRAY
+            };
             (speed > SLOW).then_some(step / speed)
         });
-        let first = steps.min_by(f64::total_cmp);
+        let legs = self.pieces[index].slow.iter();
+        let legs = legs.filter(|leg| self.is_on_its_way(index) && !self.open[**leg]);
+        let strides = legs.filter_map(|&leg| {
+            let (left, way) = (self.goals[leg] - self.held[leg], self.ways[leg]);
+            let speed = way.speed.abs();
+            if speed <= LEAVING {
+                return None;
+            }
+            let is_new = way.quickens.is_infinite();
+            let near =
+                left * way.speed > 0.0 && left.abs() < NEAR && (is_new || way.quickens <= 0.0);
+            let seconds = match left * way.speed {
+                // It comes to rest, and all of that is one step.
+                _ if near => log(2.0 * (left.abs() / ARRIVED).max(1.0)) * left.abs(),
+                on if on > 0.0 => (STRIDE * left.abs()).max(LEAST),
+                // Away from where it could rest, ever faster.
+                _ if left.abs() > ARRIVED / 1e3 => STRIDE * left.abs(),
+                _ => FAR,
+            } / speed;
+            // What feeds itself is soon much faster, and at most this much.
+            Some(match &self.netlist.elements[leg] {
+                _ if near => seconds,
+                Element::Steered { steering, .. } if is_new => {
+                    seconds.min(STRIDE / (std::f64::consts::TAU * steering.hertz))
+                }
+                _ if way.quickens > 0.0 => seconds.min(STRIDE / way.quickens),
+                _ => seconds,
+            })
+        });
+        // What is about to leave an end is looked at as it does, and what goes
+        // at once from one to the other is looked at as it arrives: that is
+        // when those that hear it do.
+        let steered = self.pieces[index].steered.iter();
+        let meets = steered.filter_map(|&leg| {
+            let way = self.ways[leg];
+            let leaves = (way.past > 0.0 && way.closing > 0.0).then_some(way.past / way.closing);
+            leaves.or((way.arrives > 0.0).then_some(way.arrives))
+        });
+        let first = if self.pieces[index].coils > 0 {
+            self.turn(index)
+        } else {
+            steps.min_by(f64::total_cmp)
+        };
+        let first = strides.chain(first).min_by(f64::total_cmp);
+        let first = first.map(|first| meets.fold(first, f64::min));
         // A nanosecond at least, and an hour at most.
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        let span = |seconds: f64| Span::from_ps((seconds.clamp(1e-9, 3_600.0) * 1e12) as u64);
+        let span = |seconds: f64| Span::from_ps((seconds.clamp(SHORTEST, 3_600.0) * 1e12) as u64);
         self.pieces[index].next = first.map(|seconds| self.now + span(seconds));
+    }
+}
+
+impl Resistive {
+    /// Moves a piece by so many seconds, to now.
+    fn step(&mut self, index: usize, seconds: f64) -> Result<(), EngineError> {
+        self.work.seconds = seconds;
+        let step = Capacitors::After(seconds);
+        if self.pieces[index].slow.is_empty() {
+            let after = self.solve(index, step, Aims::There)?;
+            self.take(index, after, step, Aims::There);
+            return self.go_on(index);
+        }
+        let before = self.kept_junctions(index);
+        let was_on_its_way = self.is_on_its_way(index);
+        let aims = if was_on_its_way {
+            Aims::After(seconds)
+        } else {
+            Aims::There
+        };
+        let after = self.solve(index, step, aims);
+        let follows = was_on_its_way || self.only_follows(index, &before);
+        if let (Ok(after), true) = (after, follows) {
+            self.take(index, after, step, aims);
+        } else {
+            // They go somewhere else from here: they stood still until now.
+            self.put_junctions(index, &before);
+            let after = self.solve(index, step, Aims::Held)?;
+            self.take(index, after, step, Aims::Held);
+            self.pieces[index].is_going = true;
+        }
+        if self.is_on_its_way(index) {
+            self.work.seconds = 0.0;
+            self.seek(index, Capacitors::Held);
+            return Ok(());
+        }
+        self.go_on(index)
+    }
+
+    /// Whether the legs of a piece went on from where they were, and did not
+    /// leave an end or go far.
+    fn only_follows(&self, index: usize, before: &[[f64; 2]]) -> bool {
+        let piece = &self.pieces[index];
+        let mut all = piece.elements.iter().zip(before);
+        all.all(|(element, was)| {
+            let is_slow = piece.slow.contains(element);
+            let (end, now) = (On::of(was[0]).end, On::of(self.junctions[*element][0]).end);
+            let moved = self.junctions[*element][1] - self.held[*element];
+            let Element::Steered { steering, .. } = &self.netlist.elements[*element] else {
+                return true;
+            };
+            let most = NEAR.min(EASY * steering.slew * self.work.seconds);
+            !is_slow || ((end == 0 || end == now) && moved.abs() < most)
+        })
+    }
+
+    fn go_on(&mut self, index: usize) -> Result<(), EngineError> {
+        if self.is_at_rest(index) {
+            self.settle_piece(index)
+        } else {
+            self.plan(index);
+            Ok(())
+        }
     }
 }
 
@@ -713,23 +1206,24 @@ fn limit(slope: f64, saturation: Ampere, old: f64, new: f64) -> f64 {
 }
 
 /// Gaussian elimination with partial pivoting, on rows of `size` cells and the
-/// right side. `false` when there is no single solution.
-fn eliminate(matrix: &mut [f64], size: usize, solution: &mut Vec<f64>) -> bool {
+/// right side. Whether they are turned, with a determinant below zero, which
+/// nothing that only takes power has; `None` when there is no single solution.
+fn eliminate(matrix: &mut [f64], size: usize, solution: &mut Vec<f64>) -> Option<bool> {
     let width = size + 1;
+    let mut is_turned = false;
     for column in 0..size {
         let pivot = (column..size).max_by(|&a, &b| {
             let (a, b) = (a * width + column, b * width + column);
             matrix[a].abs().total_cmp(&matrix[b].abs())
         });
-        let Some(pivot) = pivot.filter(|at| matrix[at * width + column].abs() >= 1e-18) else {
-            return false;
-        };
+        let pivot = pivot.filter(|at| matrix[at * width + column].abs() >= 1e-18)?;
         let (above, below) = matrix.split_at_mut((column + 1) * width);
         if pivot > column {
             let from = (pivot - column - 1) * width;
             above[column * width..].swap_with_slice(&mut below[from..from + width]);
         }
         let top = &above[column * width + column..];
+        is_turned ^= (pivot > column) != (top[0] < 0.0);
         for row in below.chunks_exact_mut(width) {
             let row = &mut row[column..];
             let factor = row[0] / top[0];
@@ -747,7 +1241,7 @@ fn eliminate(matrix: &mut [f64], size: usize, solution: &mut Vec<f64>) -> bool {
         let known: f64 = (at + 1..size).map(|c| row[c] * solution[c]).sum();
         solution[at] = (row[size] - known) / row[at];
     }
-    solution.iter().all(|v| v.is_finite())
+    solution.iter().all(|v| v.is_finite()).then_some(is_turned)
 }
 
 /// The lowest node of the piece `node` is in.
@@ -767,7 +1261,10 @@ impl Circuit for Resistive {
                 | Element::Diode { .. }
                 | Element::Transistor { .. }
                 | Element::Field { .. }
-                | Element::Capacitor { .. } => {}
+                | Element::Capacitor { .. }
+                | Element::Coil { .. }
+                | Element::Steered { .. }
+                | Element::Sunk { .. } => {}
                 other => return Err(EngineError::Unsupported(format!("{other:?}"))),
             }
         }
@@ -776,7 +1273,7 @@ impl Circuit for Resistive {
         let mut root: Vec<usize> = (0..nodes).collect();
         for element in &netlist.elements {
             let (a, b) = element.nodes();
-            for other in [Some(b), element.base()].into_iter().flatten() {
+            for other in element.others().chain([b]) {
                 let a = find(&mut root, a.0 as usize);
                 let b = find(&mut root, other.0 as usize);
                 root[a.max(b)] = a.min(b);
@@ -804,8 +1301,15 @@ impl Circuit for Resistive {
             let piece = self.piece_of[element.nodes().0.0 as usize];
             self.pieces[piece].elements.push(index);
             self.pieces[piece].bends |= element.bends();
-            if matches!(element, Element::Capacitor { .. }) {
+            if matches!(element, Element::Capacitor { .. } | Element::Coil { .. }) {
                 self.pieces[piece].capacitors.push(index);
+            }
+            self.pieces[piece].coils += usize::from(matches!(element, Element::Coil { .. }));
+            if let Element::Steered { steering, .. } = element {
+                self.pieces[piece].steered.push(index);
+                if steering.hertz.is_finite() {
+                    self.pieces[piece].slow.push(index);
+                }
             }
         }
         for (index, node) in netlist.ports.iter().enumerate() {
@@ -815,7 +1319,7 @@ impl Circuit for Resistive {
         }
         let pieces = 0..self.pieces.len();
         self.dirty = pieces.clone().collect();
-        let has_memory = |piece: &usize| !self.pieces[*piece].capacitors.is_empty();
+        let has_memory = |piece: &usize| self.pieces[*piece].has_memory();
         self.moving = pieces.filter(has_memory).collect();
         self.now = at;
         self.drives = vec![Drive::HighZ; netlist.ports.len()];
@@ -824,6 +1328,7 @@ impl Circuit for Resistive {
         self.bases = vec![Ampere(0.0); netlist.elements.len()];
         self.held = vec![0.0; netlist.elements.len()];
         self.goals = vec![0.0; netlist.elements.len()];
+        self.ways = vec![Way::default(); netlist.elements.len()];
         self.open = vec![false; netlist.elements.len()];
         self.currents = vec![Ampere(0.0); netlist.elements.len()];
         self.netlist = netlist.clone();
@@ -850,14 +1355,7 @@ impl Circuit for Resistive {
             if self.pieces[index].next.is_none() {
                 continue;
             }
-            let step = Capacitors::After(seconds);
-            let after = self.solve(index, step)?;
-            self.take(index, after, step);
-            if self.is_at_rest(index) {
-                self.settle_piece(index)?;
-            } else {
-                self.plan(index);
-            }
+            self.step(index, seconds)?;
         }
         Ok(())
     }
@@ -879,6 +1377,20 @@ impl Circuit for Resistive {
                 let is_other = resistance.0.to_bits() != new.0.to_bits();
                 *resistance = new;
                 let node = *a;
+                if is_other {
+                    let piece = &mut self.pieces[self.piece_of[node.0 as usize]];
+                    (piece.known, piece.oldest) = (Vec::new(), 0);
+                }
+                node
+            }
+            Change::Aim { element, volts } => {
+                let at = element.0 as usize;
+                let Element::Steered { out, steering, .. } = &mut self.netlist.elements[at] else {
+                    return Err(EngineError::Unsupported("only a steered leg aims".into()));
+                };
+                let is_other = steering.volts.0.to_bits() != volts.0.to_bits();
+                steering.volts = volts;
+                let node = *out;
                 if is_other {
                     let piece = &mut self.pieces[self.piece_of[node.0 as usize]];
                     (piece.known, piece.oldest) = (Vec::new(), 0);
@@ -960,7 +1472,7 @@ impl Circuit for Resistive {
 
 #[cfg(test)]
 mod tests {
-    use protobench_contracts::{DiodeModel, Farad, Ohm};
+    use protobench_contracts::{DiodeModel, Farad, Henry, Ohm};
 
     use super::*;
 
@@ -1134,6 +1646,153 @@ mod tests {
         let later = circuit.now() + Span::from_ms(100);
         circuit.advance(later).unwrap();
         assert!((circuit.voltage(NodeId(1)).unwrap().0 - 5.0).abs() < 0.01);
+    }
+
+    fn coil(a: u32, b: u32, henries: f64, ohms: f64) -> Element {
+        Element::Coil {
+            a: NodeId(a),
+            b: NodeId(b),
+            inductance: Henry(henries),
+            series: Ohm(ohms),
+        }
+    }
+
+    /// Goes on for so many seconds from where it is, and tells how many steps
+    /// it took. `see` is told when each is, from then.
+    fn goes(circuit: &mut Resistive, seconds: f64, mut see: impl FnMut(f64, &Resistive)) -> u32 {
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let span = Span::from_ps((seconds * 1e12).round() as u64);
+        let (from, mut steps) = (circuit.now(), 0);
+        while let Some(at) = circuit.next_event().filter(|at| *at < from + span) {
+            circuit.advance(at).unwrap();
+            steps += 1;
+            see((at - from).as_secs_f64(), circuit);
+        }
+        circuit.advance(from + span).unwrap();
+        see(seconds, circuit);
+        steps
+    }
+
+    fn drives(circuit: &mut Resistive, port: u32, drive: Drive) {
+        let port = PortId(port);
+        circuit.change(Change::Drive { port, drive }).unwrap();
+        circuit.settle().unwrap();
+    }
+
+    #[test]
+    fn the_current_of_a_coil_grows_as_on_paper_and_rests() {
+        // 10 mH and 100 Ω in all: a tenth of a millisecond, and 50 mA.
+        let elements = vec![resistor(0, 1, 75.0), coil(1, 2, 1e-2, 20.0)];
+        let ends = [(0, source(5.0, 4.99)), (2, source(0.0, 0.01))];
+        let mut circuit = solved(3, elements, &ends);
+        let amps = |c: &Resistive| c.current(ElementId(1)).0;
+        assert!(amps(&circuit).abs() < 1e-5, "{}", amps(&circuit));
+        // All the voltage is across it at first.
+        assert!((circuit.voltage(NodeId(1)).unwrap().0 - 5.0).abs() < 1e-3);
+        let steps = goes(&mut circuit, 2e-3, |at, c| {
+            let paper = 0.05 * (1.0 - libm::exp(-at / 1e-4));
+            assert!((amps(c) - paper).abs() < 5e-5, "{at} s: {}", amps(c));
+        });
+        assert!(steps < 120, "{steps} steps");
+        assert!((amps(&circuit) - 0.05).abs() < 1e-7);
+        assert_eq!(circuit.next_event(), None);
+    }
+
+    #[test]
+    fn a_coil_and_a_capacitor_ring_at_their_hertz_and_die_out() {
+        // 10 mH and 1 µF: 1.59 kHz, and half of it gone every 1.39 ms by 10 Ω.
+        let (henries, farads, ohms) = (1e-2, 1e-6, 10.0);
+        let elements = vec![coil(0, 1, henries, ohms - 0.02), capacitor(1, 2, farads)];
+        let ends = [(0, source(5.0, 0.01)), (2, source(0.0, 0.01))];
+        let mut circuit = solved(3, elements, &ends);
+        let dies = ohms / (2.0 * henries);
+        let turns = (1.0 / (henries * farads) - dies * dies).sqrt();
+        let steps = goes(&mut circuit, 30e-3, |at, c| {
+            let (sin, cos) = (libm::sin(turns * at), libm::cos(turns * at));
+            let paper = 5.0 * (1.0 - libm::exp(-dies * at) * (cos + dies / turns * sin));
+            let is = c.voltage(NodeId(1)).unwrap().0;
+            assert!((is - paper).abs() < 0.06, "{at} s: {is}, on paper {paper}");
+        });
+        assert_eq!(circuit.next_event(), None, "after {steps} steps");
+        assert!(steps < 3_000, "{steps} steps");
+    }
+
+    #[test]
+    fn a_coil_let_go_goes_on_through_its_diode_or_pushes_as_high_as_it_has_to() {
+        for has_diode in [true, false] {
+            // 50 mA out of a pin, that lets go; and 47 kΩ of its own beside it.
+            let mut elements = vec![coil(0, 1, 1e-2, 75.0), resistor(0, 1, 47e3)];
+            if has_diode {
+                elements.push(led(1, 0));
+            }
+            let ends = [(0, source(5.0, 25.0)), (1, source(0.0, 0.01))];
+            let mut circuit = solved(2, elements, &ends);
+            goes(&mut circuit, 5e-3, |_, _| ());
+            let amps = |c: &Resistive| c.current(ElementId(0)).0;
+            let from = amps(&circuit);
+            assert!((from - 0.05).abs() < 1e-3, "{from}");
+            drives(&mut circuit, 0, Drive::HighZ);
+            // What goes through it does not change at once.
+            assert!((amps(&circuit) / from - 1.0).abs() < 1e-3);
+            let under = -circuit.voltage(NodeId(0)).unwrap().0;
+            if has_diode {
+                assert!((1.0..3.0).contains(&under), "{under} V");
+            } else {
+                assert!((under / (from * 47e3) - 1.0).abs() < 0.01, "{under} V");
+            }
+            let mut last = from;
+            let steps = goes(&mut circuit, 5e-3, |at, c| {
+                assert!(
+                    (-1e-6..=last + 1e-9).contains(&amps(c)),
+                    "{at} s: {}",
+                    amps(c)
+                );
+                last = amps(c);
+            });
+            assert!(last.abs() < 2e-6, "{last}");
+            assert!(steps < 400, "{steps} steps");
+        }
+    }
+
+    #[test]
+    fn a_coil_cut_by_a_switch_ends_and_does_not_go_back_and_forth() {
+        // It ends in 10 ps, which is no step: a contact that opens.
+        let elements = vec![resistor(0, 1, 100.0), coil(1, 2, 1e-2, 20.0)];
+        let ends = [(0, source(5.0, 0.01)), (2, source(0.0, 0.01))];
+        let mut circuit = solved(3, elements, &ends);
+        goes(&mut circuit, 5e-3, |_, _| ());
+        let amps = |c: &Resistive| c.current(ElementId(1)).0;
+        let element = ElementId(0);
+        let resistance = Ohm(1e9);
+        circuit
+            .change(Change::Resistance {
+                element,
+                resistance,
+            })
+            .unwrap();
+        circuit.settle().unwrap();
+        let steps = goes(&mut circuit, 1e-3, |at, c| {
+            assert!((-1e-6..0.05).contains(&amps(c)), "{at} s: {}", amps(c));
+        });
+        assert!(steps < 50, "{steps} steps");
+        assert!(amps(&circuit).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_coil_goes_back_in_time_to_the_last_bit() {
+        let elements = vec![coil(0, 1, 1e-2, 10.0), capacitor(1, 2, 1e-6)];
+        let ends = [(0, source(5.0, 0.01)), (2, source(0.0, 0.01))];
+        let mut circuit = solved(3, elements, &ends);
+        goes(&mut circuit, 1e-3, |_, _| ());
+        let mut kept = Vec::new();
+        circuit.snapshot(&mut kept).unwrap();
+        let after = |c: &mut Resistive| {
+            goes(c, 1e-3, |_, _| ());
+            (c.current(ElementId(0)).0.to_bits(), c.next_event())
+        };
+        let first = after(&mut circuit);
+        circuit.rewind(&mut &kept[..]).unwrap();
+        assert_eq!(after(&mut circuit), first);
     }
 
     fn opened(circuit: &mut Resistive, element: u32, is_open: bool) {

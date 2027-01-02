@@ -439,7 +439,7 @@ fn setting(kind: Kind, key: &str, text: &str, pick: Pick) -> Result<Kind, String
         Some(Unit::Volt) => plain(text, &["V"], pick)?,
         Some(Unit::Ampere) => plain(text, &["A"], pick)?,
         // How a sensor is turned, and how hard it is pushed: a number alone.
-        Some(Unit::Ohm | Unit::Farad) | None => plain(text, &[], pick)?,
+        Some(Unit::Ohm | Unit::Farad | Unit::Henry) | None => plain(text, &[], pick)?,
     };
     Ok(kind.with(key, to))
 }

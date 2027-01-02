@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
-use crate::{Formula, How, Setting};
+use crate::{Formula, How, Reach, Setting, Steered};
 
 /// A contact, or two legs of the same metal, in ohms, where its folder does
 /// not say.
@@ -25,6 +25,8 @@ pub enum Element {
     Ohms(Formula),
     /// So many farads.
     Farads(Formula),
+    /// A wire that is wound: so many ohms, and so many henries.
+    Winds(Formula, Formula),
     /// It conducts one way, from its first leg to the other.
     Junction(Junction),
     /// A transistor, from its collector to its emitter.
@@ -36,6 +38,11 @@ pub enum Element {
     Base,
     /// Nothing of its own: a leg that pushes, by the code of the part.
     Pushes,
+    /// A leg that is brought somewhere by what is around it: what it gives from
+    /// its first leg, or what it takes to the other.
+    Steered(Steered, Reach),
+    /// The other side of the leg before it, which that one steers too.
+    Shares(Reach),
 }
 
 /// A junction, the same always or by a choice the part has.
@@ -175,28 +182,37 @@ impl Junction {
 pub(crate) struct Told {
     pub(crate) ohms: Option<Formula>,
     pub(crate) farads: Option<Formula>,
+    pub(crate) henries: Option<Formula>,
     pub(crate) junction: Option<Junction>,
     pub(crate) transistor: Option<Transistor>,
+    #[serde(skip)]
+    pub(crate) steered: Option<Steered>,
+    #[serde(skip)]
+    pub(crate) reach: Option<Reach>,
 }
 
 impl Told {
-    /// What it comes to, `after` what the branch before it is, `is_number`
-    /// which settings there are, and `choice` what can be chosen.
+    /// What it comes to, `before` being the branch before it, `is_number` which
+    /// settings there are, and `choice` what can be chosen.
     pub(crate) fn read(
         self,
         how: How,
-        after: Option<&Element>,
+        before: Option<&Element>,
         is_number: &dyn Fn(&str) -> bool,
         choice: &dyn Fn(&str) -> Option<Vec<String>>,
     ) -> Result<Element, String> {
+        let is_after_steered = matches!(before, Some(Element::Steered(..)));
         let element = match (how, self) {
             (
                 How::Resists | How::Supply | How::Contact | How::Metal,
                 Self {
                     ohms,
                     farads: None,
+                    henries: None,
                     junction: None,
                     transistor: None,
+                    steered: None,
+                    reach: None,
                 },
             ) => {
                 let usual = match how {
@@ -208,12 +224,27 @@ impl Told {
                 Element::Ohms(ohms.ok_or("it does not say its `ohms`")?)
             }
             (
+                How::Resists,
+                Self {
+                    ohms: Some(ohms),
+                    farads: None,
+                    henries: Some(henries),
+                    junction: None,
+                    transistor: None,
+                    steered: None,
+                    reach: None,
+                },
+            ) => Element::Winds(ohms, henries),
+            (
                 How::Holds,
                 Self {
                     ohms: None,
                     farads: Some(farads),
+                    henries: None,
                     junction: None,
                     transistor: None,
+                    steered: None,
+                    reach: None,
                 },
             ) => Element::Farads(farads),
             (
@@ -221,8 +252,11 @@ impl Told {
                 Self {
                     ohms: None,
                     farads: None,
+                    henries: None,
                     junction: Some(junction),
                     transistor: None,
+                    steered: None,
+                    reach: None,
                 },
             ) => Element::Junction(junction),
             (
@@ -230,8 +264,11 @@ impl Told {
                 Self {
                     ohms: None,
                     farads: None,
+                    henries: None,
                     junction: None,
                     transistor: Some(transistor),
+                    steered: None,
+                    reach: None,
                 },
             ) => match transistor {
                 Transistor::Npn(npn) => Element::Transistor(npn),
@@ -242,12 +279,15 @@ impl Told {
                 Self {
                     ohms: None,
                     farads: None,
+                    henries: None,
                     junction: None,
                     transistor: None,
+                    steered: None,
+                    reach: None,
                 },
             ) if match how {
-                How::Diode => matches!(after, Some(Element::Transistor(_))),
-                How::Holds => matches!(after, Some(Element::Field(_))),
+                How::Diode => matches!(before, Some(Element::Transistor(_))),
+                How::Holds => matches!(before, Some(Element::Field(_))),
                 _ => true,
             } =>
             {
@@ -256,10 +296,26 @@ impl Told {
                     _ => Element::Base,
                 }
             }
+            (
+                How::Pushes | How::Channel,
+                Self {
+                    ohms: None,
+                    farads: None,
+                    henries: None,
+                    junction: None,
+                    transistor: None,
+                    steered,
+                    reach: Some(reach),
+                },
+            ) => match steered {
+                Some(steered) => Element::Steered(steered, reach),
+                None if is_after_steered => Element::Shares(reach),
+                None => return Err("it says what it gives and not by what: `steered`".into()),
+            },
             _ => {
                 return Err(
                     "what it is in the circuit does not go with its `how`: `ohms`, \
-                            `farads`, `junction` or `transistor`"
+                            `farads`, `henries`, `junction`, `transistor` or `steered`"
                         .into(),
                 );
             }
@@ -276,8 +332,15 @@ impl Element {
         choice: &dyn Fn(&str) -> Option<Vec<String>>,
     ) -> Result<(), String> {
         match self {
-            Self::Ohms(formula) | Self::Farads(formula) => {
+            Self::Ohms(formula)
+            | Self::Farads(formula)
+            | Self::Steered(Steered { volts: formula, .. }, _) => {
                 let unknown = formula.names().find(|name| !is_number(name));
+                unknown.map_or(Ok(()), |name| Err(format!("`{name}` is not a setting")))
+            }
+            Self::Winds(ohms, henries) => {
+                let mut names = ohms.names().chain(henries.names());
+                let unknown = names.find(|name| !is_number(name));
                 unknown.map_or(Ok(()), |name| Err(format!("`{name}` is not a setting")))
             }
             Self::Junction(Junction::Is(diode)) => diode.check(),
@@ -304,14 +367,29 @@ impl Element {
                     .then_some(())
                     .ok_or_else(|| "its `transistor` is none that exists".into())
             }
-            Self::Base | Self::Pushes => Ok(()),
+            Self::Base | Self::Pushes | Self::Shares(_) => Ok(()),
         }
+    }
+
+    /// Whether something of its own is on the bench for it: a base is of its
+    /// transistor, and what pushes is of the code.
+    pub fn is_laid(&self) -> bool {
+        !matches!(self, Self::Base | Self::Pushes)
+    }
+
+    /// Whether it is a side of a leg that is brought somewhere by what is
+    /// around it.
+    pub fn is_steered(&self) -> bool {
+        matches!(self, Self::Steered(..) | Self::Shares(_))
     }
 
     /// Whether it goes by a setting `is` tells.
     pub(crate) fn goes_by(&self, is: impl Fn(&str) -> bool) -> bool {
         match self {
-            Self::Ohms(formula) | Self::Farads(formula) => formula.names().any(is),
+            Self::Ohms(formula)
+            | Self::Farads(formula)
+            | Self::Steered(Steered { volts: formula, .. }, _) => formula.names().any(is),
+            Self::Winds(ohms, henries) => ohms.names().chain(henries.names()).any(is),
             _ => false,
         }
     }
@@ -319,7 +397,7 @@ impl Element {
     /// How many ohms it is, where it is so many.
     pub fn ohms(&self, settings: &[Setting]) -> Option<f64> {
         match self {
-            Self::Ohms(ohms) => Some(ohms.with(settings)),
+            Self::Ohms(ohms) | Self::Winds(ohms, _) => Some(ohms.with(settings)),
             _ => None,
         }
     }
@@ -360,11 +438,16 @@ mod tests {
         assert!(ohms.goes_by(|name| name == "light"));
         assert_eq!(ohms.ohms(&[("light", 1.0)]), Some(1e3));
         assert_eq!(read(How::Contact, "{}").unwrap().ohms(&[]), Some(CONTACT));
+        let coil = read(How::Resists, r#"{"ohms": 20, "henries": "light / 100"}"#).unwrap();
+        assert!(coil.goes_by(|name| name == "light"));
+        assert_eq!(coil.ohms(&[]), Some(20.0));
         for (how, told, wrong) in [
             (How::Resists, "{}", "`ohms`"),
             (How::Resists, r#"{"ohms": "dark"}"#, "`dark`"),
             (How::Resists, r#"{"ohms": 1, "farads": 1}"#, "`how`"),
             (How::Holds, r#"{"ohms": 1}"#, "`how`"),
+            (How::Resists, r#"{"henries": 1}"#, "`how`"),
+            (How::Resists, r#"{"ohms": 1, "henries": "dark"}"#, "`dark`"),
             (How::Diode, "{}", "`how`"),
             (
                 How::Light,

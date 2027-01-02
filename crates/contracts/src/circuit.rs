@@ -1,6 +1,6 @@
 use alloc::vec::Vec;
 
-use crate::{Ampere, Drive, EngineError, Farad, Ohm, Time, Volt};
+use crate::{Ampere, Drive, EngineError, Farad, Henry, Ohm, Time, Volt};
 
 /// A node of a circuit, by index.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -47,6 +47,40 @@ pub struct FieldModel {
     pub steepness: f64,
 }
 
+/// Where a leg is brought by what is around it, as the output of an amplifier
+/// or of a regulator is: so many volts above a node, and so many times what is
+/// between two others.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Steering {
+    /// What its aim is told from.
+    pub from: NodeId,
+    /// The two nodes whose difference steers it, if any does. Nothing goes into
+    /// them.
+    pub of: Option<[NodeId; 2]>,
+    /// What is added to that difference.
+    pub volts: Volt,
+    /// How many times all of that it aims at.
+    pub gain: f64,
+    /// How fast it is: at so many hertz it no longer makes anything larger.
+    /// Without end, it is where it aims at once.
+    pub hertz: f64,
+    /// The fastest it goes, in volts a second.
+    pub slew: f64,
+    /// What is between its aim and the leg.
+    pub series: Ohm,
+}
+
+/// Where what a steered leg gives comes from, or where what it takes goes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Side {
+    /// The node.
+    pub node: NodeId,
+    /// How near to it the leg is brought at most.
+    pub drop: Volt,
+    /// The most that goes that way.
+    pub most: Ampere,
+}
+
 /// Something between two nodes, or three.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
@@ -68,6 +102,17 @@ pub enum Element {
         b: NodeId,
         /// Its capacitance.
         capacitance: Farad,
+    },
+    /// A wire that is wound: what goes through it does not change at once.
+    Coil {
+        /// One terminal. Current is positive from here to `b`.
+        a: NodeId,
+        /// The other.
+        b: NodeId,
+        /// Its inductance.
+        inductance: Henry,
+        /// The resistance of its wire, which is all it is at rest.
+        series: Ohm,
     },
     /// A diode or an LED.
     Diode {
@@ -101,26 +146,76 @@ pub enum Element {
         /// How it conducts.
         model: FieldModel,
     },
+    /// A leg that is brought somewhere by what it takes from a supply, by what
+    /// it lets into another, or by both. It has one side at least.
+    Steered {
+        /// The leg.
+        out: NodeId,
+        /// Where what it gives comes from. Its current is positive from here
+        /// to the leg, and is that of the element.
+        high: Option<Side>,
+        /// Where what it takes goes. With no `high`, its current is that of the
+        /// element, positive from the leg to here.
+        low: Option<Side>,
+        /// Where it is brought.
+        steering: Steering,
+    },
+    /// What the one before it, which is steered and has two sides, lets into the
+    /// lower. It is there to be measured, and is nothing of its own.
+    Sunk {
+        /// The leg. Current is positive from here to the other.
+        out: NodeId,
+        /// Where it goes.
+        low: NodeId,
+        /// The steered one.
+        of: ElementId,
+    },
 }
 
 impl Element {
     /// Its two main terminals; positive current goes from the first to the second.
     pub fn nodes(&self) -> (NodeId, NodeId) {
         match *self {
-            Self::Resistor { a, b, .. } | Self::Capacitor { a, b, .. } => (a, b),
+            Self::Resistor { a, b, .. }
+            | Self::Capacitor { a, b, .. }
+            | Self::Coil { a, b, .. } => (a, b),
             Self::Diode { anode, cathode, .. } => (anode, cathode),
             Self::Transistor {
                 collector, emitter, ..
             } => (collector, emitter),
             Self::Field { drain, source, .. } => (drain, source),
+            Self::Steered { out, high, low, .. } => match (high, low) {
+                (Some(high), _) => (high.node, out),
+                (None, low) => (out, low.map_or(out, |low| low.node)),
+            },
+            Self::Sunk { out, low, .. } => (out, low),
         }
+    }
+
+    /// The others of one that has more than two, which no current it takes has
+    /// to go by.
+    pub fn others(&self) -> impl Iterator<Item = NodeId> + use<> {
+        let all = match *self {
+            Self::Transistor { base: third, .. } | Self::Field { gate: third, .. } => {
+                [Some(third), None, None, None]
+            }
+            Self::Steered { low, steering, .. } => {
+                let [plus, minus] = steering.of.map_or([None; 2], |of| of.map(Some));
+                [low.map(|low| low.node), Some(steering.from), plus, minus]
+            }
+            _ => [None; 4],
+        };
+        all.into_iter().flatten()
     }
 
     /// Whether its current is no straight line of the voltage across it.
     pub fn bends(&self) -> bool {
         matches!(
             self,
-            Self::Diode { .. } | Self::Transistor { .. } | Self::Field { .. }
+            Self::Diode { .. }
+                | Self::Transistor { .. }
+                | Self::Field { .. }
+                | Self::Steered { .. }
         )
     }
 
@@ -163,6 +258,13 @@ pub enum Change {
         element: ElementId,
         /// Its resistance from now on.
         resistance: Ohm,
+    },
+    /// What is added to what steers a leg is another: a sensor that got warmer.
+    Aim {
+        /// The steered element.
+        element: ElementId,
+        /// Its volts from now on.
+        volts: Volt,
     },
     /// An element lets nothing through, as one that burned, or is whole again.
     /// What it was is not forgotten: a capacitor comes back with its charge.

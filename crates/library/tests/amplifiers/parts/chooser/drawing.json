@@ -1,0 +1,9 @@
+{
+  "body": {"half": [5.78, 3], "tall": [0, 6]},
+  "paints": {"plain": {"color": "3f7fd9", "rough": 0.6}},
+  "shapes": [
+    {"pins": 0.6},
+    {"block": {"at": [0, 3.2, 0], "half": [5.78, 2.8, 3], "paint": "plain", "bevel": 0.3}}
+  ],
+  "above": {"case": {"fill": "3f7fd9", "ink": "ffffff", "name": "CHOOSER", "grown": 0.4}}
+}

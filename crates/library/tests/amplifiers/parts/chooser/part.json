@@ -1,0 +1,33 @@
+{
+  "format": 1,
+  "id": "chooser",
+  "letter": "U",
+  "shopping": {"name": ["Chooser", "Seletor"]},
+  "legs": [
+    {"name": "VCC"},
+    {"name": "IN"},
+    {"name": "OUT", "pushes": true},
+    {"name": "GND"}
+  ],
+  "code": {
+    "interface": 1,
+    "fed": {"by": "VCC", "against": "GND", "volts": 4},
+    "hears": [{"level": {"leg": "half", "share": 0.25}}]
+  },
+  "branches": [
+    {"between": ["VCC", "GND"], "how": "supply", "ohms": 10000},
+    {"between": ["VCC", "OUT"], "how": "pushes", "amperes": 0.01, "steered": {"from": "GND", "of": ["on", "GND"], "gain": 1, "ohms": 10}},
+    {"between": ["OUT", "GND"], "how": "pushes", "amperes": 0.01}
+  ],
+  "deeds": [
+    {"does": "outputs", "needs": ["joined", {"power": 4}]}
+  ],
+  "stands": {"holes": "row", "placed": 5},
+  "inside": {
+    "points": ["half", "on"],
+    "branches": [
+      {"between": ["IN", "half"], "how": "resists", "ohms": 100000.0},
+      {"between": ["half", "GND"], "how": "resists", "ohms": 100000.0}
+    ]
+  }
+}

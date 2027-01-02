@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "id": "regulator",
+  "letter": "U",
+  "shopping": {"name": ["Regulator", "Regulador"]},
+  "legs": [
+    {"name": "IN"},
+    {"name": "GND"},
+    {"name": "OUT", "pushes": true}
+  ],
+  "branches": [
+    {"between": ["IN", "GND"], "how": "supply", "ohms": 10000},
+    {"between": ["IN", "OUT"], "how": "pushes", "drop": 1.1, "amperes": 1, "steered": {"from": "GND", "volts": 3.3, "ohms": 0.05}}
+  ],
+  "deeds": [
+    {"does": "outputs", "needs": ["joined", {"power": 2}]}
+  ],
+  "stands": {"holes": "row", "placed": 5},
+  "limits": {"volts": 15, "watts": 1.5}
+}

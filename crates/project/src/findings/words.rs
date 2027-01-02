@@ -327,6 +327,14 @@ impl About {
                     )
                 }
             }
+            Trouble::TooHot { most, limit } => {
+                let (most, limit) = (quantity(most, "W"), nominal(limit, "W"));
+                self.with(
+                    "{part} turns {most} into heat, and with no heat sink it stands {limit}.",
+                    "{part} transforma {most} em calor, e sem dissipador aguenta {limit}.",
+                    &[("most", &*most), ("limit", &*limit)],
+                )
+            }
             Trouble::NoCommonGround => self.say(
                 "The - of {part} is not joined to the GND of the board.",
                 "O - de {part} não está ligado no GND da placa.",
@@ -574,6 +582,12 @@ impl About {
                 "O que trabalha em 5 V queima com mais que isso, e na hora: não dá tempo de tirar \
                  o fio.",
             ),
+            Trouble::TooHot { .. } => (
+                "The volts it holds back, times what goes through it, come out as heat. Too hot to \
+                 touch in seconds, it turns itself off if it is a regulator, and burns if it is not.",
+                "Os volts que ele segura, vezes a corrente que passa, saem como calor. Em segundos \
+                 não dá pra encostar: um regulador se desliga sozinho, e outra peça queima.",
+            ),
             Trouble::NoCommonGround => (
                 "Its volts are from its own -, and those of a pin are from the GND of the board. \
                  With the two apart nothing holds one to the other, and what they share hears \
@@ -754,6 +768,10 @@ impl About {
                 "Tire o + da fonte dali: ele vai só no que aguenta essa tensão, e isso aqui vai \
                  no 5V da placa.",
             ),
+            Trouble::TooHot { .. } => self.say(
+                "Feed it with fewer volts, ask less current of it, or screw a heat sink to it.",
+                "Alimente com menos volts, puxe menos corrente, ou parafuse um dissipador nele.",
+            ),
             Trouble::NoCommonGround => self.say(
                 "Take a wire from the - of {part} to a GND of the board.",
                 "Leve um fio do - de {part} até um GND da placa.",
@@ -927,6 +945,10 @@ mod tests {
             Trouble::TooManyVolts {
                 most: 12.0,
                 limit: 5.5,
+            },
+            Trouble::TooHot {
+                most: 2.9,
+                limit: 1.5,
             },
             Trouble::TooManyVolts {
                 most: 5.0,

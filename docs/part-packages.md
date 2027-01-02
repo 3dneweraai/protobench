@@ -23,8 +23,8 @@ say is a fault of the format, and the format is what changes.
 | What it is called in a shop, by value; packs; what its cable ends in; how a leg is told from the others | `part.json`, `shopping` |
 | Settings: range, value out of the box and at rest, unit, how it is written; whether a hand moves it while it runs, how far and in what words, or the values it is chosen from | `part.json`, `settings` |
 | Legs: name, what each is for, its place on the KiCad symbol and footprint, which have to be joined, to the rest of the circuit or to each other | `part.json`, `legs` |
-| What is between the legs: resistance, capacitor, diode, [transistor](#a-transistor), contact, by formulas of the settings | `part.json`, `branches` |
-| The most it takes, how that is averaged, what happens to it past that, and the most volts a module stands | `part.json`, `limits` |
+| What is between the legs: resistance, capacitor, diode, [transistor](#a-transistor), contact, by formulas of the settings; and the output of [an amplifier or a regulator](part-amplifiers.md), which goes by what is around it | `part.json`, `branches` and `inside` |
+| The most it takes, how that is averaged, what happens to it past that, the most volts a module stands, and [the most heat](part-amplifiers.md#heat) | `part.json`, `limits` |
 | What the checker, "why does it not work" and the wiring test need: which way conducts, which leg pushes, listens, answers, or is of a bus, and the deeds it is there to do | `part.json`, `legs`, `branches` and `deeds` |
 | What it does in time | `code.wasm`, and what it hears and shows in `part.json`, `code` |
 | What a scenario can see of it: light, color, text, dots, angle, speed, note, outputs | `part.json`, `shows` |
@@ -76,6 +76,20 @@ gate takes no current. `farads` is what has to be filled for it to open, and may
 be left out: with it each edge of a pin is solved in some tens of steps, and a
 gate that nothing holds stays for a while where it was. The diode every power MOSFET has
 inside is a branch of its own. There is none of the P kind yet.
+
+### A coil
+
+A wire that is wound resists, and what goes through it does not change at once:
+
+```json
+{"between": [1, 2], "how": "resists", "ohms": 20, "henries": 0.01}
+```
+
+`ohms` is that of its wire, and at rest it is nothing else. Its current grows and
+falls as in textbooks, by its `henries` over all the ohms around it. Cut all at
+once, it pushes as many volts as it takes to go on: that is what the diode beside
+a relay is for. A real one also lets a little through from turn to turn, and a
+branch beside it of some tens of kΩ says so.
 
 Code is for what has a memory or a clock: a display, a servo, a sensor that
 answers a question. The code is one WebAssembly module, run by an interpreter
