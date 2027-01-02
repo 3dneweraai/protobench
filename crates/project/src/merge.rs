@@ -162,6 +162,7 @@ impl Project {
         whole.generators = Self::merge_generators(three, |[base, ours, theirs]| {
             pick(&base, &ours, &theirs, last).cloned()
         });
+        whole.network = pick(&base.network, &ours.network, &theirs.network, last);
         whole.notes = both(&base.notes, &ours.notes, &theirs.notes, BENCH_NOTES);
         let circuit = |project: &Self| (project.parts.clone(), project.wires.clone());
         let mut lost = Vec::new();

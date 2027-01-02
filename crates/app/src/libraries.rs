@@ -6,13 +6,7 @@ use std::fmt::Write as _;
 #[cfg(not(target_arch = "wasm32"))]
 use serde_json::Value;
 
-use crate::text::Language;
-
-/// What makes the container that has a compiler, and the libraries with it.
-pub(crate) const DOCKERFILE: &str = include_str!("../../../tools/avr-tools/Dockerfile");
-
-/// What comes with the Arduino core for AVR, at the version of the core.
-pub(crate) const WITH_THE_CORE: [&str; 4] = ["Wire", "SPI", "EEPROM", "SoftwareSerial"];
+use crate::{firmware::Kit, text::Language};
 
 /// What is there and is not told: one that only another library needs, and
 /// one of the core for the boards whose chip has USB, which the Uno's has not.
@@ -40,8 +34,8 @@ impl Library {
 
 /// The libraries the container is made with, read from what it is made from:
 /// they are written down there and nowhere else.
-pub(crate) fn kept() -> impl Iterator<Item = Library> {
-    DOCKERFILE.lines().filter_map(|line| {
+pub(crate) fn kept(kit: Kit) -> impl Iterator<Item = Library> {
+    kit.dockerfile().lines().filter_map(|line| {
         let line = line.trim().strip_prefix('\'')?.strip_suffix("' \\")?;
         let mut told = line.split('|');
         let (asked, header, license) = (told.next()?, told.next()?, told.next()?);
@@ -71,29 +65,35 @@ pub(crate) struct There {
 }
 
 /// The ones that are in the container.
-pub(crate) fn in_the_container() -> Vec<There> {
-    let own = WITH_THE_CORE.map(|name| There {
-        name: name.to_owned(),
+pub(crate) fn in_the_container(kit: Kit) -> Vec<There> {
+    let own = kit.with_the_core().iter().map(|name| There {
+        name: (*name).to_owned(),
         header: format!("{name}.h"),
     });
-    let kept = kept().map(|library| There {
+    let kept = kept(kit).map(|library| There {
         name: library.name().to_owned(),
         header: library.header.to_owned(),
     });
-    own.into_iter().chain(kept).collect()
+    own.chain(kept).collect()
 }
 
-/// The ones an arduino-cli says it has, asked with `lib list --all --json`.
+/// The ones an arduino-cli says it has for these chips, asked with `lib list
+/// --all --json`.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn listed(said: &str) -> Option<Vec<There>> {
+pub(crate) fn listed(said: &str, kit: Kit) -> Option<Vec<There>> {
     let said: Value = serde_json::from_str(said).ok()?;
     // With none at all, there is no list.
     let all = said["installed_libraries"].as_array().cloned();
     let there = all.unwrap_or_default().into_iter().filter_map(|one| {
         let library = &one["library"];
+        // One that came with another core is of other chips.
+        let core = library["container_platform"].as_str();
+        if core.is_some_and(|core| !core.starts_with(kit.core())) {
+            return None;
+        }
         let name = library["name"].as_str()?.to_owned();
         let mut headers = library["provides_includes"].as_array()?.iter();
-        let known = kept().find(|kept| kept.name() == name);
+        let known = kept(kit).find(|kept| kept.name() == name);
         let known = known.map(|kept| kept.header);
         let header = known.or_else(|| headers.next().and_then(Value::as_str))?;
         Some(There {
@@ -118,8 +118,8 @@ pub(crate) fn headers(there: &[There]) -> Vec<&str> {
 
 /// The ones the container is made with that are not among these.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn lacking(there: &[There]) -> Vec<Library> {
-    kept()
+pub(crate) fn lacking(there: &[There], kit: Kit) -> Vec<Library> {
+    kept(kit)
         .filter(|kept| !there.iter().any(|one| one.name == kept.name()))
         .collect()
 }
@@ -135,7 +135,7 @@ pub(crate) fn missing(said: &str) -> Option<&str> {
 }
 
 /// What to say of a header that was not found, with the libraries there are.
-pub(crate) fn no_library(header: &str, there: &[There], language: Language) -> String {
+pub(crate) fn no_library(header: &str, there: &[There], kit: Kit, language: Language) -> String {
     let mut told = match language {
         Language::English => {
             format!("There is no library with {header} here, and none is fetched.")
@@ -145,19 +145,19 @@ pub(crate) fn no_library(header: &str, there: &[There], language: Language) -> S
         }
     };
     // One that is known, and is not where this was compiled.
-    if let Some(library) = kept().find(|library| library.header == header) {
-        let (name, asked) = (library.name(), library.asked);
+    if let Some(library) = kept(kit).find(|library| library.header == header) {
+        let (name, asked, remake) = (library.name(), library.asked, kit.remake());
         let _ = match language {
             Language::English => write!(
                 told,
                 " It is of the library \"{name}\", which the container of Protobench has: \
-                 `protobench doctor --fix --docker` makes it again. An arduino-cli gets it with \
+                 `{remake}` makes it again. An arduino-cli gets it with \
                  `arduino-cli lib install \"{asked}\"`."
             ),
             Language::Portuguese => write!(
                 told,
-                " Ela é da biblioteca \"{name}\", que o contêiner do Protobench tem: `protobench \
-                 doctor --fix --docker` o faz de novo. Um arduino-cli a obtém com `arduino-cli \
+                " Ela é da biblioteca \"{name}\", que o contêiner do Protobench tem: \
+                 `{remake}` o faz de novo. Um arduino-cli a obtém com `arduino-cli \
                  lib install \"{asked}\"`."
             ),
         };
@@ -182,7 +182,7 @@ mod tests {
 
     #[test]
     fn the_libraries_are_read_from_what_the_container_is_made_from() {
-        let kept: Vec<Library> = kept().collect();
+        let kept: Vec<Library> = kept(Kit::Avr).collect();
         let servo = Library {
             asked: "Servo@1.3.0",
             header: "Servo.h",
@@ -257,7 +257,7 @@ mod tests {
             assert!(!library.license.is_empty(), "{library:?}");
         }
         // And every line that looks like one is one.
-        let lines = DOCKERFILE.lines();
+        let lines = Kit::Avr.dockerfile().lines();
         let lines = lines.filter(|line| line.contains(".h|") || line.contains(".hpp|"));
         assert_eq!(lines.count(), kept.len());
         assert!(how_to_get(&kept).contains(" \"LiquidCrystal I2C@1.1.2\" "));
@@ -268,7 +268,12 @@ mod tests {
         let said = "sketch.ino:1:10: fatal error: PubSubClient.h: No such file or directory\n \
                     #include <PubSubClient.h>\n          ^~~~~~~\ncompilation terminated.";
         assert_eq!(missing(said), Some("PubSubClient.h"));
-        let told = no_library("PubSubClient.h", &in_the_container(), Language::English);
+        let told = no_library(
+            "PubSubClient.h",
+            &in_the_container(Kit::Avr),
+            Kit::Avr,
+            Language::English,
+        );
         assert!(told.starts_with("There is no library with PubSubClient.h here"));
         for header in ["DHT.h", "Servo.h", "Wire.h", "LiquidCrystal_I2C.h"] {
             assert!(told.contains(header), "{told}");
@@ -281,7 +286,7 @@ mod tests {
 
     #[test]
     fn a_known_library_that_is_not_there_is_told_with_how_to_get_it() {
-        let told = no_library("DHT.h", &[], Language::English);
+        let told = no_library("DHT.h", &[], Kit::Avr, Language::English);
         assert!(told.contains("\"DHT sensor library\""), "{told}");
         assert!(
             told.contains("arduino-cli lib install \"DHT sensor library@1.4.7\""),
@@ -289,7 +294,12 @@ mod tests {
         );
         assert!(told.ends_with("has none.\n"), "{told}");
         // Whatever else is thought to be there, it is not.
-        let told = no_library("DHT.h", &in_the_container(), Language::English);
+        let told = no_library(
+            "DHT.h",
+            &in_the_container(Kit::Avr),
+            Kit::Avr,
+            Language::English,
+        );
         assert!(!told.contains(" DHT.h,"), "{told}");
     }
 
@@ -303,12 +313,12 @@ mod tests {
             {"library": {"name": "HID", "version": "1.0", "provides_includes": ["HID.h"]}},
             {"library": {"name": "Broken"}}
         ]}"#;
-        let there = listed(said).unwrap();
+        let there = listed(said, Kit::Avr).unwrap();
         assert_eq!(there.len(), 3);
         assert_eq!(headers(&there), ["Adafruit_GFX.h", "PubSubClient.h"]);
-        let lacking = lacking(&listed(said).unwrap());
-        assert_eq!(lacking.len(), kept().count() - 1);
-        assert_eq!(listed("{}"), Some(Vec::new()));
-        assert_eq!(listed("not JSON"), None);
+        let lacking = lacking(&listed(said, Kit::Avr).unwrap(), Kit::Avr);
+        assert_eq!(lacking.len(), kept(Kit::Avr).count() - 1);
+        assert_eq!(listed("{}", Kit::Avr), Some(Vec::new()));
+        assert_eq!(listed("not JSON", Kit::Avr), None);
     }
 }

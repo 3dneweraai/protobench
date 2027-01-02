@@ -736,7 +736,9 @@ fn assemble(mut bench: Bench, project: &Project, program: &[u16]) -> Result<Buil
     let on = |terminal: Terminal| nets[&strip(terminal)];
 
     let (volts, ohms) = board.supply();
-    let (chip, serial) = Chip::put(&mut bench, board, program)?;
+    let air = project.wireless().map(|network| network.air());
+    let air = air.transpose().map_err(Problem::Unsound)?;
+    let (chip, serial) = Chip::put(&mut bench, board, program, air)?;
     let mut rail = |terminal: Terminal, volts| {
         let rail = bench.add(Load::new(volts, ohms));
         bench.connect(on(terminal), rail, Load::PIN).map(|()| rail)

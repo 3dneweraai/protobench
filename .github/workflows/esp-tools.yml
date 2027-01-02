@@ -1,0 +1,47 @@
+name: ESP32 compiler, tried
+
+# Makes the image that compiles a sketch for an ESP32-C3,
+# `tools/esp-tools/Dockerfile`, with every library it has seen to compile, and
+# then a sketch goes the whole way: compiled in it by `protobench test`, as on
+# the computer of a person, and run on the bench.
+#
+# It is apart from the rest since it fetches about 1 GB: it runs when a pull
+# request changes how the image is made or how it is asked, and by hand.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - tools/esp-tools/**
+      - crates/app/src/firmware.rs
+      - crates/app/src/firmware/**
+      - .github/workflows/esp-tools.yml
+
+concurrency:
+  group: esp-tools-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    name: Make the ESP32 image and try it
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: window
+          save-if: false
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev
+      - name: Make it
+        run: |
+          began=$(date +%s)
+          docker build -t protobench-esp-tools tools/esp-tools
+          took=$(( $(date +%s) - began ))
+          echo "Making the image took $(( took / 60 )) min $(( took % 60 )) s." >> "$GITHUB_STEP_SUMMARY"
+          docker images protobench-esp-tools >> "$GITHUB_STEP_SUMMARY"
+      - run: cargo build -p protobench --locked
+      - run: time target/debug/protobench test tools/esp-tools/try

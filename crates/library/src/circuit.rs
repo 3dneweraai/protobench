@@ -74,9 +74,10 @@ pub enum Diode {
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Lit {
-    /// The voltage across it at 20 mA.
+    /// The voltage across it at 20 mA, with what its ohms take.
     pub volts: f64,
-    /// What it has in line with it, inside.
+    /// What it has in line with it, inside. With 50 or more, that is its
+    /// resistor, and it needs no other.
     pub ohms: f64,
 }
 
