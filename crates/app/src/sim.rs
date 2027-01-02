@@ -1686,7 +1686,7 @@ mod tests {
         let strip = project.parts.iter().position(|p| p.id == "PX1").unwrap();
         project.parts[strip].kind = strip_with_its_own_lights();
         let mut sim = Sim::new(Opened { project, program }).unwrap();
-        assert!(sim.scene.lamp_of[strip].is_empty());
+        assert_eq!(sim.scene.lamp_of[strip], [] as [usize; 0]);
         assert_eq!((sim.scene.light_of[strip], sim.scene.lights), (Some(0), 8));
         let lamps = &sim.scene.lamps;
         let of: Vec<[usize; 2]> = lamps.iter().filter_map(|lamp| lamp.of).collect();
