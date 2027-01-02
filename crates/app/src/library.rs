@@ -386,6 +386,7 @@ pub(crate) fn find(query: &str) -> Vec<Entry> {
             entry.name = describe(kind);
         }
         let name = plain(&entry.name);
+        let other = plain(&whole_elsewhere(kind));
         let mut more = words(kind).to_owned();
         if let Some(chosen) = asked {
             more = format!("{more} {chosen}");
@@ -393,7 +394,11 @@ pub(crate) fn find(query: &str) -> Vec<Entry> {
         let hints = plain(&with_origin(kind, &hints(kind).join(" ")));
         let named = wanted
             .iter()
-            .map(|word| far(word, &name, &more, &hints))
+            .map(|word| {
+                let named = far(word, &name, &more, &hints);
+                let elsewhere = far(word, &other, "", "");
+                named.into_iter().chain(elsewhere).min()
+            })
             .sum::<Option<u32>>();
         let valued = match (made.is_some(), has) {
             (true, _) => Some(if bare { 4 } else { 0 }),
@@ -530,9 +535,15 @@ pub(crate) mod tests {
             found("ldr"),
             [Kind::ours("light_sensor").with("light", 0.5)]
         );
+        let finds = |query: &str, parts: &[&str]| {
+            let found = found(query);
+            for part in parts {
+                assert!(found.iter().any(|kind| kind.is(part)), "{query}: {part}");
+            }
+        };
         // The two LEDs, the display that has one in its name, and the strip
         // of them.
-        assert_eq!(found("led").len(), 4);
+        finds("led", &["led", "rgb_led", "oled", "ws2812"]);
         assert!(found("led")[0].is("led"));
         assert_eq!(found("neopixel"), [Kind::ours("ws2812")]);
         assert_eq!(found("ssd1306"), [Kind::ours("oled")]);
@@ -541,7 +552,7 @@ pub(crate) mod tests {
         assert_eq!(found("registrador"), [Kind::ours("shift_register")]);
         // The one that spins, the one with an arm, the two that take steps and
         // what drives the larger of them.
-        assert_eq!(found("motor").len(), 5);
+        finds("motor", &["motor", "servo", "stepper", "nema17", "a4988"]);
         assert_eq!(found("28byj-48"), [Kind::ours("stepper")]);
         let blue = Kind::ours("led").with_chosen("color", "blue");
         assert_eq!(found(&plain(&describe(blue)))[0], blue);

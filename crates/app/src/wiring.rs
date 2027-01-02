@@ -455,15 +455,26 @@ mod tests {
                 "ds3231" => &["SQW", "32K"],
                 "a4988" => &["ENABLE", "MS1", "MS2", "MS3"],
                 "mpu6050" => &["XDA", "XCL", "AD0", "INT"],
-                // Any other says of each that it may be.
+                // Any other says of each that it may be, or wires or tells of
+                // one of the same row: `A1` is as `A0` is.
                 _ => {
                     let note = note(kind).unwrap_or_default();
                     let needs = crate::library::needs(kind);
                     let told = crate::guide::how(kind).into_iter().chain(note).chain(needs);
                     let is_apart = |c: char| !c.is_alphanumeric() && !"+-".contains(c);
                     let told: Vec<&str> = told.flat_map(|text| text.split(is_apart)).collect();
-                    for leg in free {
-                        assert!(told.contains(&leg), "{kind:?} says nothing of {leg}");
+                    let row = |leg: &str| leg.trim_end_matches(|c: char| c.is_ascii_digit()).len();
+                    for leg in &free {
+                        let is_like = |other: &&str| {
+                            let (start, its) = (row(leg), row(other));
+                            start > 0 && leg[..start] == other[..its]
+                        };
+                        let mut wired = kind.legs().iter().filter(|other| !free.contains(other));
+                        let is_told = told.contains(leg) || wired.any(is_like);
+                        assert!(
+                            is_told || told.iter().any(is_like),
+                            "{kind:?} says nothing of {leg}"
+                        );
                     }
                     continue;
                 }
