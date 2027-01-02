@@ -689,7 +689,7 @@ fn what_feeds_itself_is_at_one_side_or_the_other_and_never_between() {
     // An open collector held up by 10 kOhm, and 100 kOhm from there to its
     // input +, which two of 10 kOhm hold at the half.
     let mut drawn = Drawn::new();
-    drawn.feed(1, 5.0);
+    let supply = drawn.feed(1, 5.0);
     let signal = drawn.feed(2, 2.5);
     drawn.put(taker(3, [4, 2], 0.0, 1e5, 0.0, 0.016));
     drawn.resistor(1, 3, 10e3);
@@ -716,6 +716,12 @@ fn what_feeds_itself_is_at_one_side_or_the_other_and_never_between() {
     let last = &turned[turned.len() - 2..];
     near(last[0], (0.5 + 5.0 / 110.0) / (0.2 + 1.0 / 110.0), 0.011);
     near(last[1], 0.5 / 0.21, 0.011);
+    // With nothing fed, all of it is on a corner.
+    for volts in [0.0, 5.0, 0.0] {
+        run.set(signal, 0.0);
+        run.set(supply, volts);
+        near(run.volts(3), volts * 110.0 / 120.0, volts * 0.05 + 1e-6);
+    }
 }
 
 #[test]
