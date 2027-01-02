@@ -114,9 +114,7 @@ fn a_page_of_the_program_is_opened() {
         ("/", "HTTP/1.1 200 OK\r\n\r\nit is on"),
     ] {
         let socket = host.taken(80);
-        let heard = host.hear_segment(Span::from_ms(100)).unwrap();
-        host.accept(&heard);
-        let asked = String::from_utf8(heard.data).unwrap();
+        let asked = String::from_utf8(host.read(socket, 1)).unwrap();
         assert!(
             asked.starts_with(&format!("GET {path} HTTP/1.1\r\n")),
             "{asked}"
