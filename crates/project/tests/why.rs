@@ -841,6 +841,21 @@ fn two_blue_lights_in_line_are_too_much_for_five_volts() {
 }
 
 #[test]
+fn a_motion_sensor_is_heard_once_the_program_reads_it() {
+    let run = example!("level").after(300);
+    run.works("U1", Deed::IsHeard);
+    ask_all(&run);
+
+    // A program that never asks it anything.
+    let text = include_str!("../../../examples/level/level.json");
+    let hex = include_str!("../../../examples/thermometer/thermometer.hex");
+    let project = Project::read(text).unwrap();
+    let run = Run::new(project, &parse_hex(hex).unwrap()).after(300);
+    let step = run.stops("U1", Deed::IsHeard);
+    assert_eq!(step.check, Check::Answers);
+}
+
+#[test]
 fn a_motor_on_a_supply_of_its_own_wants_its_ground_on_that_of_the_board() {
     let parts = [("PS1", Kind::ours("supply")), ("M1", Kind::ours("motor"))];
     let around = [["PS1.+", "M1.1"], ["PS1.-", "M1.2"]];

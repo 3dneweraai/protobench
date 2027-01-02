@@ -6,7 +6,7 @@
 use std::{fmt::Write as _, time::Duration};
 
 use pollster::block_on;
-use protobench_flash::{BAUD, Image, Lost, Transport};
+use protobench_flash::{BAUD, Image, Lost, Transport, Way};
 use protobench_project::Board;
 use serde_json::Value;
 
@@ -183,9 +183,21 @@ pub(crate) fn told(port: &Port, trouble: Trouble) -> String {
     }
 }
 
+/// How a program gets to this board.
+pub(crate) fn way(board: Board) -> Result<Way, String> {
+    way_to(board).ok_or_else(|| {
+        let [name, _] = board.called();
+        format!(
+            "no program is sent from here to a real {name} yet, and nothing was done to what is \
+             on the port. The Arduino IDE sends one"
+        )
+    })
+}
+
 /// The same, when the program of a project on this board can be sent to what is
 /// there.
 pub(crate) fn uno(reach: &impl Reach, board: Board, args: &Value) -> Result<Port, String> {
+    way(board)?;
     let port = named(reach, args)?;
     if let What::Other(name) = port.what {
         return Err(format!(
@@ -214,7 +226,7 @@ pub(super) fn send(
     args: &Value,
 ) -> Result<String, String> {
     let port = uno(reach, board, args)?;
-    let image = Image::from_words(way_to(board), program).map_err(|problem| problem.to_string())?;
+    let image = Image::from_words(way(board)?, program).map_err(|problem| problem.to_string())?;
     let mut cable = reach
         .open(&port.name, BAUD)
         .map_err(|trouble| told(&port, trouble))?;
