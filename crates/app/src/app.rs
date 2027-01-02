@@ -695,10 +695,12 @@ impl App {
         let spins = self.sim.spins();
         let screens = self.sim.screens();
         let panels = self.sim.panels();
+        let lights = self.sim.lights();
         let frame = Frame {
             spins: &spins,
             screens: &screens,
             panels: &panels,
+            lights: &lights,
             focus: &focus,
             hidden: &hidden,
             camera,

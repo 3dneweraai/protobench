@@ -12,8 +12,8 @@ pub(crate) struct Vertex {
     pub(crate) color: [f32; 4],
     /// Into the decals.
     pub(crate) uv: [f32; 2],
-    /// How much like metal; which lamp makes it glow, or -1; which button moves
-    /// it, or -1.
+    /// How much like metal; which lamp makes it glow, or -1, or which light
+    /// does, from -2 down; which button moves it, or -1.
     pub(crate) extra: [f32; 3],
     /// Which thing it is part of, for what is not looked at to fade.
     pub(crate) item: f32,
@@ -28,6 +28,8 @@ pub(crate) struct Paint {
     pub(crate) lamp: Option<usize>,
     /// How many lamps in a row shine through it, from `lamp` on.
     pub(crate) lamps: u8,
+    /// The light it shines by, of those the codes of the parts show.
+    pub(crate) light: Option<usize>,
     /// The button that takes it down. What turns may also be pressed.
     pub(crate) button: Option<usize>,
     /// What turns it.
@@ -44,6 +46,7 @@ impl Paint {
             metal: 0.0,
             lamp: None,
             lamps: 1,
+            light: None,
             button: None,
             spinner: None,
         }
@@ -96,7 +99,10 @@ impl Mesh {
             // down, if one does, counted from 1 in 128ths.
             extra: [
                 paint.metal,
-                id(paint.lamp) + f32::from(paint.lamps - 1) / 16.0,
+                match paint.light {
+                    Some(light) => -id(Some(light + 2)),
+                    None => id(paint.lamp) + f32::from(paint.lamps - 1) / 16.0,
+                },
                 match (paint.spinner, paint.button) {
                     (Some(spinner), button) => {
                         id(Some(spinner + SPINNERS)) + id(button.map(|n| n + 1)).max(0.0) / 128.0

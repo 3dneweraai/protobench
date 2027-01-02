@@ -61,7 +61,9 @@ Só `interface` é obrigatório.
   jeitos de ligá-las dão o mesmo endereço, ou se um deles dá um endereço fora de
   0x08 a 0x77.
 - `passes`: ela faz algo conforme o tempo passa, uma vez por milissegundo. O que
-  os ramos dela resistem só muda ali.
+  os ramos dela resistem só muda ali, menos o contato de um chip: um ramo cujo
+  `how` é `contact` e que diz `"at_once": true` muda na hora em que qualquer
+  chamada disser. Um relé demora milissegundos e não precisa disso.
 - `after`: quantos segundos depois de algo mudar as pernas dela mexem, como um
   chip demora do relógio até a saída.
 - `hair`: quão pouco, em volts, pode andar aquilo para que uma perna é puxada sem
@@ -72,6 +74,13 @@ Só `interface` é obrigatório.
   pelo `id`.
 - `shows`: o que ela tem para se ver ou ouvir: `characters`, `dots`, `lights`,
   `tone`, `asked`, `knob`, `steps` ou `hours`.
+- `lights`: quantas são, numa que tem `lights` em `shows`: até 256, e 8 quando
+  não é dito. No `drawing.json`, uma tinta com `"shine": {"light": 0}` é acesa
+  pela primeira delas. Num `each` isso vale para o primeiro lugar, e em cada
+  lugar depois dele é a luz seguinte: uma fileira de 64 é uma forma só. Uma
+  `lamp` que é `"of": [0, 64]` joga no que está em volta o que essas dão juntas.
+  Cabem 64 lâmpadas numa bancada inteira, então uma peça tem uma ou duas dessas,
+  e não uma para cada luz.
 
 ## O que ele exporta
 
@@ -135,12 +144,28 @@ qualquer outra coisa a simulação para.
 | --- | --- |
 | `characters` | 40 `u32`, um bit para cada um de 80 por 16 pontos; 32 bytes, o caractere de cada lugar; um byte, se a luz de trás está acesa |
 | `dots` | 256 `u32`, um bit para cada um de 128 por 64 pontos; um `u32`, o brilho, até 256, ou 0 para apagado |
-| `lights` | 8 `u32`, `0xRRGGBB`; três `u32`, quantas vezes foram mostradas, quantos pulsos não eram bit nenhum, e quanto durou o último desses, em nanossegundos |
+| `lights` | Um `u32` para cada uma, `0xRRGGBB`, 8 quando `lights` não diz quantas; três `u32`, quantas vezes foram mostradas, quantos pulsos não eram bit nenhum, e quanto durou o último desses, em nanossegundos |
 | `tone` | Três `u64`, quantas vezes a tensão subiu, quando subiu por último e quanto depois da vez anterior; um `u32`, em quantos milivolts |
 | `asked` | Três `u32`: quantas vezes respondeu, foi perguntada rápido demais, e cedo demais |
 | `knob` | Dois `i64`, onde está em quartos de clique e o clique para onde é girado; um `u64`, há quanto tempo espera |
 | `steps` | Um `f64`, quantos passos mandaram um motor dar e ele não deu, menos que zero quando era para voltar; um `u32`, se bobinas dele que se anulam estão ligadas juntas |
 | `hours` | Um `f64`, a hora que um relógio marca, em segundos desde 2000, ou abaixo de 0 enquanto está parado; depois os três `u32` de `asked` |
+
+### Dígitos que são lidos
+
+O que está em dígitos de sete barras é lido como um texto só quando o `part.json`
+diz qual luz é qual barra, da esquerda para a direita:
+
+```json
+"shows": ["text"],
+"digits": [[0, 1, 2, 3, 4, 5, 6, null], [8, 9, 10, 11, 12, 13, 14, 15], 32]
+```
+
+Um dígito são as luzes dele de A a G e depois o ponto, com `null` no que ele não
+tem, e um número sozinho são os dois-pontos. As luzes contam do 0: são as que o
+código mostra, ou os ramos que brilham de uma peça sem um código desses. Um
+cenário diz `shows: "12:34"`, e o assistente lê o mesmo. As letras que sete
+barras desenham são lidas como maiúsculas, e o que não é marca nenhuma é um `?`.
 
 ## Até onde ele vai
 

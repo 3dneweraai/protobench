@@ -477,15 +477,20 @@ fn measure(
         }),
         "colors" => {
             let colors: Option<Vec<_>> = texts.iter().map(|text| shade(text)).collect();
-            let colors = colors.filter(|colors| colors.len() <= protobench_project::Pixels::COUNT);
+            let most = match subject {
+                Subject::Part(n) => project.parts[n].kind.package().code.as_ref(),
+                _ => None,
+            };
+            let most = most.map_or(0, |code| code.lights);
+            let colors = colors.filter(|colors| colors.len() <= most);
             colors.map(Want::Colors).ok_or_else(|| {
-                pick(
+                let said = pick(
                     "each light is a color as \"#ff8000\", between quotes, a name such as `red`, \
-                     or `any`, eight at most",
+                     or `any`, {most} at most",
                     "cada luz é uma cor como \"#ff8000\", entre aspas, um nome como `red`, ou \
-                     `any`, oito no máximo",
-                )
-                .to_owned()
+                     `any`, {most} no máximo",
+                );
+                fill(said, &[("most", &most.to_string())])
             })
         }
         "shows" => {
@@ -494,10 +499,26 @@ fn measure(
             if is_lcd && texts.len() <= protobench_project::Screen::LINES {
                 return Ok(Want::Shows(patterns()));
             }
-            if !is_lcd && texts.len() == 1 && digit(text) {
+            let has_digits = matches!(
+                subject,
+                Subject::Part(n) if !project.parts[n].kind.package().digits.is_empty()
+            );
+            if has_digits && texts.len() == 1 {
+                // Bars make no difference of a letter and its capital.
+                let is_plain = !text.contains('<');
+                let text = is_plain.then(|| text.to_uppercase());
+                let text = text.as_deref().unwrap_or(texts[0]);
+                return Ok(Want::Shows(vec![Pattern::read(text)]));
+            }
+            if !is_lcd && !has_digits && texts.len() == 1 && digit(text) {
                 return Ok(Want::Digit(text.to_uppercase()));
             }
-            let said = if is_lcd {
+            let said = if has_digits {
+                pick(
+                    "the digits are read as one text, as `12:34`",
+                    "os dígitos são lidos como um texto só, como `12:34`",
+                )
+            } else if is_lcd {
                 pick(
                     "the display has two lines: a text, or a list of two",
                     "o display tem duas linhas: um texto, ou uma lista de dois",

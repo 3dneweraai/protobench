@@ -27,6 +27,8 @@ struct Pen {
     /// What the shapes turn with, and what takes them down.
     spinner: Option<usize>,
     button: Option<usize>,
+    /// Which of the places it is drawn at this is.
+    place: usize,
 }
 
 impl Pen {
@@ -39,6 +41,7 @@ impl Pen {
             turn: Quat::IDENTITY,
             spinner: None,
             button: None,
+            place: 0,
         }
     }
 
@@ -48,6 +51,14 @@ impl Pen {
 
     fn moved(self, at: Vec3) -> Self {
         Self { at, ..self }
+    }
+
+    /// At one of so many places, in each of those it is already drawn at.
+    fn among(self, n: usize, many: usize) -> Self {
+        Self {
+            place: self.place * many + n,
+            ..self
+        }
     }
 }
 
@@ -63,6 +74,8 @@ struct Subject {
     legs: Vec<Vec3>,
     /// The height its middle is at.
     level: f32,
+    /// The first of its lights, of those of the scene.
+    lights: usize,
 }
 
 #[allow(clippy::cast_possible_truncation)]
@@ -128,6 +141,7 @@ impl Subject {
             surface.lamp = Some(lamps + usize::from(first));
             surface.lamps = many;
         }
+        surface.light = paint.shine.map(|by| self.lights + by.light + pen.place);
         (surface.spinner, surface.button) = (pen.spinner, pen.button);
         surface
     }
@@ -176,6 +190,7 @@ fn lies(drawing: &Drawing, legs: &[Vec3]) -> (Pen, Vec<Vec3>) {
         turn,
         spinner: None,
         button: None,
+        place: 0,
     };
     (pen, legs)
 }
@@ -202,6 +217,7 @@ fn of_folder(board: Board) -> Option<(Subject, Pen)> {
         settings: Vec::new(),
         legs,
         level: pen.at.y,
+        lights: 0,
     };
     Some((subject, pen))
 }
@@ -236,6 +252,7 @@ impl Scene {
             settings: kind.settings(),
             legs,
             level: pen.at.y,
+            lights: self.lights,
         };
         self.shapes(&subject, &drawing.shapes, &pen);
         subject.room(&pen)
@@ -397,12 +414,17 @@ impl Scene {
             Shape::Lamp {
                 at,
                 light,
+                of,
                 times,
                 reach,
             } => self.lamps.push(Lamp {
                 at: to(at),
-                color: subject.light(light) * near(*times),
+                color: light
+                    .as_ref()
+                    .map_or(Vec3::ONE, |light| subject.light(light))
+                    * near(*times),
                 reach: near(*reach),
+                of: of.map(|[first, many]| [subject.lights + first + many * pen.place, many]),
             }),
             Shape::Turns { at, shapes, .. } => {
                 let pivot = to(at);
@@ -424,20 +446,25 @@ impl Scene {
                 self.shapes(subject, shapes, &Pen { button, ..pen });
             }
             Shape::Each { at, shapes } => {
-                for at in at {
-                    self.shapes(subject, shapes, &pen.moved(to(at)));
+                for (n, place) in at.iter().enumerate() {
+                    let pen = pen.moved(to(place)).among(n, at.len());
+                    self.shapes(subject, shapes, &pen);
                 }
             }
             Shape::Legs { of, shapes } => {
                 // The third and the fourth are only there on some tables.
-                for leg in of.iter().filter_map(|leg| subject.legs.get(leg - 1)) {
-                    self.shapes(subject, shapes, &pen.moved(*leg));
+                for (n, leg) in of.iter().enumerate() {
+                    if let Some(at) = subject.legs.get(leg - 1) {
+                        let pen = pen.moved(*at).among(n, of.len());
+                        self.shapes(subject, shapes, &pen);
+                    }
                 }
             }
             Shape::Still { at, shapes } => {
                 let still = Pen {
                     spinner: pen.spinner,
                     button: pen.button,
+                    place: pen.place,
                     ..Pen::still(to(at))
                 };
                 self.shapes(subject, shapes, &still);

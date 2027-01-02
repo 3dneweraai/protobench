@@ -655,6 +655,7 @@ fn picture(sim: &sim::Sim, size: (u32, u32), day: bool) -> Result<Vec<u8>, Strin
         spins: &sim.spins(),
         screens: &sim.screens(),
         panels: &sim.panels(),
+        lights: &sim.lights(),
         focus: &[],
         hidden: &[],
     };

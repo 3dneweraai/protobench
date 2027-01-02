@@ -16,8 +16,6 @@ pub(crate) const EYE: usize = 20;
 /// dark. In between it glows, and is neither.
 pub(crate) const LIT: f64 = 3e-4;
 pub(crate) const DARK: f64 = 5e-5;
-/// The most lights a part has that are looked at one by one.
-const WAYS: usize = 8;
 /// How many of the times something came on are kept.
 const RISES: usize = 256;
 /// How many lines of serial are kept, and how long one gets, in bytes.
@@ -28,14 +26,15 @@ const LONGEST: usize = 1_024;
 const QUIET: u64 = 20;
 
 /// Everything there was up to the end of a millisecond, added up.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 struct Sums {
     seconds: f64,
     amps: f64,
     volts: f64,
     /// How long it was high, for a pin.
     on: f64,
-    ways: [f64; WAYS],
+    /// The same of each of its lights.
+    ways: Vec<f64>,
 }
 
 /// A millisecond in which something came on: the first and the last time, how
@@ -116,7 +115,7 @@ impl Default for Track {
 
 impl Track {
     fn end(&self) -> Sums {
-        self.sums.back().copied().unwrap_or_default()
+        self.sums.back().cloned().unwrap_or_default()
     }
 
     fn push(&mut self, sums: Sums) {
@@ -354,6 +353,7 @@ impl Ledger {
             sums.seconds += did.all.span.as_secs_f64();
             sums.amps += did.all.sum;
             sums.volts = built.volt_seconds(*part);
+            sums.ways.resize(did.ways.len(), 0.0);
             for (sum, way) in sums.ways.iter_mut().zip(&did.ways) {
                 *sum += way.sum;
             }
@@ -372,6 +372,7 @@ impl Ledger {
             sums.amps += did.current.sum;
             sums.volts += volts.sum;
             sums.on += volts.on.as_secs_f64();
+            let on = sums.on;
             track.push(sums);
             track.last = *volts;
             track.peak = track.peak.max(did.current.most);
@@ -380,7 +381,7 @@ impl Ledger {
                     first,
                     last,
                     count: volts.rises,
-                    on: sums.on,
+                    on,
                 });
             }
         }
