@@ -466,13 +466,14 @@ mod tests {
                     let row = |leg: &str| leg.trim_end_matches(|c: char| c.is_ascii_digit()).len();
                     for leg in &free {
                         let is_like = |other: &&str| {
-                            let (start, its) = (row(leg), row(other));
-                            start > 0 && leg[..start] == other[..its]
+                            !other.is_empty() && leg[..row(leg)] == other[..row(other)]
                         };
                         let mut wired = kind.legs().iter().filter(|other| !free.contains(other));
                         let is_told = told.contains(leg) || wired.any(is_like);
+                        // A number in a text may be of anything.
+                        let is_named = row(leg) > 0;
                         assert!(
-                            is_told || told.iter().any(is_like),
+                            is_told || is_named && told.iter().any(is_like),
                             "{kind:?} says nothing of {leg}"
                         );
                     }
