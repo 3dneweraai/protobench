@@ -386,6 +386,7 @@ fn every_board_is_one_of_kicad_and_so_is_each_of_its_pins() {
         ("uno", "Arduino_UNO_R3", 32),
         ("nano", "Arduino_Nano_v3.x", 30),
         ("mega", "Arduino_Mega_2560_R3", 86),
+        ("esp32c3_supermini", "ESP32-C3_SuperMini", 16),
     ] {
         let board = Board::named(board).unwrap();
         let entry = parts::board(board).unwrap();

@@ -539,6 +539,7 @@ impl Opened {
         let hex = match example {
             Some(example) => example.hex,
             None if name == code::START => code::START_HEX,
+            None if name == code::START_C3 => code::START_C3_HEX,
             None => return None,
         };
         parse_hex(hex).ok()
@@ -547,7 +548,9 @@ impl Opened {
     /// What the program of that name that comes with Protobench was made
     /// from: the name of the file and its text.
     pub(crate) fn source_called(name: &str) -> Option<(String, String)> {
-        let text = if name == code::START {
+        let text = if name == code::START_C3 {
+            return Some(("start-c3.ino".to_owned(), code::start_c3().to_owned()));
+        } else if name == code::START {
             code::start()
         } else {
             SOURCES.iter().find(|(firmware, _)| *firmware == name)?.1

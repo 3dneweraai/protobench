@@ -60,7 +60,7 @@ const VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 /// up on a tool after a minute or so.
 const PATIENCE: Duration = Duration::from_secs(40);
 
-const HOW: &str = "Protobench simulates an Arduino Uno, or a Nano, with the circuit around it, exactly, and \
+const HOW: &str = "Protobench simulates an Arduino, or an ESP32-C3 with its Wi-Fi, with the circuit around it, exactly, and \
     shows it in 3D. To make something for a person: call `parts` once to see what there is; \
     `build` the circuit by naming its parts and what is joined to what (holes and wires are \
     found for you), with its firmware as an Arduino sketch, with setup() and loop(), or in \
@@ -89,9 +89,11 @@ static WINDOWS: Mutex<Vec<(PathBuf, Child)>> = Mutex::new(Vec::new());
 const BOARD: &str = "\
 Boards, told to `build` as `board`: `uno`, an Arduino Uno beside the breadboard, which is what \
 there is when none is told; `nano`, an Arduino Nano, which stands on the breadboard: when the \
-person has one, or wants it small; and `mega`, an Arduino Mega 2560, beside it as the Uno: when \
-there are more pins, more serial ports or more memory to use than an Uno has. The first two are an \
-ATmega328P at 16 MHz and 5 V, and what is told here is of them, but where it names the Mega. Pins: \
+person has one, or wants it small; `mega`, an Arduino Mega 2560, beside it as the Uno: when \
+there are more pins, more serial ports or more memory to use than an Uno has; and \
+`esp32c3_supermini`, an ESP32-C3 SuperMini, which stands on the breadboard as the Nano: when \
+something goes over Wi-Fi, to a page, a service or a broker, or the person has one. The first two are an \
+ATmega328P at 16 MHz and 5 V, and what is told here is of them, but where it names another. Pins: \
 D0 to D13, A0 \
 to A5, 5V, GND (GND2 and GND3 are the same ground, at the other holes the board has for it). The \
 Nano has 3V3 as well, and A6 and A7, which only analogRead: no pinMode, no digital use. There is no VIN or AREF here, nor 3.3V of the Uno.
@@ -106,6 +108,20 @@ D0 D1 D5 D2 D3 are PE0 PE1 PE3 PE4 PE5, D17 D16 D6 D7 D8 D9 are PH0 PH1 PH3-PH6.
 attachInterrupt takes D2, D3 and D18 to D21. I2C is D20 SDA and D21 SCL, and SPI is D51 MOSI, D50 \
 MISO, D52 SCK, D53 SS: not where an Uno has them. Serial1 is D18 TX and D19 RX, Serial2 D16 and \
 D17, Serial3 D14 and D15.
+The ESP32-C3 works at 3.3 V. Its pins are D0 to D10, D20 and D21, 3V3, 5V and GND, and a sketch \
+calls each by its number alone: D3 in a net is 3 in the code, and there is no A0 nor D13. A pin \
+stands 3.6 V: feed parts from 3V3 when they work with it, and divide what gives 5 V, with 1000 \
+ohms to the pin and 2000 from it to GND. Every pin does digital and PWM (analogWrite, or \
+ledcAttach and ledcWrite), and 0 to \
+4 do analogRead, from 0 to 4095. Its light is on 8 and is lit by LOW. I2C is 8 SDA and 9 SCL, SPI \
+4 SCK, 5 MISO, 6 MOSI and 7 SS, and a program may put them elsewhere. Pins 2, 8 and 9 say how it \
+starts: leave them alone unless the others are taken, and nothing may hold 9 low. Serial goes by \
+the USB cable and is on no pin; Serial0 is on 20 and 21. Only a sketch is compiled for it, with \
+1310720 bytes of flash and 327680 of memory; stopping at a line and reading variables are for the \
+others, so print with Serial. `network` sets the Wi-Fi it finds, with the name and the password the \
+sketch asks for and what the addresses it reads answer, for nothing reaches the Internet; the \
+`open`, `publish` and `wifi` steps of `run` are what a person does on it. Nothing is sent to a real \
+one from here. It stands on columns 1 to 8.
 Breadboard: columns 1 to 30, rows a to j, in lower case: d13 is a hole and D13 is a pin. In a \
 column, a-e are one point and f-j are another; nothing crosses the gap between e and f. The \
 rails T+ T- (beside j) and B+ B- (beside a) each run from end to end. A hole takes one thing. \

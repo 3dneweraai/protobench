@@ -13,6 +13,7 @@
   "buses": {"two_wire": ["D8", "D9"], "spi": ["D4", "D6", "D5", "D7"]},
   "size": [887, 709],
   "stands": {"breadboard": "c"},
+  "kicad": {"library": "Protobench", "name": "ESP32-C3_SuperMini", "footprint": "Protobench:ESP32-C3_SuperMini", "pins": {"D0": "9", "D1": "10", "D2": "11", "D3": "12", "D4": "13", "D5": "1", "D6": "2", "D7": "3", "D8": "4", "D9": "5", "D10": "6", "D20": "7", "D21": "8", "3V3": "14", "5V": "16", "GND": "15"}},
   "top": 4.14,
   "pieces": [
     {"is": "usb", "at": [-8.13, 4.14, 0], "room": [3.7, 3.2, 4.47]},

@@ -35,7 +35,7 @@ const LARGEST = 512 * 1024;
 /// How what a repository says it is ends, when Protobench wrote it.
 const MADE_WITH = ": a circuit made with Protobench";
 /// What of a list of things to buy is a board, and what every project takes.
-const BOARDS = ["uno", "nano", "mega"];
+const BOARDS = ["uno", "nano", "mega", "esp32c3_supermini"];
 const PLAIN = ["breadboard", "jumper"];
 /// And what most have, which says the least of one.
 const COMMON = ["led", "button", "diode", "transistor", "capacitor", "electrolytic", "resistor"];

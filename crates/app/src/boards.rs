@@ -21,7 +21,7 @@ const ACTIONS: &[Action] = &[
         "change board",
         Section::Bench,
         ["Change the board", "Trocar a placa"],
-        "arduino uno nano other another switch microcontroller outra mudar microcontrolador",
+        "arduino uno nano mega esp32 other another switch microcontroller outra mudar microcontrolador",
         Sign::Drawn(sign),
         |app, _| app.open_boards(),
     )
@@ -59,6 +59,22 @@ const ACTIONS: &[Action] = &[
         },
     )
     .at(13),
+    Action::new(
+        "new esp32c3_supermini",
+        Section::Project,
+        [
+            "New project on an ESP32-C3 SuperMini",
+            "Projeto novo em um ESP32-C3 SuperMini",
+        ],
+        "empty blank create board esp32 esp c3 wifi wi-fi wireless criar vazio placa sem fio",
+        Sign::Drawn(sign),
+        |app, _| {
+            if let Some(board) = Board::named("esp32c3_supermini") {
+                app.start_on(board);
+            }
+        },
+    )
+    .at(14),
 ];
 
 /// Whether a program names pins by the ports of its chip, which are others on
@@ -198,7 +214,7 @@ impl App {
     pub(crate) fn start_on(&mut self, board: Board) {
         let name = tr("Untitled", "Sem nome");
         // Its program does nothing until one is written.
-        let project = Project::empty(name, crate::code::START).on(board);
+        let project = Project::empty(name, crate::code::start_on(board)).on(board);
         self.turn_to(project);
         self.tell(tr(
             "Empty bench. Drag a part from the list. Undo brings the last one back.",
@@ -237,6 +253,8 @@ mod tests {
         finds(&[
             ("nano", "new nano"),
             ("mega", "new mega"),
+            ("esp32", "new esp32c3_supermini"),
+            ("wifi placa", "new esp32c3_supermini"),
             ("change board", "change board"),
             ("trocar placa", "change board"),
         ]);

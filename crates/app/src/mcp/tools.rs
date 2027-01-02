@@ -77,7 +77,7 @@ const TOOLS: &[Tool] = &[
         ),
         Takes::new(
             "board",
-            Given::OneOf(&["uno", "nano", "mega"]),
+            Given::OneOf(&["uno", "nano", "mega", "esp32c3_supermini"]),
             "The board it is on. Left out, the one the project has, or an Uno. Told another with \
              no `parts`, the circuit in the file goes to it as it is joined, placed and wired \
              again; with `parts` that have `legs`, those holes have to be free on it.",

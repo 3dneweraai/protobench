@@ -11,7 +11,7 @@ a schematic exported from Protobench, is under whatever license its author
 wants.
 
 `protobench.kicad_sym` holds the symbols of modules KiCad has none for, and of
-the Arduino Mega. They
+the Arduino Mega and the ESP32-C3 SuperMini. They
 are of this repository, and under its license.
 
 `footprints/kicad/` holds 24 footprints of the

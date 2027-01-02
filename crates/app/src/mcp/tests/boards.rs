@@ -216,6 +216,6 @@ fn every_board_there_is_can_be_asked_for() {
     assert_eq!(told, &json!(ids));
     let about = ours();
     for id in ids {
-        assert!(about.contains(&format!("`{id}`, an Arduino")), "{id}");
+        assert!(about.contains(&format!("`{id}`, an ")), "{id}");
     }
 }

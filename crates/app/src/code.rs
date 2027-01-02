@@ -12,7 +12,7 @@ use eframe::egui::{
 };
 use eframe::egui::{Key, Modifiers};
 use protobench_engine_avr::parse_hex;
-use protobench_project::{Board, Project};
+use protobench_project::{Board, Chip, Project};
 
 use crate::{
     Opened,
@@ -73,12 +73,31 @@ const ACTIONS: &[Action] = &[
 pub(crate) const START: &str = "program.hex";
 /// That program: it does nothing.
 pub(crate) const START_HEX: &str = include_str!("../assets/start.hex");
+/// And those of a project on a board with an ESP32-C3.
+pub(crate) const START_C3: &str = "start-c3.hex";
+pub(crate) const START_C3_HEX: &str = include_str!("../assets/start-c3.hex");
+
+/// What the program a new project on a board starts with is called.
+pub(crate) fn start_on(board: Board) -> &'static str {
+    match board.chip() {
+        Chip::Avr(_) => START,
+        Chip::Esp32c3 => START_C3,
+    }
+}
 
 /// What that program was made from, which says where to begin.
 pub(crate) fn start() -> &'static str {
     tr(
         include_str!("../assets/start.c"),
         include_str!("../assets/start.pt.c"),
+    )
+}
+
+/// The same of the one for an ESP32-C3, which is a sketch.
+pub(crate) fn start_c3() -> &'static str {
+    tr(
+        include_str!("../assets/start-c3.ino"),
+        include_str!("../assets/start-c3.pt.ino"),
     )
 }
 
@@ -1514,6 +1533,22 @@ mod tests {
         sim.run_for(protobench_contracts::Span::from_ms(1_200));
         assert_eq!(sim.error, None);
         assert!(sim.lamps.iter().all(|lamp| *lamp < 0.01));
+    }
+
+    #[test]
+    fn so_does_one_on_each_board() {
+        for board in Board::all() {
+            let start = start_on(board);
+            let program = Opened::program_called(start).unwrap();
+            let (name, text) = Opened::source_called(start).unwrap();
+            let is_sketch = name.ends_with(".ino");
+            assert_eq!(text.contains("void loop()"), is_sketch, "{name}");
+            let project = protobench_project::Project::empty("Untitled", start).on(board);
+            let mut sim = crate::sim::Sim::new(Opened { project, program }).unwrap();
+            sim.run_for(protobench_contracts::Span::from_ms(1_200));
+            assert_eq!(sim.error, None, "{}", board.id());
+            assert!(sim.lamps.iter().all(|lamp| *lamp < 0.01));
+        }
     }
 
     fn source(text: &str) -> (String, String) {

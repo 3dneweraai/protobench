@@ -67,8 +67,8 @@ const ACTIONS: &[Action] = &[Action::new(
 .only(has_a_way)
 .at(100)];
 
-/// How a program gets to a board a project can be on. Each that is offered has
-/// one, as a test sees.
+/// How a program gets to a board a project can be on. Each with a chip of an
+/// Arduino has one, as a test sees, and the others have none yet.
 pub(crate) fn way_to(board: OfProject) -> Option<Way> {
     Way::to(board.id())
 }
@@ -1774,8 +1774,13 @@ mod tests {
     }
 
     #[test]
-    fn every_board_of_a_project_has_a_way_to_a_real_one() {
+    fn every_arduino_of_a_project_has_a_way_to_a_real_one() {
         for board in OfProject::all() {
+            // Nothing is sent from here to a board with another chip yet.
+            if !matches!(board.chip(), protobench_project::Chip::Avr(_)) {
+                assert_eq!(way_to(board), None, "{}", board.id());
+                continue;
+            }
             let way = way_to(board).unwrap_or_else(|| panic!("{}", board.id()));
             assert_eq!(way.board, board.called()[0]);
             // No more is compiled for it than goes to it.
