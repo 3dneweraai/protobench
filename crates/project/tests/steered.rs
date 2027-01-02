@@ -3,17 +3,10 @@
 
 use protobench_contracts::Span;
 use protobench_library::{pack_folder, shelve};
-use protobench_project::{Built, Kind, Project, Record, Terminal, Trouble, build, findings};
+use protobench_project::{Built, Project, Record, Terminal, Trouble, build, findings};
 
 /// What is on the breadboard, by the library it comes of: its parts and its
 /// wires.
-fn built(parts: &str, wires: &str) -> Built {
-    // A program that jumps to itself: there is none that these wait for.
-    let mut built = build(&project(parts, wires), &[0xcfff]).unwrap();
-    wait(&mut built, 1);
-    built
-}
-
 fn project(parts: &str, wires: &str) -> Project {
     let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../library/tests/amplifiers");
     let file = pack_folder(folder.as_ref()).unwrap();
@@ -33,6 +26,13 @@ fn project(parts: &str, wires: &str) -> Project {
         wires.join(", ")
     );
     Project::read(&text).unwrap()
+}
+
+fn built(parts: &str, wires: &str) -> Built {
+    // A program that jumps to itself: there is none that these wait for.
+    let mut built = build(&project(parts, wires), &[0xcfff]).unwrap();
+    wait(&mut built, 1);
+    built
 }
 
 fn wait(built: &mut Built, ms: u64) {
@@ -107,12 +107,32 @@ fn what_is_inside_steers_and_is_seen_from_no_leg() {
 }
 
 #[test]
+fn a_program_hears_a_point_inside_and_pulls_another() {
+    // OUT follows a point that only its program pulls, by another that is at
+    // half of IN.
+    let out = |above: u32, below: u32| {
+        let parts = format!(
+            r#"{{"id": "U1", "kind": "ana/amplifiers:chooser", "legs": ["a10", "a11", "a12", "a13"]}},
+            {{"id": "R1", "kind": "resistor", "ohms": {above}, "legs": ["c5", "c11"]}},
+            {{"id": "R2", "kind": "resistor", "ohms": {below}, "legs": ["d11", "c18"]}},
+            {{"id": "R3", "kind": "resistor", "ohms": 1000, "legs": ["c12", "c22"]}}"#
+        );
+        let built = built(&parts, "5V e10, GND e13, 5V a5, GND a18, GND a22");
+        (volts(&built, 12), volts(&built, 10))
+    };
+    let (high, fed) = out(2000, 3000);
+    near(high, fed * 1000.0 / 1010.0, 5e-3);
+    near(out(3000, 2000).0, 0.0, 5e-3);
+}
+
+#[test]
 fn a_hand_changes_what_a_sensor_gives() {
     let parts = r#"{"id": "U1", "kind": "ana/amplifiers:warmth", "celsius": 25, "legs": ["a10", "a11", "a12"]},
         {"id": "R1", "kind": "resistor", "ohms": 100000, "legs": ["c11", "c20"]}"#;
-    let mut built = built(parts, "5V e10, GND e12, GND a20");
+    let wires = "5V e10, GND e12, GND a20";
+    let warm = project(parts, wires).parts[0].kind;
+    let mut built = built(parts, wires);
     near(volts(&built, 11), 0.25, 1e-4);
-    let warm = Kind::new("ana/amplifiers:warmth").unwrap();
     built.set(0, warm.with("celsius", 80.0)).unwrap();
     wait(&mut built, 1);
     near(volts(&built, 11), 0.8, 1e-4);

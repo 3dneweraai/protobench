@@ -33,10 +33,9 @@ pub trait Device: fmt::Debug + Send {
     /// The name of a pin of its own that it moves, if it has one: the one it
     /// tells of an alarm with, or of something to read.
     const OWN: Option<&'static str> = None;
-    /// The name of a pin that is wired high or low to say something to it,
-    /// such as which of two addresses is its own. It comes after
-    /// [`Device::OWN`], which one with this has too.
-    const STRAP: Option<&'static str> = None;
+
+    /// The bus starts: a START, and an address after it.
+    fn started(&mut self) {}
 
     /// Whether this address, of 7 bits, is its own.
     fn answers(&self, address: u8) -> bool;
@@ -80,9 +79,6 @@ pub trait Device: fmt::Debug + Send {
     fn own(&self, _at: Time) -> Own {
         Own::Free
     }
-
-    /// Whether [`Device::STRAP`] is high. With nothing on it, it is not.
-    fn strapped(&mut self, _is_high: bool) {}
 
     /// The volts of its inputs and of its own pin, when that is not what it is
     /// fed with.
@@ -166,7 +162,7 @@ impl Value for State {
 pub struct I2c<D> {
     descriptor: Descriptor,
     device: D,
-    volts: [f64; 6],
+    volts: [f64; 5],
     fed: bool,
     /// What it does with the pin of its own.
     own: Own,
@@ -195,8 +191,6 @@ impl<D: Device> I2c<D> {
     pub const SCL: PinId = PinId(3);
     /// The pin of its own, if the device has one.
     pub const OWN: PinId = PinId(4);
-    /// The one that is wired high or low, if it has one.
-    pub const STRAP: PinId = PinId(5);
 
     /// How long after SCL falls it moves SDA.
     pub const HOLD: Span = Span::from_ns(300);
@@ -207,13 +201,12 @@ impl<D: Device> I2c<D> {
     pub fn new(name: &str, device: D) -> Self {
         let mut pins = vec!["GND", "VCC", "SDA", "SCL"];
         pins.extend(D::OWN);
-        pins.extend(D::STRAP);
         let mut descriptor = describe(name, &pins);
         descriptor.capabilities.push(Capability::I2c);
         Self {
             descriptor,
             device,
-            volts: [0.0; 6],
+            volts: [0.0; 5],
             fed: false,
             own: Own::Free,
             high: [false; 2],
@@ -409,7 +402,6 @@ impl<D: Device + 'static> Engine for I2c<D> {
         let [ground, supply, ..] = self.volts;
         let logic = self.device.logic(supply - ground);
         let before = self.high;
-        self.device.strapped(self.volts[5] - ground > 0.7 * logic);
         for (high, volts) in self.high.iter_mut().zip(&self.volts[2..4]) {
             // Low under three tenths of what it goes by, high over seven, and as
             // it was between.
@@ -423,6 +415,7 @@ impl<D: Device + 'static> Engine for I2c<D> {
             self.state = if sda {
                 State::Idle
             } else {
+                self.device.started();
                 State::Hears { address: true }
             };
             (self.bits, self.shift) = (0, 0);
@@ -440,7 +433,7 @@ impl<D: Device + 'static> Engine for I2c<D> {
 
     fn reset(&mut self) {
         self.device.reset();
-        self.volts = [0.0; 6];
+        self.volts = [0.0; 5];
         (self.fed, self.own, self.high) = (false, Own::Free, [false; 2]);
         (self.state, self.called) = (State::Idle, false);
         (self.shift, self.bits) = (0, 0);

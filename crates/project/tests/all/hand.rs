@@ -18,6 +18,10 @@ fn touched(kind: Kind, n: u32) -> Kind {
         "potentiometer" => kind.with("turn", share),
         "temperature_sensor" => kind.with("celsius", 10.0 + 40.0 * share),
         "distance_sensor" => kind.with("cm", 5.0 + 200.0 * share),
+        "mpu6050" => {
+            let tilted = kind.with("roll", 90.0 * share - 45.0);
+            tilted.with("push_z", share)
+        }
         "dht11" | "dht22" => {
             let damp = kind.with("humidity", 50.0 + share);
             damp.with("celsius", 10.0 + share)

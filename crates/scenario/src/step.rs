@@ -436,16 +436,17 @@ fn setting(kind: Kind, key: &str, text: &str, pick: Pick) -> Result<Kind, String
             );
             fill(said, &[("key", key), ("date", date::DATE)])
         })?,
-        Some(Unit::Ohm | Unit::Farad | Unit::Henry | Unit::Volt | Unit::Ampere) | None => {
-            return Ok(kind);
-        }
+        Some(Unit::Volt) => plain(text, &["V"], pick)?,
+        Some(Unit::Ampere) => plain(text, &["A"], pick)?,
+        // How a sensor is turned, and how hard it is pushed: a number alone.
+        Some(Unit::Ohm | Unit::Farad | Unit::Henry) | None => plain(text, &[], pick)?,
     };
     Ok(kind.with(key, to))
 }
 
 /// Whether a hand takes it from one value to another by all between them.
 fn is_moved(range: &Range) -> bool {
-    range.rest.is_some() && range.unit.is_some_and(Unit::is_smooth)
+    range.rest.is_some() && range.unit.is_none_or(Unit::is_smooth)
 }
 
 /// A setting on the way from one to another, `part` of the way there. `None`
@@ -464,4 +465,28 @@ pub(crate) fn between(from: Kind, to: Kind, part: f64) -> Option<Kind> {
     Some(ways.fold(to, |kind, (((name, from), (_, to)), _)| {
         kind.with(name, from + (to - from) * part)
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ENGLISH: Pick = |english, _| english;
+
+    #[test]
+    fn a_setting_is_never_left_as_it_was_and_nothing_said() {
+        let supply = Kind::ours("supply");
+        for text in ["9", "9 V"] {
+            let set = setting(supply, "volts", text, ENGLISH).unwrap();
+            assert_eq!(set.at("volts"), Some(9.0), "{text}");
+        }
+        assert!(setting(supply, "volts", "9 A", ENGLISH).is_err());
+        // The turns of a sensor have no unit.
+        let sensor = Kind::ours("mpu6050");
+        let set = setting(sensor, "roll", "-30", ENGLISH).unwrap();
+        assert_eq!(set.at("roll"), Some(-30.0));
+        let half = between(sensor, set, 0.5).unwrap();
+        assert_eq!(half.at("roll"), Some(-15.0));
+        assert!(setting(sensor, "roll", "far", ENGLISH).is_err());
+    }
 }

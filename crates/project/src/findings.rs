@@ -370,7 +370,7 @@ impl Search<'_> {
             self.grounded(part, minus);
         }
         self.coils(part, &package.bridges());
-        if let Some(bus) = package.i2c {
+        if let Some(bus) = &package.i2c {
             self.bus(part, bus.sda, bus.scl);
         }
     }

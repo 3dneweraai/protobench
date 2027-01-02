@@ -29,7 +29,7 @@ use protobench_contracts::{
     PortId, Span, State, Time, TransistorModel, Unfit, Volt, state,
 };
 
-use self::steered::{Aims, Law, Leg, On};
+use self::steered::{Aims, Law, Leg, On, Walk};
 use crate::math::{exp, log};
 
 /// kT/q at 27 °C.
@@ -88,8 +88,6 @@ const EASY: f64 = 0.1;
 const LEAVING: f64 = 1e-2;
 /// Rounds to find where they would rest, which there may be none of.
 const TRIES: usize = 60;
-/// From this round on, every other one goes straight to what is wanted of it.
-const OVER: usize = 20;
 /// Solutions kept of each piece.
 const KEPT: usize = 16;
 
@@ -135,8 +133,8 @@ struct Work {
     ties: Vec<(usize, usize, f64)>,
     /// The steered elements, and what the aim of each is by.
     laws: Vec<(usize, Leg, Law)>,
-    /// The pieces they were on, round after round.
-    seen: Vec<f64>,
+    /// How far they went on their way to the solution.
+    at: Vec<f64>,
     last: Vec<f64>,
     solution: Vec<f64>,
     /// How long the step being taken is.
@@ -163,7 +161,8 @@ struct Piece {
     ports: Vec<usize>,
     /// What holds something: coils too.
     capacitors: Vec<usize>,
-    has_coil: bool,
+    /// How many of those are coils.
+    coils: usize,
     /// The steered legs in it, and those of them that take a while.
     steered: Vec<usize>,
     slow: Vec<usize>,
@@ -196,7 +195,7 @@ state!(value Way { speed, quickens, past, closing });
 
 // What is known is only there to be fast, and nothing is dirty once settled.
 state!(struct Piece { next } leaves {
-    nodes, elements, ports, capacitors, has_coil, steered, slow, is_going, bends, dirty, known, oldest,
+    nodes, elements, ports, capacitors, coils, steered, slow, is_going, bends, dirty, known, oldest,
 });
 
 impl State for Resistive {
@@ -408,25 +407,19 @@ impl Resistive {
         // Where there may be no rest at all, it is not looked for for long.
         let is_sought = aims == Aims::There && !piece.slow.is_empty();
         let rounds = if is_sought { TRIES } else { MAX_ITERATIONS };
-        // With nothing else that bends, a round goes by the pieces they are on
-        // and by nothing more: to be again where it was is to go around.
+        // With nothing else that bends, where they stay on the pieces they are
+        // on is the solution, and not only near it.
         let is_straight = !work.laws.is_empty() && {
             let mut all = piece.elements.iter().map(|e| &self.netlist.elements[*e]);
             all.all(|e| !e.bends() || matches!(e, Element::Steered { .. }))
         };
-        // Then they go over what is between where they are and where they want
-        // to be, once.
-        let mut is_over = false;
-        work.seen.clear();
-        for (element, ..) in &work.laws {
-            work.seen.push(self.junctions[*element][0]);
-        }
+        work.at.clear();
 
         let size = piece.nodes.len();
         let width = size + 1;
         work.last.clear();
         work.last.resize(size, f64::INFINITY);
-        for round in 0..rounds {
+        for _ in 0..rounds {
             #[cfg(test)]
             crate::math::ROUNDS.set(crate::math::ROUNDS.get() + 1);
             work.matrix.clear();
@@ -476,16 +469,27 @@ impl Resistive {
                     }
                 }
             }
-            if !eliminate(&mut work.matrix, size, &mut work.solution) {
+            let Some(is_turned) = eliminate(&mut work.matrix, size, &mut work.solution) else {
                 return Err(EngineError::Failed("the circuit has no solution".into()));
-            }
+            };
             if !piece.bends {
                 return Ok(true);
             }
 
+            let mut moved = false;
+            if !work.laws.is_empty() {
+                let walk = Walk {
+                    laws: &work.laws,
+                    row_of: &self.row_of,
+                };
+                let (at, solution) = (&mut work.at, &mut work.solution);
+                moved = walk.go(at, solution, &mut self.junctions, is_turned);
+                if is_straight && !moved {
+                    return Ok(true);
+                }
+            }
             let solution = &work.solution;
             let volts = |node: NodeId| solution[self.row_of[node.0 as usize]];
-            let mut moved = false;
             for &element in &piece.elements {
                 if self.open[element] {
                     continue;
@@ -541,18 +545,6 @@ impl Resistive {
                 });
                 self.junctions[element] = next;
             }
-            for (element, leg, law) in &work.laws {
-                let found = leg.find(volts, law);
-                let [kept, last] = self.junctions[*element];
-                let on = On::of(kept);
-                moved |= found.on != on || (found.aim - last).abs() > TOLERANCE;
-                let next = if is_over || round >= OVER && round % 2 == 1 {
-                    found.on
-                } else {
-                    leg.toward(on, found.on)
-                };
-                self.junctions[*element] = [next.kept(), found.aim];
-            }
             // What moves as one takes nothing through what joins it.
             let is_little = |step: f64, conductance: f64| {
                 step.abs() <= TOLERANCE || step.abs() * conductance <= TOLERANCE_AMPERES
@@ -567,23 +559,6 @@ impl Resistive {
                 return Ok(true);
             }
             std::mem::swap(&mut work.last, &mut work.solution);
-            if is_straight {
-                let now = work.laws.iter().map(|(e, ..)| self.junctions[*e][0]);
-                let many = work.laws.len();
-                let mut before = work.seen.chunks_exact(many).rev();
-                let is_same = |was: &[f64]| now.clone().eq(was.iter().copied());
-                if before.next().is_some_and(is_same) {
-                    continue;
-                }
-                if before.any(is_same) {
-                    if is_over {
-                        break;
-                    }
-                    is_over = true;
-                    work.seen.clear();
-                }
-                work.seen.extend(now);
-            }
         }
         Err(EngineError::Failed("the circuit did not converge".into()))
     }
@@ -1003,9 +978,12 @@ impl Resistive {
                 return None;
             };
             let speed = self.currents[c].0.abs() / capacitance.0;
-            let way = (self.goals[c] - self.held[c]).abs();
-            let step = if way.is_finite() {
-                (SHARE * way).max(STEP)
+            let way = self.goals[c] - self.held[c];
+            // Away from where it could rest, by what legs make of it, that says
+            // nothing of how far it goes.
+            let is_toward = self.pieces[index].slow.is_empty() || way * self.currents[c].0 > 0.0;
+            let step = if way.is_finite() && is_toward {
+                (SHARE * way.abs()).max(STEP)
             } else {
                 ASTRAY
             };
@@ -1046,7 +1024,7 @@ impl Resistive {
             let Way { past, closing, .. } = self.ways[leg];
             (past > 0.0 && closing > 0.0).then_some(past / closing)
         });
-        let first = if self.pieces[index].has_coil {
+        let first = if self.pieces[index].coils > 0 {
             self.turn(index)
         } else {
             steps.min_by(f64::total_cmp)
@@ -1215,23 +1193,24 @@ fn limit(slope: f64, saturation: Ampere, old: f64, new: f64) -> f64 {
 }
 
 /// Gaussian elimination with partial pivoting, on rows of `size` cells and the
-/// right side. `false` when there is no single solution.
-fn eliminate(matrix: &mut [f64], size: usize, solution: &mut Vec<f64>) -> bool {
+/// right side. Whether they are turned, with a determinant below zero, which
+/// nothing that only takes power has; `None` when there is no single solution.
+fn eliminate(matrix: &mut [f64], size: usize, solution: &mut Vec<f64>) -> Option<bool> {
     let width = size + 1;
+    let mut is_turned = false;
     for column in 0..size {
         let pivot = (column..size).max_by(|&a, &b| {
             let (a, b) = (a * width + column, b * width + column);
             matrix[a].abs().total_cmp(&matrix[b].abs())
         });
-        let Some(pivot) = pivot.filter(|at| matrix[at * width + column].abs() >= 1e-18) else {
-            return false;
-        };
+        let pivot = pivot.filter(|at| matrix[at * width + column].abs() >= 1e-18)?;
         let (above, below) = matrix.split_at_mut((column + 1) * width);
         if pivot > column {
             let from = (pivot - column - 1) * width;
             above[column * width..].swap_with_slice(&mut below[from..from + width]);
         }
         let top = &above[column * width + column..];
+        is_turned ^= (pivot > column) != (top[0] < 0.0);
         for row in below.chunks_exact_mut(width) {
             let row = &mut row[column..];
             let factor = row[0] / top[0];
@@ -1249,7 +1228,7 @@ fn eliminate(matrix: &mut [f64], size: usize, solution: &mut Vec<f64>) -> bool {
         let known: f64 = (at + 1..size).map(|c| row[c] * solution[c]).sum();
         solution[at] = (row[size] - known) / row[at];
     }
-    solution.iter().all(|v| v.is_finite())
+    solution.iter().all(|v| v.is_finite()).then_some(is_turned)
 }
 
 /// The lowest node of the piece `node` is in.
@@ -1312,7 +1291,7 @@ impl Circuit for Resistive {
             if matches!(element, Element::Capacitor { .. } | Element::Coil { .. }) {
                 self.pieces[piece].capacitors.push(index);
             }
-            self.pieces[piece].has_coil |= matches!(element, Element::Coil { .. });
+            self.pieces[piece].coils += usize::from(matches!(element, Element::Coil { .. }));
             if let Element::Steered { steering, .. } = element {
                 self.pieces[piece].steered.push(index);
                 if steering.hertz.is_finite() {
@@ -1698,7 +1677,7 @@ mod tests {
         // All the voltage is across it at first.
         assert!((circuit.voltage(NodeId(1)).unwrap().0 - 5.0).abs() < 1e-3);
         let steps = goes(&mut circuit, 2e-3, |at, c| {
-            let paper = 0.05 * (1.0 - (-at / 1e-4).exp());
+            let paper = 0.05 * (1.0 - libm::exp(-at / 1e-4));
             assert!((amps(c) - paper).abs() < 5e-5, "{at} s: {}", amps(c));
         });
         assert!(steps < 120, "{steps} steps");
@@ -1716,8 +1695,8 @@ mod tests {
         let dies = ohms / (2.0 * henries);
         let turns = (1.0 / (henries * farads) - dies * dies).sqrt();
         let steps = goes(&mut circuit, 30e-3, |at, c| {
-            let (sin, cos) = (turns * at).sin_cos();
-            let paper = 5.0 * (1.0 - (-dies * at).exp() * (cos + dies / turns * sin));
+            let (sin, cos) = (libm::sin(turns * at), libm::cos(turns * at));
+            let paper = 5.0 * (1.0 - libm::exp(-dies * at) * (cos + dies / turns * sin));
             let is = c.voltage(NodeId(1)).unwrap().0;
             assert!((is - paper).abs() < 0.06, "{at} s: {is}, on paper {paper}");
         });

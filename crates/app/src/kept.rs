@@ -18,7 +18,7 @@ use crate::{
     app::App,
     bars::{Place, TALL},
     gallery::Thumb,
-    github::Standing,
+    github::{Standing, is_trial},
     preview,
     text::tr,
     theme::{self, icon},
@@ -521,6 +521,16 @@ impl App {
     /// back.
     pub(crate) fn apart(&mut self, ui: &mut Ui) {
         let t = theme::of(ui);
+        if is_trial(&self.sim.opened.project) {
+            let text = tr(
+                "It tries a library that is only on this computer. It stays in its file, and \
+                 nothing of it goes to GitHub.",
+                "Ele testa uma biblioteca que só existe neste computador. Fica no arquivo dele, \
+                 e nada vai para o GitHub.",
+            );
+            ui.label(RichText::new(text).color(t.ink_dim));
+            return;
+        }
         let text = tr(
             "Not kept anywhere. This project stays on this bench, and nothing of it goes to \
              GitHub by itself.",

@@ -29,6 +29,7 @@ jobs:
           s=s.replace(a,a+'                    let begun = std::time::Instant::now();\n                    let wrongs = tried(&at, &ids, &sha256);\n                    println!("TOOK {:?} {} {}", begun.elapsed(), wrongs.is_ok(), at.display());\n').replace('= tried(&at, &ids, &sha256) {','= wrongs {')
           open(p,'w').write(s)
           P
+          sed -i -E 's/rev = "[0-9a-f]{40}"/branch = "claude\/analog-bench"/' Cargo.toml; cargo update -q -p protobench-core; grep -m1 'analog-bench#' Cargo.lock
           ./pack.sh pack 2>&1 | tail -3
           cargo test --release --locked -p behaviour --test on_a_board --test analog -- --nocapture 2>&1 | grep -vE "Compiling|Download" | cut -c1-500
   benches:
@@ -39,9 +40,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: |
           cp .github/benches-dump.rs /tmp/dump.rs
-          for b in 1a1a9df6 origin/claude/field-effect origin/claude/steered origin/claude/part-watts origin/claude/coils; do
+          for b in origin/main origin/claude/field-effect origin/claude/steered origin/claude/part-watts origin/claude/coils; do
             git checkout -q -f --detach $b; n=/tmp/out/$(basename $b); mkdir -p $n
             cp /tmp/dump.rs crates/project/tests/benches_dump.rs; touch crates/*/src/lib.rs
             DUMP=$n cargo test --release --locked -p protobench-project --test benches_dump -- --nocapture 2>&1 | grep -E "SPENT|test |error" ; rm crates/project/tests/benches_dump.rs
-            echo "$b $(git rev-parse --short HEAD) $(wc -l < $n/run) lines"; cmp /tmp/out/1a1a9df6/run $n/run && echo "$b: the same bytes as main"
+            echo "$b $(git rev-parse --short HEAD) $(wc -l < $n/run) lines"; cmp /tmp/out/main/run $n/run && echo "$b: the same bytes as main"
           done
