@@ -8,20 +8,7 @@ use protobench_project::{
 
 /// An LED from pin 3, which is in `g5`, to the ground in `g2`, and a button
 /// from pin 10, in `c6`, to the same ground.
-const BENCH: &str = r##"{
-    "format": 3, "name": "First", "license": "CERN-OHL-P-2.0", "firmware": "first.hex",
-    "board": "esp32c3_supermini",
-    "parts": [
-        {"id": "R1", "kind": "resistor", "ohms": 220, "legs": ["j5", "j14"]},
-        {"id": "D1", "kind": "led", "color": "red", "legs": ["i14", "i15"]},
-        {"id": "S1", "kind": "button", "legs": ["e20", "f22"]}
-    ],
-    "wires": [
-        {"from": "j15", "to": "j2", "color": "#2b2d31"},
-        {"from": "b6", "to": "a20", "color": "#3f7fd9"},
-        {"from": "j22", "to": "i2", "color": "#2b2d31"}
-    ]
-}"##;
+const BENCH: &str = include_str!("esp32c3.json");
 const PROGRAM: &[u8] = include_bytes!("../../engine-esp/programs/first.bin");
 
 fn supermini() -> Board {

@@ -22,9 +22,9 @@ use super::{
 };
 use crate::{
     Opened,
-    board::{Port, way_to},
+    board::Port,
     mcp::{
-        real::{PORT, Reach, Usb, told, uno},
+        real::{PORT, Reach, Usb, told, uno, way},
         tool::{Done, Effect, Given, PATH, Takes, Tool, say},
     },
     monitor::USUAL,
@@ -112,8 +112,8 @@ const LETTERS: usize = 100;
 
 /// The program of a project as it goes to a board.
 fn image(opened: &Opened) -> Result<Image, String> {
-    Image::from_words(way_to(opened.project.board), &opened.program)
-        .map_err(|problem| problem.to_string())
+    let way = way(opened.project.board)?;
+    Image::from_words(way, &opened.program).map_err(|problem| problem.to_string())
 }
 
 /// What the board was left with, as the end of an answer.
