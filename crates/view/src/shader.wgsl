@@ -278,8 +278,10 @@ fn printed(uv: vec2<f32>) -> vec4<f32> {
 /// close each dot is a square; from far what a pixel takes of them is one
 /// color.
 fn colored(uv: vec2<f32>, wide: vec2<f32>) -> vec3<f32> {
-    let picture = u32((uv.x - 30.0) / 2.0);
-    if picture >= 4u {
+    // Rounded down by itself: some drivers pick the layer of a texture before
+    // the rest of an integer is cut, and half the glass would be of the next.
+    let picture = i32(floor((uv.x - 30.0) / 2.0));
+    if picture >= 4 {
         return vec3(0.0);
     }
     let size = g.pictures[picture].xy;
