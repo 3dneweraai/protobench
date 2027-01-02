@@ -720,7 +720,7 @@ fn what_feeds_itself_is_at_one_side_or_the_other_and_never_between() {
     for volts in [0.0, 5.0, 0.0] {
         run.set(signal, 0.0);
         run.set(supply, volts);
-        near(run.volts(3), volts * 110.0 / 120.0, volts * 0.05 + 1e-6);
+        near(run.volts(3), volts * (1.0 - 5.0 / 115.0), 1e-3);
     }
 }
 
