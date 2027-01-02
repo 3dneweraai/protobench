@@ -13,6 +13,7 @@ use crate::{
     app::tests::picture,
     explain::explain,
     feature,
+    firmware::avr_only,
     sim::Sim,
     text::{Language, tr},
 };
@@ -54,15 +55,13 @@ fn a_project_of_it_is_opened_from_its_files() {
 }
 
 #[test]
-fn a_program_of_another_chip_is_refused_and_a_source_is_not_compiled() {
-    let board = opened().project.board;
-    let error = crate::firmware::compile(board, "void setup() {}\nvoid loop() {}\n").unwrap_err();
+fn where_there_is_only_the_compiler_of_an_avr_it_says_what_to_do() {
+    let error = avr_only(opened().project.board, Language::English).unwrap_err();
     assert!(
         error.contains("ESP32-C3") && error.contains(".merged.bin"),
         "{error}"
     );
-    let uno = Board::default();
-    assert_eq!(crate::firmware::compiles(uno, Language::English), Ok(()));
+    assert_eq!(avr_only(Board::default(), Language::English), Ok(()));
 }
 
 #[test]
