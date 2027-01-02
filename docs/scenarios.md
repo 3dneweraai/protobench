@@ -111,6 +111,7 @@ Everything under one `expect` is true at the same instant.
 | An LED, `L` for the one on the board | `lit`, `dark`, `blinking` | `blinks: 2 Hz` |
 | RGB LED | the same | `color: red`, `blinks` |
 | Digit of seven segments | `lit`, `dark` | `shows: 7` |
+| Digits in a row | `lit`, `dark` | `shows: "12:34"`, all of them as one text |
 | Display of two lines | `lit`, `dark` | `shows: Hello`, on any line, or `shows: [first, second]` |
 | Display of dots | `lit`, `dark` | `dots: above 100`, how many are lit |
 | Strip of lights | `lit`, `dark` | `colors: [red, any, "#0000ff"]` |
@@ -143,6 +144,8 @@ asterisk. A line that was found is not found again by the next `prints`.
 - A current and a voltage are as a meter shows them: the average of the last
   100 ms, and never of what came before the last thing that was done. `peak` is
   the most there was since then, with every pulse in it.
+- The current of a supply is what it gives, and that of a chip what it takes in,
+  with what its outputs give.
 - A blink takes three times of coming on to be one.
 - A pin is `high` or `low` when it was so for all of the last millisecond.
 

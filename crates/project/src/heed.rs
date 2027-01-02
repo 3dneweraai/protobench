@@ -121,9 +121,7 @@ impl Heeds {
     ) {
         let is_pushed = |way: &Branch| way.is == Element::Pushes;
         let limit = kind.limit().unwrap_or(gives);
-        let taking = branches.iter().take(kind.taking());
-        let all = taking.map(|part| Watched::Part(*part)).collect();
-        let all = bench.watch(all, limit);
+        let all = bench.watch(taken(kind, branches, engine), limit);
         let mut one = |what| bench.watch(vec![what], limit);
         let ways = match (kind, engine) {
             // The rush that fills it is over before anything warms.
@@ -144,6 +142,25 @@ impl Heeds {
         };
         self.parts.push((all, ways));
     }
+}
+
+/// The ways that add up to the current of a part, the same ones as in
+/// [`Built::current`]: one that its code pushes is no piece of the circuit, and
+/// its current is that of a pin.
+fn taken(kind: Kind, branches: &[PartId], engine: Option<EngineId>) -> Vec<Watched> {
+    let package = kind.package();
+    let mut on_bench = branches.iter();
+    let ways = package.branches.iter().zip(&package.ends);
+    let ways = ways.map(|(branch, &(from, to))| match branch.is {
+        // Nobody counts it over time.
+        Element::Base => None,
+        Element::Pushes if package.legs[to].pushes.is_any() => {
+            Some(Watched::Gives(engine?, pin_of(to)))
+        }
+        Element::Pushes => Some(Watched::Takes(engine?, pin_of(from))),
+        _ => on_bench.next().map(|part| Watched::Part(*part)),
+    });
+    ways.take(kind.taking()).flatten().collect()
 }
 
 impl Built {

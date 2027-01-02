@@ -6,7 +6,7 @@ use protobench_project::{Kind, Unit, guide::Shelf};
 
 use crate::{
     guide::{alike, say, words_of},
-    text::{describe, tr},
+    text::{Language, describe, language, tr},
 };
 
 /// One line of the list.
@@ -168,6 +168,17 @@ pub(crate) fn title(kind: Kind) -> String {
         describe(kind)
     } else {
         whole(kind)
+    }
+}
+
+/// What it is called in the language the window does not speak.
+pub(crate) fn whole_elsewhere(kind: Kind) -> String {
+    let guide = &kind.package().guide;
+    let title = guide.title.clone();
+    let [english, portuguese] = title.unwrap_or_else(|| kind.named(&guide.name));
+    match language() {
+        Language::English => portuguese,
+        Language::Portuguese => english,
     }
 }
 
@@ -375,6 +386,7 @@ pub(crate) fn find(query: &str) -> Vec<Entry> {
             entry.name = describe(kind);
         }
         let name = plain(&entry.name);
+        let other = plain(&whole_elsewhere(kind));
         let mut more = words(kind).to_owned();
         if let Some(chosen) = asked {
             more = format!("{more} {chosen}");
@@ -382,7 +394,11 @@ pub(crate) fn find(query: &str) -> Vec<Entry> {
         let hints = plain(&with_origin(kind, &hints(kind).join(" ")));
         let named = wanted
             .iter()
-            .map(|word| far(word, &name, &more, &hints))
+            .map(|word| {
+                let named = far(word, &name, &more, &hints);
+                let elsewhere = far(word, &other, "", "");
+                named.into_iter().chain(elsewhere).min()
+            })
             .sum::<Option<u32>>();
         let valued = match (made.is_some(), has) {
             (true, _) => Some(if bare { 4 } else { 0 }),
@@ -447,6 +463,8 @@ pub(crate) fn nearest(query: &str) -> Vec<Entry> {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use std::collections::BTreeSet;
+
     use protobench_project::LedColor;
 
     use super::*;
@@ -498,7 +516,10 @@ pub(crate) mod tests {
     #[test]
     fn everything_is_in_one_group_and_shown_by_its_picture() {
         let all: Vec<Entry> = all().into_iter().flat_map(|(_, all)| all).collect();
-        assert_eq!(all.len(), kinds().len() - 4);
+        // One that is chosen, such as an LED by its color, has a picture for
+        // each thing it can be, and is there once.
+        let parts: BTreeSet<_> = kinds().iter().map(|kind| &kind.package().id).collect();
+        assert_eq!(all.len(), parts.len());
         assert_eq!(found("").len(), all.len());
         for entry in all {
             assert_eq!(kinds()[entry.picture], entry.kind);
@@ -514,9 +535,15 @@ pub(crate) mod tests {
             found("ldr"),
             [Kind::ours("light_sensor").with("light", 0.5)]
         );
+        let finds = |query: &str, parts: &[&str]| {
+            let found = found(query);
+            for part in parts {
+                assert!(found.iter().any(|kind| kind.is(part)), "{query}: {part}");
+            }
+        };
         // The two LEDs, the display that has one in its name, and the strip
         // of them.
-        assert_eq!(found("led").len(), 4);
+        finds("led", &["led", "rgb_led", "oled", "ws2812"]);
         assert!(found("led")[0].is("led"));
         assert_eq!(found("neopixel"), [Kind::ours("ws2812")]);
         assert_eq!(found("ssd1306"), [Kind::ours("oled")]);
@@ -525,7 +552,7 @@ pub(crate) mod tests {
         assert_eq!(found("registrador"), [Kind::ours("shift_register")]);
         // The one that spins, the one with an arm, the two that take steps and
         // what drives the larger of them.
-        assert_eq!(found("motor").len(), 5);
+        finds("motor", &["motor", "servo", "stepper", "nema17", "a4988"]);
         assert_eq!(found("28byj-48"), [Kind::ours("stepper")]);
         let blue = Kind::ours("led").with_chosen("color", "blue");
         assert_eq!(found(&plain(&describe(blue)))[0], blue);
@@ -580,7 +607,16 @@ pub(crate) mod tests {
             assert_eq!(ohms(bad), None, "{bad}");
         }
         // What else comes in that value is there too, after it.
-        assert_eq!(found("10k").len(), 3);
+        let in_it = kinds().into_iter().filter(|kind| {
+            let guide = &kind.package().guide;
+            guide
+                .comes_in_ohms
+                .is_some_and(|ohms| (ohms - 10e3).abs() < 1.0)
+        });
+        let in_it: Vec<Kind> = in_it.collect();
+        assert!(in_it.len() >= 2);
+        assert_eq!(found("10k").len(), 1 + in_it.len());
+        assert!(in_it.iter().all(|kind| found("10k").contains(kind)));
         assert_eq!(found("4k7").len(), 1);
         // A number that is a name is looked for as one first.
         assert_eq!(found("595")[0], Kind::ours("shift_register"));
@@ -617,7 +653,7 @@ pub(crate) mod tests {
             nearest(query).into_iter().map(|e| e.kind).collect()
         };
         assert_eq!(near("servvo")[0], Kind::ours("servo"));
-        assert_eq!(near("potensiometro").len(), 1);
+        assert!(near("potensiometro")[0].is("potentiometer"));
         assert_eq!(near("bottom")[0], Kind::ours("button"));
         assert!(near("rezistor")[0].is("resistor"));
         assert_eq!(near("zzzzzz"), []);

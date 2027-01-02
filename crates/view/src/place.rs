@@ -387,7 +387,7 @@ mod tests {
             assert!(place_on(uno, pin).distance(there) < 1e-3, "{name}");
             assert_eq!(terminal(pin), place_on(uno, pin), "{name}");
         }
-        assert_eq!(board_pins(uno).len(), 24);
+        assert_eq!(board_pins(uno).len(), 25);
         // Those of a Nano are in the holes.
         assert_eq!(board_pins(Board::named("nano").unwrap()), []);
     }

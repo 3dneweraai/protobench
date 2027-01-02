@@ -193,6 +193,15 @@ impl<'a> Wiring<'a> {
             || self.has_generator(net)
             || self.rails.iter().any(|(_, at)| *at == net)
             || others.any(|(other, legs)| other != part && legs.contains(&net))
+            || self.is_told_by_itself(part, net)
+    }
+
+    /// Whether an output of a part goes to another of its own legs, as that of
+    /// a flip-flop which turns over at each pulse does.
+    fn is_told_by_itself(&self, part: usize, net: usize) -> bool {
+        let pushes = |&(at, of, _): &(usize, usize, usize)| (at, of) == (net, part);
+        let on = self.legs[part].iter().filter(|at| **at == net).count();
+        on > 1 && self.outputs.iter().any(pushes)
     }
 
     /// The pins of the chip on a net.

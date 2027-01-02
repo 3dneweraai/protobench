@@ -262,7 +262,7 @@ fn every_kind_is_told_with_a_note() {
 fn the_libraries_are_told_and_so_is_an_example_with_one() {
     let (told, _) = call("parts", &Value::Null);
     let there = lines(&told, "Libraries, by what a sketch includes: ")[0];
-    for library in crate::libraries::kept() {
+    for library in crate::libraries::kept(crate::firmware::Kit::Avr) {
         let is_for_others = library.header == "Adafruit_I2CDevice.h";
         assert_eq!(there.contains(library.header), !is_for_others, "{there}");
     }

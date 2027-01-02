@@ -42,7 +42,9 @@ use protobench_project::{Kind, Project, Severity, findings};
 use serde_json::{Value, json};
 
 use crate::{
-    EXAMPLES, Example, IDLE, Opened, SOURCES, firmware, follow, lent, libraries, library,
+    EXAMPLES, Example, IDLE, Opened, SOURCES,
+    firmware::{self, Kit},
+    follow, lent, libraries, library,
     live::{self, Act},
     sim::Sim,
     sketches,
@@ -352,7 +354,7 @@ fn ours() -> String {
     let mut told = format!(
         "{BOARD}\nLibraries, by what a sketch includes: {}. No other is there, and none is \
          fetched.\nParts, each `kind`: its legs | its settings as they come:\n",
-        libraries::headers(&libraries::in_the_container()).join(", ")
+        libraries::headers(&libraries::in_the_container(Kit::Avr)).join(", ")
     );
     list(&mut told, &library::kinds());
     told += "Examples, for `read`:\n";

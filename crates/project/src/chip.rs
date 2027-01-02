@@ -1,13 +1,14 @@
 //! The chip of a board, of whichever family: what it has is told here with no
 //! program and no chip.
 
+use protobench_air::Air;
 use protobench_contracts::{PinId, PinUse, Span, Time};
 use protobench_core::{Bench, EngineId};
 use protobench_engine_avr::{AnyAvr, Model};
 use protobench_engine_esp::{Chip as _, Esp32c3};
 use protobench_parts::{Framing, Line};
 
-use crate::{Board, Problem};
+use crate::{Board, CHIP_LIMIT, PIN_VOLTS, Problem};
 
 /// A chip the program simulates.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,6 +91,23 @@ impl Chip {
         }
     }
 
+    /// The most volts a pin of it stands. An ESP32-C3 is fed with 3.3 V, and
+    /// its data sheet has 3.6 V as the most of any pin.
+    pub fn stands(self) -> f64 {
+        match self {
+            Self::Avr(_) => PIN_VOLTS,
+            Self::Esp32c3 => 3.6,
+        }
+    }
+
+    /// What all its pins together give, or take, at most, in amperes.
+    pub fn gives(self) -> f64 {
+        match self {
+            Self::Avr(_) => CHIP_LIMIT,
+            Self::Esp32c3 => 1.0,
+        }
+    }
+
     /// Whether a pin does more than measure.
     pub fn is_digital(self, pin: PinId) -> bool {
         self.avr().is_none_or(|model| model.place(pin).is_some())
@@ -141,11 +159,12 @@ impl Chip {
     }
 
     /// Puts the chip of a board on a bench with a program in its flash, and
-    /// gives the line to its serial port.
+    /// gives the line to its serial port. One with a radio hears `air`.
     pub(crate) fn put(
         bench: &mut Bench,
         board: Board,
         program: &[u16],
+        air: Option<Air>,
     ) -> Result<(EngineId, Line), Problem> {
         match board.chip() {
             Self::Avr(model) => {
@@ -168,7 +187,10 @@ impl Chip {
             Self::Esp32c3 => {
                 let image: Vec<u8> = program.iter().flat_map(|word| word.to_le_bytes()).collect();
                 let chip = Esp32c3::new(Esp32c3::ROM, &image, board.logic());
-                let chip = chip.map_err(Problem::Chip)?;
+                let mut chip = chip.map_err(Problem::Chip)?;
+                if let Some(air) = air {
+                    chip.set_air(air);
+                }
                 Ok((bench.add(chip), Line::new(|| USUAL)))
             }
         }

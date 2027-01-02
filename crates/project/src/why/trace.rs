@@ -357,6 +357,7 @@ impl<'a> Trace<'a> {
                 Some(pin) => self.reads(pin),
                 None => Some(()),
             },
+            Need::Either(some) => self.either(part, some),
             Need::Contact => self.contact(part),
             Need::Divides(leg) => self.divides(part, leg),
             Need::Keys => self.keys(part),
@@ -727,6 +728,13 @@ impl<'a> Trace<'a> {
 
     fn opens(&mut self, part: usize) -> Goes {
         self.load(part, 1, true)?;
+        if let Some((gate, source, threshold)) = self.kind(part).package().gate() {
+            let (gate, source) = (self.lately.leg(part, gate), self.lately.leg(part, source));
+            let volts = gate.high - source.low;
+            let mut step = Step::of(Check::Opens, part);
+            step.proof = Some(volts).filter(|v| v.is_finite()).map(Proof::Volts);
+            return self.check(volts > threshold, step);
+        }
         let base = self.lately.base(part);
         let is_open = base > LEAKS || self.lately.way(part, 0).on.as_secs_f64() > GLIMPSE;
         let step = Step::of(Check::Opens, part).proof(Proof::Amps(base));
@@ -868,6 +876,20 @@ impl<'a> Trace<'a> {
         step.at.insert(0, pin);
         self.pass(step)?;
         Some(pin)
+    }
+
+    /// One of these legs is on a pin that the program looks at. With more than
+    /// one on a pin, it is the one that is looked at.
+    fn either(&mut self, part: usize, some: &'static [usize]) -> Goes {
+        let pins = some.iter().map(|leg| (*leg, self.pin_of(part, *leg)));
+        let on: Vec<(usize, Terminal)> = pins.filter_map(|(leg, pin)| Some((leg, pin?))).collect();
+        let heard = on.iter().find(|(_, pin)| self.looks(*pin));
+        let Some(&(leg, pin)) = heard.or(on.first()) else {
+            let stray = self.astray(false);
+            return self.stop(Step::of(Check::OneOnPin(some), part).stray(stray));
+        };
+        self.on_pin(part, leg, false)?;
+        self.reads(pin)
     }
 
     fn driven(&mut self, part: usize, leg: usize) -> Goes {
@@ -1205,6 +1227,11 @@ impl<'a> Trace<'a> {
                 let line = lines.find(|line| !line.is_empty());
                 let has_dots = screen.is_some_and(|s| s.dots().iter().any(|dots| *dots != 0));
                 (line.is_some() || has_dots, line.map(Proof::Text))
+            }
+            Some(Shows::Text) if self.built.written(part).is_some() => {
+                let text = self.built.written(part).unwrap_or_default();
+                let text = text.trim();
+                (!text.is_empty(), Some(Proof::Text(text.to_owned())))
             }
             Some(Shows::Dots) => {
                 let panel = self.built.panel(part);

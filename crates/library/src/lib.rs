@@ -30,15 +30,15 @@ pub use board::{
     Board, BoardPin, Buses, Gives, InKicad, Light, OnDesk, Piece, PieceKind, Program, Supply, Usb,
 };
 pub use boards::{OUR_BOARDS, our_boards};
-pub use circuit::{Diode, Element, Junction, Lit, Model, Npn};
+pub use circuit::{Diode, Element, Field, Junction, Lit, Model, Npn};
 pub use code::{Across, Code, Ear, Face, Fed, INTERFACE, Threshold};
 pub use formula::{Formula, Setting};
 pub use needs::{Deed, Need, Talk};
 pub use ours::{names, our_pin, ours};
 pub use package::{
-    Both, Branch, Choice, Chosen, FORMAT, Files, Group, Hand, Holes, How, InLine, Leg, Limits,
-    MOST_CHOICES, MOST_SETTINGS, Named, Note, OPEN, OnBus, Package, Pushes, Range, RealLegs,
-    Reversed, Shows, Side, Stands, Tip, Unit, Words,
+    Both, Branch, Choice, Chosen, Digit, FORMAT, Files, Group, Hand, Holes, How, InLine, Leg,
+    Limits, MOST_CHOICES, MOST_SETTINGS, Named, Note, OPEN, OnBus, Package, Pushes, Range,
+    RealLegs, Reversed, Shows, Side, Stands, Tip, Unit, Words,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use packed::pack_folder;

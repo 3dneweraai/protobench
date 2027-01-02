@@ -1046,9 +1046,10 @@ fn parts_found(query: &str, wanted: &Wanted) -> Vec<(i32, Item)> {
     for entry in all.iter().flat_map(|(_, entries)| entries) {
         let hint = library::hints(entry.kind).join(" ");
         let about = guide::what(entry.kind).join(" ");
+        let other = library::whole_elsewhere(entry.kind);
         let near = wanted.near(Called {
             name: &entry.name,
-            other: "",
+            other: &other,
             more: library::words(entry.kind),
             hint: &hint,
             about: &about,

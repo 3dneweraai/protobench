@@ -6,7 +6,7 @@ use serde::Deserialize;
 
 use crate::{
     Deed, Element, Formula, Need, Setting,
-    circuit::{Junction, Npn, Told},
+    circuit::{Junction, Told, Transistor},
     code::{self, Code, Face},
     date,
     drawing::{Drawing, Known, Rgb, maybe_color},
@@ -43,7 +43,8 @@ pub enum How {
     Metal,
     /// A contact that opens and closes.
     Contact,
-    /// A transistor, from its collector to its emitter: open or closed, and
+    /// A transistor, from its collector to its emitter, or from its drain to
+    /// its source: open or closed, and
     /// one way only.
     Channel,
     /// One way only, and as much as there is.
@@ -146,6 +147,9 @@ pub struct Package {
     pub words: Words,
     /// What a scenario can see of it.
     pub shows: Vec<Shows>,
+    /// The digits that are read on it, from the left, by its lights, counted
+    /// from 0: those its code shows, or else its branches that shine.
+    pub digits: Vec<Digit>,
     /// What is told to whoever puts it in its place.
     pub assembly: Vec<Note>,
     /// What it is called in a shop.
@@ -376,6 +380,28 @@ pub enum Shows {
     Note,
     /// What comes out of it.
     Outputs,
+}
+
+/// A digit of seven bars, or what is between two of them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(untagged)]
+pub enum Digit {
+    /// The lights that are its bars, from A to G, and then its point. One it
+    /// has not is a `null`.
+    Bars([Option<usize>; 8]),
+    /// The light of a colon.
+    Colon(usize),
+}
+
+impl Digit {
+    /// Its lights.
+    fn lights(&self) -> impl Iterator<Item = usize> {
+        let (bars, colon) = match self {
+            Self::Bars(bars) => (*bars, None),
+            Self::Colon(light) => ([None; 8], Some(*light)),
+        };
+        bars.into_iter().flatten().chain(colon)
+    }
 }
 
 /// A text in English and in Portuguese.
@@ -829,6 +855,8 @@ struct Written {
     #[serde(default)]
     shows: Vec<Shows>,
     #[serde(default)]
+    digits: Vec<Digit>,
+    #[serde(default)]
     bits: Vec<Which>,
     #[serde(default)]
     words: Words,
@@ -853,11 +881,13 @@ struct WrittenBranch {
     #[serde(default)]
     junction: Option<Junction>,
     #[serde(default)]
-    transistor: Option<Npn>,
+    transistor: Option<Transistor>,
     #[serde(default)]
     closed: Formula,
     #[serde(default)]
     strong: Formula,
+    #[serde(default)]
+    at_once: bool,
 }
 
 #[derive(Deserialize)]
@@ -1087,11 +1117,24 @@ impl Package {
             let choice = choices.iter().find(|choice| choice.name == name)?;
             Some(choice.of.iter().map(|one| one.is.clone()).collect())
         };
+        let shown = written.code.as_ref().map_or(Ok(0), code::Written::lights);
+        let shown = shown.map_err(|wrong| format!("`code`: {wrong}"))?;
+        let read = if shown > 0 { shown } else { lights };
+        let all = written.digits.iter().flat_map(Digit::lights).max();
+        if let Some(light) = all.filter(|light| *light >= read) {
+            return Err(format!(
+                "`digits` has light {light}, and there are {read}, from 0"
+            ));
+        }
+        if !written.digits.is_empty() && !written.shows.contains(&Shows::Text) {
+            return Err("what has `digits` has `text` in `shows`".into());
+        }
         let known = Known {
             legs: legs.len(),
             is_apart: written.stands.apart,
             is_number: &|name| settings.iter().any(|range| range.name == name),
             choice: &choice,
+            lights: shown,
             seen: std::cell::RefCell::default(),
         };
         let drawing = Drawing::read(files.drawing, &known)
@@ -1133,13 +1176,12 @@ impl Package {
         let i2c = written.i2c.map(|bus| bus.read(&legs)).transpose()?;
         let code = written.code;
         let code = code.map(|code| code.read(files.code, &legs, i2c.as_ref()));
-        let code = code
+        let mut code = code
             .transpose()
             .map_err(|wrong| format!("`code`: {wrong}"))?;
         let mut branches: Vec<Branch> = Vec::new();
         for branch in written.branches {
             let before = branches.last().map(|branch| &branch.is);
-            let is_after = matches!(before, Some(Element::Transistor(_)));
             let is_number = |name: &str| settings.iter().any(|range| range.name == name);
             let told = Told {
                 ohms: branch.ohms,
@@ -1147,8 +1189,18 @@ impl Package {
                 junction: branch.junction,
                 transistor: branch.transistor,
             };
-            let is = told.read(branch.how, is_after, &is_number, &choice);
+            let is = told.read(branch.how, before, &is_number, &choice);
             let is = is.map_err(|what| format!("branch {}: {what}", branches.len() + 1))?;
+            if branch.at_once {
+                let code = code.as_mut().filter(|_| branch.how == How::Contact);
+                let code = code.ok_or_else(|| {
+                    format!(
+                        "branch {}: `at_once` is of a `contact` that the code of the part closes",
+                        branches.len() + 1
+                    )
+                })?;
+                code.at_once.push(branches.len());
+            }
             branches.push(Branch {
                 how: branch.how,
                 is,
@@ -1156,14 +1208,22 @@ impl Package {
                 strong: branch.strong,
             });
         }
-        // The two branches of a transistor share its emitter.
+        // The two branches of a transistor share its emitter, or its source.
         for (n, branch) in branches.iter().enumerate() {
-            let is_base = |n: usize| branches.get(n).is_some_and(|b| b.is == Element::Base);
-            if matches!(branch.is, Element::Transistor(_))
-                && !(is_base(n + 1) && ends[n + 1].1 == ends[n].1)
-            {
+            let missing = match branch.is {
+                Element::Transistor(_) => "its base, to the same emitter",
+                Element::Field(_) => "its gate, which `holds`, to the same source",
+                _ => continue,
+            };
+            let next = branches.get(n + 1).map(|next| (next.how, &next.is));
+            let is_next = match next {
+                Some((_, Element::Base)) => true,
+                Some((How::Holds, _)) => matches!(branch.is, Element::Field(_)),
+                _ => false,
+            };
+            if !(is_next && ends[n + 1].1 == ends[n].1) {
                 return Err(format!(
-                    "branch {}: after a transistor comes its base, to the same emitter",
+                    "branch {}: after a transistor comes {missing}",
                     n + 1
                 ));
             }
@@ -1198,6 +1258,7 @@ impl Package {
             presses: written.presses.map(|branch| branch - 1),
             keys: written.keys,
             shows: written.shows,
+            digits: written.digits,
             bits,
             words: written.words,
             shopping: written.shopping,
@@ -1297,6 +1358,16 @@ impl Package {
         self.stands.apart || self.stands.front
     }
 
+    /// The leg that is the gate of its field-effect transistor, where it is
+    /// one, with that of its source and the voltage it opens at.
+    pub fn gate(&self) -> Option<(usize, usize, f64)> {
+        let Element::Field(field) = self.branches.first()?.is else {
+            return None;
+        };
+        let (gate, source) = *self.ends.get(1)?;
+        Some((gate, source, field.threshold))
+    }
+
     /// Whether it is a contact that a hand closes, and nothing else.
     pub fn is_contact(&self) -> bool {
         matches!(self.branches.as_slice(), [only] if only.how == How::Contact)
@@ -1330,8 +1401,12 @@ impl Package {
     /// Whether current goes through it one way only, and it goes in the
     /// breadboard either way.
     pub fn has_sides(&self) -> bool {
-        let is_one_way =
-            |branch: &Branch| matches!(branch.is, Element::Junction(_) | Element::Transistor(_));
+        let is_one_way = |branch: &Branch| {
+            matches!(
+                branch.is,
+                Element::Junction(_) | Element::Transistor(_) | Element::Field(_)
+            )
+        };
         !self.is_two_sided() && self.branches.iter().any(is_one_way)
     }
 
@@ -1484,6 +1559,91 @@ mod tests {
     }
 
     #[test]
+    fn a_contact_that_its_code_closes_says_whether_it_is_at_once() {
+        let chip = |how: &str, has_code: bool| {
+            let code = "\"code\": {\"interface\": 1, \"passes\": true}, \"stands\"";
+            let part = GOOD.replacen("\"metal\"", how, 1);
+            let part = if has_code {
+                part.replacen("\"stands\"", code, 1)
+            } else {
+                part
+            };
+            Package::read(&Files {
+                part: &part,
+                symbol: SYMBOL,
+                drawing: DRAWING,
+                guide: GUIDE,
+                practice: "void setup() {}",
+                code: has_code.then_some(&b"code"[..]),
+            })
+        };
+        let closes = |how, has_code| {
+            let chip = chip(how, has_code)?;
+            Ok::<_, String>(chip.code.map(|code| code.at_once))
+        };
+        assert_eq!(closes("\"contact\"", true), Ok(Some(vec![])));
+        assert_eq!(
+            closes("\"contact\", \"at_once\": true", true),
+            Ok(Some(vec![1]))
+        );
+        for (how, has_code) in [
+            ("\"contact\", \"at_once\": true", false),
+            ("\"metal\", \"at_once\": true", true),
+        ] {
+            let wrong = closes(how, has_code).unwrap_err();
+            assert!(
+                wrong.contains("branch 2: `at_once` is of a `contact`"),
+                "{wrong}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_transistor_has_its_base_or_its_gate_right_after_it() {
+        let ways = |first: &str, second: &str| {
+            let all = format!(
+                r#"{{"between": ["+", 3], "how": "channel", "transistor": {first}}}, {second}"#
+            );
+            let of = r#"{"between": ["+", 2], "how": "light", "junction": {"volts": 2, "ohms": 5}},
+                {"between": [2, 3], "how": "metal"}"#;
+            with(of, &all)
+        };
+        let gated = r#"{"threshold": 2, "ohms": 5, "at": 4.5}"#;
+        let based = r#"{"saturation": 1e-14, "gain": 200, "reverse_gain": 3}"#;
+        let ideal = r#"{"between": [2, 3], "how": "holds"}"#;
+        let real = r#"{"between": [2, 3], "how": "holds", "farads": 5e-11}"#;
+        for gate in [ideal, real] {
+            let fet = ways(gated, gate).unwrap();
+            assert_eq!(fet.gate(), Some((1, 2, 2.0)));
+            let Element::Field(field) = fet.branches[0].is else {
+                panic!("{:?}", fet.branches[0].is)
+            };
+            // 2.5 V over its threshold it is 5 Ω.
+            assert!((field.steepness() * 2.5 * 5.0 - 1.0).abs() < 1e-12);
+        }
+        assert_eq!(
+            ways(based, r#"{"between": [2, 3], "how": "diode"}"#)
+                .unwrap()
+                .gate(),
+            None
+        );
+        for (first, second, told) in [
+            (gated, r#"{"between": [2, 3], "how": "metal"}"#, "its gate"),
+            (
+                gated,
+                r#"{"between": [3, 2], "how": "holds"}"#,
+                "the same source",
+            ),
+            (gated, r#"{"between": [2, 3], "how": "diode"}"#, "`how`"),
+            (based, real, "its base"),
+            (based, ideal, "`how`"),
+        ] {
+            let said = ways(first, second).unwrap_err();
+            assert!(said.contains(told), "{second}: {said}");
+        }
+    }
+
+    #[test]
     fn a_module_has_lights_right_after_its_supply_and_is_no_light() {
         let takes = "\"supply\", \"ohms\": 1000}, {\"between\": [1, 3], \"how\": \"light\"";
         let module = with("\"light\"", takes).unwrap();
@@ -1516,6 +1676,16 @@ mod tests {
                 "right after",
             ),
             ("\"stands\"", "\"takes_by\": 3, \"stands\"", "`takes_by`"),
+            (
+                "\"stands\"",
+                "\"digits\": [[0, 1, null, null, null, null, null, null]], \"stands\"",
+                "light 1, and there are 1",
+            ),
+            (
+                "\"stands\"",
+                "\"digits\": [0], \"stands\"",
+                "`text` in `shows`",
+            ),
             ("\"Lamp\"", "\"{ohms} lamp\"", "ohms"),
             ("\"stands\"", "\"presses\": 3, \"stands\"", "`presses`"),
             ("\"row\"", "\"row\", \"rows\": 6", "`rows`"),
@@ -1572,6 +1742,19 @@ mod tests {
             let wrong = with(changed, to).unwrap_err();
             assert!(wrong.contains(told), "{to}: {wrong}");
         }
+    }
+
+    #[test]
+    fn a_part_can_ask_for_one_of_its_legs_whichever_it_is() {
+        let needs = "{\"current\": {\"least\": 0.001}}";
+        let either = |legs: &str| with(needs, &format!("{{\"either\": {legs}}}"));
+        let lamp = either("[\"+\", 3]").unwrap();
+        assert_eq!(lamp.deeds[0].1, [Need::Joined, Need::Either(&[0, 2])]);
+        for legs in ["[]", "[\"+\"]", "[\"+\", 2, 1]"] {
+            let wrong = either(legs).unwrap_err();
+            assert!(wrong.contains("two legs or more"), "{legs}: {wrong}");
+        }
+        assert!(either("[\"+\", \"A\"]").unwrap_err().contains("`A`"));
     }
 
     #[test]

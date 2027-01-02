@@ -19,13 +19,14 @@ pub(super) enum Shown {
 }
 
 impl Shown {
-    /// `size` is of a glass alone.
-    pub(super) fn new(face: Face, size: Option<[usize; 2]>) -> Self {
+    /// `size` is of a glass alone, and `lights` is how many there are where it
+    /// is lights that it shows.
+    pub(super) fn new(face: Face, size: Option<[usize; 2]>, lights: usize) -> Self {
         let size = size.or(face.usual()).unwrap_or_default();
         match face {
             Face::Characters => Self::Characters(Screen::new(size)),
             Face::Dots => Self::Dots(Panel::new(size)),
-            Face::Lights => Self::Lights(Pixels::new()),
+            Face::Lights => Self::Lights(Pixels::new(lights)),
             Face::Tone => Self::Tone(Tone::new()),
             Face::Asked => Self::Asked(Asked::default()),
             Face::Knob => Self::Knob(Knob::new(0)),
@@ -40,7 +41,7 @@ impl Shown {
     ///   take; a byte for each character, in fours; and one for the light behind
     ///   it. Of two lines of 16 that is 40 `u32` and 32 bytes;
     /// - `dots`: 256 `u32` of dots, and a `u32` of how bright, up to 256;
-    /// - `lights`: a `u32` for each of 8, `0xRRGGBB`, and three more: how many
+    /// - `lights`: a `u32` for each, `0xRRGGBB`, and three more: how many
     ///   times they were shown, the pulses that were neither bit, and how long
     ///   the last of those was, in nanoseconds;
     /// - `tone`: three `u64`, how many times it went up, when it last did and
@@ -61,7 +62,7 @@ impl Shown {
                 (dots + places) * 4 + 1
             }
             Self::Dots(_) => (Panel::WORDS + 1) * 4,
-            Self::Lights(_) => (Pixels::COUNT + 3) * 4,
+            Self::Lights(pixels) => (pixels.count() + 3) * 4,
             Self::Tone(_) => 28,
             Self::Asked(_) | Self::Steps(_) => 12,
             Self::Knob(_) => 24,
@@ -91,9 +92,14 @@ impl Shown {
     }
 
     /// Goes back to what it is before anything is shown.
-    pub(super) fn clear(&mut self, face: Face, size: Option<[usize; 2]>) -> Result<(), Unfit> {
+    pub(super) fn clear(
+        &mut self,
+        face: Face,
+        size: Option<[usize; 2]>,
+        lights: usize,
+    ) -> Result<(), Unfit> {
         let mut blank = Vec::new();
-        match Self::new(face, size) {
+        match Self::new(face, size, lights) {
             Self::Characters(screen) => screen.save(&mut blank),
             Self::Dots(panel) => panel.save(&mut blank),
             Self::Lights(pixels) => pixels.save(&mut blank),

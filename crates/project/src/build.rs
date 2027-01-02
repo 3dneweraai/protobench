@@ -7,8 +7,8 @@ pub use tape::{Act, Found, Look, Past, Search, Sought};
 use std::{collections::HashMap, fmt};
 
 use protobench_contracts::{
-    Ampere, DiodeModel, Element, Engine, EngineError, Farad, NodeId, Ohm, PinId, PinUse, Span,
-    Time, TransistorModel, Volt,
+    Ampere, DiodeModel, Element, Engine, EngineError, Farad, FieldModel, NodeId, Ohm, PinId,
+    PinUse, Span, Time, TransistorModel, Volt,
 };
 use protobench_core::{Bench, BenchError, EngineId, NetId, PartId, ProbeId};
 use protobench_engine_avr::{AnyAvr, FlashError};
@@ -22,7 +22,7 @@ pub use protobench_parts::Moves;
 
 use crate::{
     Board, Chip, Kind, LedColor, Part, Project, Terminal, chip, findings::given, harm::Harms,
-    heed::Heeds,
+    heed::Heeds, marks,
 };
 
 /// A project ready to run.
@@ -469,6 +469,14 @@ impl Built {
         self.works(part)?.pixels()
     }
 
+    /// What is read on the digits of a part, by the lights its code shows.
+    pub fn written(&self, part: usize) -> Option<String> {
+        let digits = &self.parts.get(part)?.kind.package().digits;
+        let colors = self.pixels(part).filter(|_| !digits.is_empty())?.colors();
+        let is_lit = |light: usize| colors.get(light).is_some_and(|color| *color != [0; 3]);
+        Some(marks::text(digits, is_lit))
+    }
+
     /// The note a passive buzzer is given: how the voltage across it goes up
     /// and down.
     pub fn tone(&self, part: usize) -> Option<&Tone> {
@@ -728,7 +736,9 @@ fn assemble(mut bench: Bench, project: &Project, program: &[u16]) -> Result<Buil
     let on = |terminal: Terminal| nets[&strip(terminal)];
 
     let (volts, ohms) = board.supply();
-    let (chip, serial) = Chip::put(&mut bench, board, program)?;
+    let air = project.wireless().map(|network| network.air());
+    let air = air.transpose().map_err(Problem::Unsound)?;
+    let (chip, serial) = Chip::put(&mut bench, board, program, air)?;
     let mut rail = |terminal: Terminal, volts| {
         let rail = bench.add(Load::new(volts, ohms));
         bench.connect(on(terminal), rail, Load::PIN).map(|()| rail)
@@ -873,6 +883,15 @@ fn lay(bench: &mut Bench, kind: Kind, legs: &[NetId]) -> Result<Vec<PartId>, Pro
                 all.push(bench.transistor(model, [legs[from], legs[base], legs[to]])?);
                 continue;
             }
+            Is::Field(field) => {
+                let gate = package.ends[n + 1].0;
+                let model = FieldModel {
+                    threshold: Volt(field.threshold),
+                    steepness: field.steepness(),
+                };
+                all.push(bench.field(model, [legs[from], legs[gate], legs[to]])?);
+                continue;
+            }
             Is::Base | Is::Pushes => continue,
         };
         all.push(bench.part(element, legs[from], legs[to])?);
@@ -892,6 +911,16 @@ fn make(bench: &mut Bench, part: &Part, legs: &[NetId]) -> Result<Made, Problem>
     if let Some(engine) = engine {
         for (leg, net) in legs.iter().enumerate() {
             bench.connect(*net, engine, pin_of(leg))?;
+        }
+        let code = kind.package().code.as_ref();
+        for branch in code.map_or(&[][..], |code| &code.at_once) {
+            // Some of those before it are nothing on the bench.
+            let before = kind.package().branches.iter().take(*branch);
+            let laid = before.filter(|branch| !matches!(branch.is, Is::Base | Is::Pushes));
+            let part = branches.get(laid.count());
+            if let (Some(part), Ok(number)) = (part, u16::try_from(*branch)) {
+                bench.lend(engine, number, *part)?;
+            }
         }
     }
     Ok(Made {

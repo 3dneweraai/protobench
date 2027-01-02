@@ -1,5 +1,6 @@
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3, Vec4};
+use protobench_project::LedColor;
 use wgpu::util::DeviceExt;
 
 use crate::{
@@ -10,6 +11,7 @@ use crate::{
     mesh::{Mesh, Vertex},
     oled::{Glow, MAX_PANELS},
     print::Print,
+    scene::light,
 };
 
 /// What the picture is drawn in. The shader writes sRGB values itself: egui
@@ -22,6 +24,11 @@ const SHADOW_SIZE: u32 = 3072;
 const MAX_LAMPS: usize = 64;
 /// How many vectors of four words hold the dots of a display of characters.
 const FOURS: usize = lcd::WORDS / 4;
+/// Lights past this many stay dark.
+const MAX_LIGHTS: usize = 1024;
+/// What the strongest color of a light is, in what the shader is given: what
+/// is over one of its three is not lost.
+const BRIGHTEST: f32 = 1.5;
 const MAX_SPINS: usize = 32;
 /// A keypad alone has sixteen.
 const MAX_BUTTONS: usize = 64;
@@ -58,6 +65,9 @@ pub struct Frame<'a> {
     /// What each display of dots that shine shows, in the order of
     /// [`Scene::panel_of`]. One with nothing here is dark.
     pub panels: &'a [Glow],
+    /// The color of each light that the codes of the parts show, in the order
+    /// of [`Scene::light_of`]. One with nothing here is dark.
+    pub lights: &'a [[u8; 3]],
     /// What to look at: everything else fades. Nothing fades when empty.
     pub focus: &'a [Thing],
     /// What not to draw: the parts being carried, and the wires that go with
@@ -91,6 +101,7 @@ struct Globals {
     panels: [[u32; 4]; MAX_PANELS * 64],
     panel_level: Vec4,
     panel_size: [Vec4; MAX_PANELS],
+    lights: [[u32; 4]; MAX_LIGHTS / 4],
 }
 
 /// Draws a scene into a texture of its own.
@@ -295,6 +306,7 @@ impl Renderer {
             spins: &[],
             screens: &[],
             panels: &[],
+            lights: &[],
             focus: &[],
             hidden: &[],
         };
@@ -498,7 +510,14 @@ impl Renderer {
                 .unwrap_or(0.0)
                 .clamp(0.0, 1.0);
             lamp_at[index] = lamp.at.extend(lamp.reach);
-            lamp_light[index] = (lamp.color * lit).extend(lit);
+            lamp_light[index] = match lamp.of {
+                None => (lamp.color * lit).extend(lit),
+                Some([first, many]) => {
+                    let of = frame.lights.iter().skip(first).take(many);
+                    let all: Vec3 = of.map(|color| shines(*color)).sum();
+                    (lamp.color * all).extend(all.max_element().min(1.0))
+                }
+            };
         }
         let mut hurt = [Vec4::ZERO; MAX_ITEMS / 4];
         if let Some(shown) = harm.map(|harm| &harm.shown) {
@@ -557,6 +576,13 @@ impl Renderer {
             panel_level[index] = shown.level.clamp(0.0, 1.0);
             panel_size[index] = size(shown.size);
         }
+        let mut lights = [[0; 4]; MAX_LIGHTS / 4];
+        for (index, color) in frame.lights.iter().take(MAX_LIGHTS).enumerate() {
+            let shown = shines(*color) / BRIGHTEST * 255.0;
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let [red, green, blue] = shown.to_array().map(|one| one.round() as u8);
+            lights[index / 4][index % 4] = u32::from_le_bytes([red, green, blue, 0]);
+        }
         let fading = f32::from(u8::from(!frame.focus.is_empty()));
         #[allow(clippy::cast_precision_loss)]
         let count = self.lamps.len() as f32;
@@ -592,8 +618,17 @@ impl Renderer {
             panels,
             panel_level,
             panel_size,
+            lights,
         }
     }
+}
+
+/// What the eye makes of a light of this color, linear: what comes out of its
+/// red, its green and its blue together, as from three lamps.
+fn shines(color: [u8; 3]) -> Vec3 {
+    let of = [LedColor::Red, LedColor::Green, LedColor::Blue].map(light);
+    let seen = color.map(|one| (f32::from(one) / 255.0).powf(0.55));
+    of.into_iter().zip(seen).map(|(of, seen)| of * seen).sum()
 }
 
 /// The number of a thing in the mesh: the board and all on it, the breadboard,

@@ -29,7 +29,10 @@ pub enum Element {
     Junction(Junction),
     /// A transistor, from its collector to its emitter.
     Transistor(Npn),
-    /// The base of the transistor before it: the same thing, in the circuit.
+    /// A field-effect transistor, from its drain to its source.
+    Field(Field),
+    /// The base of the transistor before it, or the gate: the same thing, in
+    /// the circuit.
     Base,
     /// Nothing of its own: a leg that pushes, by the code of the part.
     Pushes,
@@ -64,9 +67,10 @@ pub enum Diode {
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Lit {
-    /// The voltage across it at 20 mA.
+    /// The voltage across it at 20 mA, with what its ohms take.
     pub volts: f64,
-    /// What it has in line with it, inside.
+    /// What it has in line with it, inside. With 50 or more, that is its
+    /// resistor, and it needs no other.
     pub ohms: f64,
 }
 
@@ -80,6 +84,29 @@ pub struct Model {
     pub emission: f64,
     /// What it has in line with it, inside.
     pub ohms: f64,
+}
+
+/// A transistor, of either kind.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(untagged)]
+pub(crate) enum Transistor {
+    /// By what goes into its base.
+    Npn(Npn),
+    /// By the voltage on its gate.
+    Field(Field),
+}
+
+/// A field-effect transistor of the N kind, as its datasheet tells it.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Field {
+    /// The voltage from its source to its gate at which it begins to let
+    /// through.
+    pub threshold: f64,
+    /// The resistance of its channel when it is open.
+    pub ohms: f64,
+    /// The voltage of its gate at which it is that.
+    pub at: f64,
 }
 
 /// An NPN transistor by its model.
@@ -125,6 +152,14 @@ impl Diode {
     }
 }
 
+impl Field {
+    /// How steep it is, in amperes for each volt squared: that by which its
+    /// channel is as its datasheet says.
+    pub fn steepness(self) -> f64 {
+        1.0 / (self.ohms * (self.at - self.threshold))
+    }
+}
+
 impl Junction {
     /// The one it is, `chosen` telling what a choice of the part is.
     pub fn of<'a>(&self, chosen: impl Fn(&str) -> Option<&'a str>) -> Option<Diode> {
@@ -141,17 +176,16 @@ pub(crate) struct Told {
     pub(crate) ohms: Option<Formula>,
     pub(crate) farads: Option<Formula>,
     pub(crate) junction: Option<Junction>,
-    pub(crate) transistor: Option<Npn>,
+    pub(crate) transistor: Option<Transistor>,
 }
 
 impl Told {
-    /// What it comes to, `is_after` telling whether the branch before it is a
-    /// transistor, `is_number` which settings there are, and `choice` what can
-    /// be chosen.
+    /// What it comes to, `after` what the branch before it is, `is_number`
+    /// which settings there are, and `choice` what can be chosen.
     pub(crate) fn read(
         self,
         how: How,
-        is_after: bool,
+        after: Option<&Element>,
         is_number: &dyn Fn(&str) -> bool,
         choice: &dyn Fn(&str) -> Option<Vec<String>>,
     ) -> Result<Element, String> {
@@ -197,21 +231,31 @@ impl Told {
                     ohms: None,
                     farads: None,
                     junction: None,
-                    transistor: Some(npn),
+                    transistor: Some(transistor),
                 },
-            ) => Element::Transistor(npn),
+            ) => match transistor {
+                Transistor::Npn(npn) => Element::Transistor(npn),
+                Transistor::Field(field) => Element::Field(field),
+            },
             (
-                How::Diode | How::Pushes,
+                How::Diode | How::Holds | How::Pushes,
                 Self {
                     ohms: None,
                     farads: None,
                     junction: None,
                     transistor: None,
                 },
-            ) if is_after || how == How::Pushes => match how {
-                How::Pushes => Element::Pushes,
-                _ => Element::Base,
-            },
+            ) if match how {
+                How::Diode => matches!(after, Some(Element::Transistor(_))),
+                How::Holds => matches!(after, Some(Element::Field(_))),
+                _ => true,
+            } =>
+            {
+                match how {
+                    How::Pushes => Element::Pushes,
+                    _ => Element::Base,
+                }
+            }
             _ => {
                 return Err(
                     "what it is in the circuit does not go with its `how`: `ohms`, \
@@ -252,6 +296,14 @@ impl Element {
                     .then_some(())
                     .ok_or_else(|| "its `transistor` is none that exists".into())
             }
+            Self::Field(field) => {
+                let is_so = (0.1..=20.0).contains(&field.threshold)
+                    && (1e-4..=1e4).contains(&field.ohms)
+                    && (field.threshold + 0.1..=50.0).contains(&field.at);
+                is_so
+                    .then_some(())
+                    .ok_or_else(|| "its `transistor` is none that exists".into())
+            }
             Self::Base | Self::Pushes => Ok(()),
         }
     }
@@ -288,7 +340,7 @@ mod tests {
     fn read(how: How, told: &str) -> Result<Element, String> {
         let told: Told = serde_json::from_str(told).map_err(|wrong| wrong.to_string())?;
         let colors = |name: &str| (name == "color").then(|| vec!["red".into(), "blue".into()]);
-        told.read(how, false, &|name| name == "light", &colors)
+        told.read(how, None, &|name| name == "light", &colors)
     }
 
     #[test]
@@ -329,6 +381,18 @@ mod tests {
                 r#"{"transistor": {"saturation": 1e-14, "gain": 0, "reverse_gain": 3}}"#,
                 "none that exists",
             ),
+            // Open only where it is closed, and the words of both kinds.
+            (
+                How::Channel,
+                r#"{"transistor": {"threshold": 2, "ohms": 5, "at": 2}}"#,
+                "none that exists",
+            ),
+            (
+                How::Channel,
+                r#"{"transistor": {"threshold": 2, "ohms": 5, "gain": 9}}"#,
+                "Transistor",
+            ),
+            (How::Holds, "{}", "`how`"),
         ] {
             let said = read(how, told).unwrap_err();
             assert!(said.contains(wrong), "{told}: {said}");

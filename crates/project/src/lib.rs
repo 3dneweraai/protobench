@@ -19,6 +19,7 @@ mod heed;
 mod kind;
 mod lately;
 mod libraries;
+mod marks;
 mod merge;
 mod named;
 mod needs;
@@ -35,6 +36,7 @@ mod terminal;
 mod together;
 mod twins;
 mod why;
+mod wireless;
 
 use std::fmt;
 
@@ -54,11 +56,13 @@ pub use generators::Generator;
 pub use harm::{Harm, Hurt, Suffers};
 pub use heed::{CHIP_LIMIT, Did, PIN_LIMIT, PIN_VOLTS, PartDid, PinDid, SUPPLY_LIMIT};
 pub use kind::Kind;
+pub use marks::{is_mark, mark, text as read_on};
 pub use merge::{Changes, Last, Merged};
 pub use needs::{Deed, Need, Talk};
 pub use netlist::{Net, NetKind, Netlist};
 pub use note::{BENCH_NOTES, NOTE_LIMIT, Note, PART_NOTES, Paper};
 pub use paths::{Along, Link, Paths, Route};
+pub use protobench_air as air;
 pub use protobench_contracts::{PinUse, Reads};
 pub use protobench_core::Tally;
 pub use protobench_instruments::Wave;
@@ -78,6 +82,7 @@ pub use sweep::{Sweep, Sweeping};
 pub use terminal::{COLUMNS, Terminal};
 pub use together::Moved;
 pub use why::{Answer, Check, Proof, State, Step, Stray, Told, Wish, why};
+pub use wireless::{OnAir, Served, Wireless};
 
 /// The version of the file format this crate writes. Version 2 added
 /// `repository` and `source`; a file of version 1 still opens.
@@ -180,6 +185,10 @@ pub struct Project {
     /// What drives a point of it with no program for it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub generators: Vec<Generator>,
+    /// The Wi-Fi around it. Left out, a board with a radio has the usual one,
+    /// and any other has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub network: Option<Wireless>,
     /// What was written on the bench, and on no part of it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<Note>,

@@ -514,7 +514,7 @@ mod tests {
             let pixels = table.built.pixels(strip).unwrap().clone();
             // Around the circle in eight steps, at 60 of 255.
             assert_eq!(
-                pixels.colors().to_vec(),
+                pixels.colors(),
                 [
                     [60, 0, 0],
                     [60, 45, 0],
@@ -548,7 +548,7 @@ mod tests {
             assert_eq!(pixels.strays(), 0);
             // Some 30 steps of 256 from red: its rainbow has orange there, and
             // each light an eighth further around.
-            let colors = pixels.colors().to_vec();
+            let colors = pixels.colors();
             let [red, green, blue] = colors[0];
             assert!(
                 red > 30 && green > 15 && red > green && blue < 5,

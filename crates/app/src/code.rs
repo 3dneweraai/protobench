@@ -761,9 +761,6 @@ impl App {
     pub(crate) fn build(&mut self, ctx: &egui::Context) {
         let ctx = ctx.clone();
         let board = self.board_to_build();
-        if let Err(why) = firmware::compiles(board, crate::text::language()) {
-            return self.code.fail(why);
-        }
         self.code.start(board, move || ctx.request_repaint());
     }
 

@@ -27,6 +27,8 @@ fn code(body: &str, hears: Vec<Ear>, passes: bool) -> &'static Code {
         told_as: None,
         shows: None,
         size: None,
+        lights: 0,
+        at_once: Vec::new(),
     }))
 }
 
@@ -92,6 +94,56 @@ fn a_part_hears_a_leg_and_pulls_another() {
         drive: Drive::HighZ,
     };
     assert_eq!(runs(engine, 50).unwrap(), [gone]);
+}
+
+#[test]
+fn a_contact_closes_when_its_code_says_and_goes_back_in_time() {
+    // Branch 1 is 100 Ω while leg 2 is high, and open while it is not.
+    let body = "(func (export \"heard\") (param i64 i64)
+        (i64.store (i32.const 1432) (i64.const -1))
+        (i64.store (i32.const 1472) (i64.const 2))
+        (f64.store (i32.const 2448)
+          (select (f64.const 1e9) (f64.const 100) (i64.eqz (i64.load (i32.const 1424))))))
+      (func (export \"pass\") (param i64 f64))";
+    let chip = |at_once| {
+        let mut chip = code(body, vec![LEVEL], true).clone();
+        chip.at_once = at_once;
+        new(Box::leak(Box::new(chip)))
+    };
+    let (mut coded, mut engine) = chip(vec![1]);
+    let engine = &mut *engine;
+    volts(engine, 10, 0, 5.0).unwrap();
+    assert_eq!(runs(engine, 15).unwrap(), []);
+    volts(engine, 20, 1, 5.0).unwrap();
+    assert_eq!(engine.next_event(), Some(Time::from_ps(20)));
+    let now = |ohms| Output::Resists {
+        branch: 1,
+        resistance: Ohm(ohms),
+    };
+    assert_eq!(runs(engine, 20).unwrap(), [now(100.0)]);
+    assert_eq!(engine.next_event(), None);
+    let mut then = Vec::new();
+    coded.save(&mut then);
+    engine.snapshot(&mut then).unwrap();
+    for _ in 0..2 {
+        volts(engine, 30, 1, 0.0).unwrap();
+        assert_eq!(runs(engine, 30).unwrap(), [now(1e9)]);
+        let mut from = &then[..];
+        coded.restore(&mut from).unwrap();
+        engine.rewind(&mut from).unwrap();
+        assert_eq!(from.len(), 0);
+    }
+    // It is told once, and not again when a millisecond is over.
+    let mut passed = Vec::new();
+    coded.pass(Span::from_ms(1), 5.0, &mut passed).unwrap();
+    assert_eq!(passed, []);
+    // One that does not say so is told of then.
+    let (mut coded, mut engine) = chip(vec![]);
+    volts(&mut *engine, 10, 0, 5.0).unwrap();
+    volts(&mut *engine, 20, 1, 5.0).unwrap();
+    assert_eq!(runs(&mut *engine, 20).unwrap(), []);
+    coded.pass(Span::from_ms(1), 5.0, &mut passed).unwrap();
+    assert_eq!(passed, [(1, 100.0)]);
 }
 
 /// Hears the pulses of leg 1, which go to `at`, with room for four. It goes no
@@ -278,6 +330,8 @@ fn what_it_must_not_do_is_refused_before_it_runs() {
             told_as: None,
             shows: None,
             size: None,
+            lights: 0,
+            at_once: Vec::new(),
         }));
         Coded::with("one", code, 2, &[], 0).unwrap_err()
     };
@@ -311,6 +365,8 @@ fn a_module_that_is_none_or_is_too_large_is_refused() {
             told_as: None,
             shows: None,
             size: None,
+            lights: 0,
+            at_once: Vec::new(),
         }))
     };
     let none = super::check("one", code(b"not a module".to_vec())).unwrap_err();
@@ -381,6 +437,31 @@ fn it_is_told_its_numbers_and_then_its_choices() {
     assert!(is_at(&runs(engine, 10).unwrap(), 2.5));
     coded.set(&set(2.0)).unwrap();
     assert!(is_at(&runs(engine, 20).unwrap(), 3.0));
+}
+
+/// As many lights as it says it has, and no more.
+#[test]
+fn it_shows_as_many_lights_as_it_says() {
+    // Each time it passes it lights the last of twelve, and then shows them.
+    let lights = "
+        (func (export \"pass\") (param i64 f64)
+          (i32.store (i32.const 4140) (i32.const 0xff8001))
+          (i32.store (i32.const 4144) (i32.const 1))
+          (i32.store (i32.const 2952) (i32.const 4096))
+          (i32.store (i32.const 2956) (i32.const 1)))";
+    let code: &'static Code = Box::leak(Box::new(Code {
+        fed: None,
+        shows: Some(Face::Lights),
+        lights: 12,
+        ..code(lights, Vec::new(), true).clone()
+    }));
+    let mut coded = Coded::with("one", code, 2, &[], 0).unwrap();
+    let pixels = coded.pixels().unwrap().clone();
+    assert_eq!(pixels.colors(), [[0; 3]; 12]);
+    coded.pass(Span::from_ms(1), 0.0, &mut Vec::new()).unwrap();
+    let mut lit = vec![[0; 3]; 12];
+    lit[11] = [0xff, 0x80, 1];
+    assert_eq!((pixels.colors(), pixels.shows()), (lit, 1));
 }
 
 /// Something lets go of a leg, and that is not for it to go to 0 V.
@@ -679,6 +760,8 @@ fn shows_so_many(face: Face, size: Option<[usize; 2]>, data: &str) -> Result<Cod
     let code: &'static Code = Box::leak(Box::new(Code {
         shows: Some(face),
         size,
+        lights: 0,
+        at_once: Vec::new(),
         ..code(&body, Vec::new(), true).clone()
     }));
     Coded::with("one", code, 4, &[], 0)

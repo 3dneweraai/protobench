@@ -11,8 +11,8 @@ use std::iter;
 use protobench_contracts::{Span, Time};
 use protobench_core::{BenchError, ProbeId};
 use protobench_project::{
-    Along, Answer, Built, Did, Facts, Finding, Harm, Keys, Kind, Paths, Record, Severity, Shows,
-    Terminal, Wish, findings, why,
+    Along, Answer, Built, Did, Facts, Finding, Harm, Keys, Kind, OnAir, Paths, Record, Severity,
+    Shows, Terminal, Wish, findings, why,
 };
 use protobench_scenario::{Act, Play, Recorder, Stage, View};
 use protobench_view::{Dots, Glow, Scene};
@@ -305,6 +305,17 @@ impl Sim {
         {
             for n in tuned {
                 self.built.set_generator(n, &opened.project.generators[n]);
+            }
+            self.opened = opened;
+            return Ok(());
+        }
+        // So does the server of the network around it.
+        if opened != *was
+            && opened.program == was.program
+            && let Some(pages) = opened.project.served_anew(&was.project)
+        {
+            for page in pages {
+                self.on_air(OnAir::Serve(page));
             }
             self.opened = opened;
             return Ok(());
@@ -726,6 +737,14 @@ impl Sim {
         self.did_by_hand(|| Act::Type(line.to_owned()));
     }
 
+    /// Does something on the network around the board. What is opened has a
+    /// number.
+    pub(crate) fn on_air(&mut self, what: OnAir) -> Option<u64> {
+        let number = self.built.set_on_air(what);
+        self.goes_on();
+        number
+    }
+
     /// Sends what was typed, once the board listens.
     fn send_typed(&mut self) {
         if !self.unsent.is_empty() && self.built.serial.framing().listens {
@@ -1003,6 +1022,20 @@ impl Sim {
         all
     }
 
+    /// The color of each light of the scene that the code of a part shows.
+    pub(crate) fn lights(&self) -> Vec<[u8; 3]> {
+        let mut all = vec![[0; 3]; self.scene.lights];
+        for (part, first) in self.scene.light_of.iter().enumerate() {
+            let (Some(first), Some(pixels)) = (*first, self.built.pixels(part)) else {
+                continue;
+            };
+            for (light, color) in all[first..].iter_mut().zip(pixels.colors()) {
+                *light = color;
+            }
+        }
+        all
+    }
+
     /// What each display of dots that shine shows now.
     pub(crate) fn panels(&self) -> Vec<Glow> {
         let dark = Glow {
@@ -1044,6 +1077,10 @@ impl Sim {
             let Some(pixels) = self.built.pixels(part) else {
                 continue;
             };
+            // Its lamps are those of its branches, when it has some.
+            if self.opened.project.parts[part].kind.lights() > 0 {
+                continue;
+            }
             let colors = pixels.colors();
             for (lamp, color) in lamps.iter().zip(colors.as_flattened()) {
                 self.lamps[*lamp] = (f32::from(*color) / 255.0).powf(0.55);
@@ -1105,7 +1142,10 @@ fn narrow(many: usize) -> u8 {
 
 #[cfg(test)]
 mod tests {
-    use protobench_project::{Project, Trouble};
+    use std::collections::BTreeMap;
+
+    use protobench_project::{Kind, Project, Trouble};
+    use serde_json::{Value, json};
 
     use super::*;
 
@@ -1635,6 +1675,83 @@ mod tests {
         );
         assert_eq!(sim.error, None);
         assert_eq!(sim.danger(), None);
+    }
+
+    /// The strip of ours, drawn with surfaces that shine by themselves and one
+    /// lamp for all of them.
+    fn strip_with_its_own_lights() -> Kind {
+        let ours = include_bytes!("../../../library/protobench.library");
+        let mut files: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+        for (path, file) in protobench_library::unpack(ours).unwrap() {
+            if path.starts_with("parts/ws2812/") {
+                files.insert(path.to_owned(), file.to_vec());
+            }
+        }
+        let drawing = files.get_mut("parts/ws2812/drawing.json").unwrap();
+        let mut told: Value = serde_json::from_slice(drawing).unwrap();
+        told["paints"]["window"] = json!({"color": "34363a", "rough": 0.25, "shine": {"light": 0}});
+        let shapes = told["shapes"].as_array_mut().unwrap();
+        let each = shapes.iter_mut().filter_map(|shape| shape.get_mut("each"));
+        for shapes in each.filter_map(|each| each["shapes"].as_array_mut()) {
+            shapes.retain(|shape| shape.get("lamp").is_none());
+        }
+        shapes.push(json!({"lamp": {"at": [0, 2.6, 0], "of": [0, 8], "reach": 20}}));
+        *drawing = serde_json::to_vec(&told).unwrap();
+        let library = json!({
+            "format": 1, "name": ["Strips", "Fitas"], "what": ["One.", "Uma."],
+            "license": "MIT", "parts": ["ws2812"],
+        });
+        files.insert("library.json".into(), serde_json::to_vec(&library).unwrap());
+        let packed = protobench_library::pack(&files).unwrap();
+        let (_, library) = protobench_library::shelve("bea/strips", &packed).unwrap();
+        Kind::of(&library.parts[0])
+    }
+
+    /// The strip of the gallery, with lights of its own, and its place.
+    fn a_strip_with_its_own_lights() -> (Sim, usize) {
+        let example = crate::EXAMPLES
+            .iter()
+            .find(|e| e.firmware == "rainbow.hex")
+            .unwrap();
+        let mut project = Project::read(example.project).unwrap();
+        let program = Opened::program_called(&project.firmware).unwrap();
+        let strip = project.parts.iter().position(|p| p.id == "PX1").unwrap();
+        project.parts[strip].kind = strip_with_its_own_lights();
+        (Sim::new(Opened { project, program }).unwrap(), strip)
+    }
+
+    #[test]
+    fn a_surface_is_lit_by_the_light_it_is_of_and_needs_no_lamp() {
+        let (mut sim, strip) = a_strip_with_its_own_lights();
+        assert_eq!(sim.scene.lamp_of[strip], [] as [usize; 0]);
+        assert_eq!((sim.scene.light_of[strip], sim.scene.lights), (Some(0), 8));
+        let lamps = &sim.scene.lamps;
+        let of: Vec<[usize; 2]> = lamps.iter().filter_map(|lamp| lamp.of).collect();
+        assert_eq!(of, [[0, 8]]);
+        assert_eq!(sim.lights(), [[0; 3]; 8]);
+
+        sim.run_for(Span::from_ms(5));
+        let shown = sim.lights();
+        assert_eq!((shown[0], shown[3]), ([120, 0, 0], [0, 105, 15]));
+        assert_eq!(shown[7], [75, 0, 45]);
+    }
+
+    #[test]
+    #[ignore = "needs a GPU, or lavapipe"]
+    fn a_surface_that_is_lit_by_a_light_is_seen() {
+        let (mut sim, _) = a_strip_with_its_own_lights();
+        let size = (480, 320);
+        let dark = crate::picture(&sim, size, false).unwrap();
+        sim.run_for(Span::from_ms(5));
+        // What was dark has red and green in it.
+        let lit = crate::picture(&sim, size, false).unwrap();
+        let more = |color: usize| {
+            let pairs = lit.iter().zip(&dark).skip(color).step_by(4);
+            pairs
+                .filter(|(lit, dark)| lit.saturating_sub(**dark) > 60)
+                .count()
+        };
+        assert!(more(0) > 20 && more(1) > 20, "{} {}", more(0), more(1));
     }
 
     #[test]

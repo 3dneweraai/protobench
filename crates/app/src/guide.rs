@@ -201,12 +201,29 @@ mod tests {
             "led",
             "resistor",
         ];
+        let titles = |kind: Kind| {
+            let guide = &kind.package().guide;
+            let both = guide.title.clone();
+            let both = both.unwrap_or_else(|| kind.named(&guide.name));
+            both.map(|title| title.to_lowercase())
+        };
+        // One that is a kind of another, such as a Zener diode, has its name
+        // in its own, and is told by it.
+        let is_a = |kind: Kind, word: &str| {
+            let has = |title: &String| title.split(' ').any(|of| of == word);
+            let is_it = |other: &Kind| {
+                let is_named = titles(*other).iter().any(|title| title == word);
+                !alike(*other, kind) && (is_named || other.is(word))
+            };
+            titles(kind).iter().any(has) && library::kinds().iter().any(is_it)
+        };
         for kind in library::kinds() {
             for text in what(kind) {
                 let text = first(text).to_lowercase();
                 let split = |c: char| !c.is_alphanumeric() && c != '-';
                 for word in text.split(split) {
-                    assert!(!names.contains(&word), "{word}: {text}");
+                    let is_another = names.contains(&word) && !is_a(kind, word);
+                    assert!(!is_another, "{word}: {text}");
                 }
             }
         }

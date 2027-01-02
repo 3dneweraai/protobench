@@ -5,6 +5,7 @@ mod table;
 
 use protobench_contracts::{Span, Time};
 use protobench_engine_avr::parse_hex;
+use protobench_library::{Files, Package};
 use protobench_project::{
     Answer, Built, Check, Deed, Kind, Project, Proof, Record, State, Step, Talk, Terminal, Trouble,
     Wish, build, why,
@@ -978,4 +979,65 @@ fn the_alarm_clock_says_that_no_clock_answers() {
     let run = Run::new(project, &parse_hex(hex).unwrap()).after(600);
     let lines = run.built.screen(run.part("LCD1")).unwrap().lines();
     assert_eq!(lines[1], "    No clock    ");
+}
+
+/// A module that says the same on two legs: on DO as yes or no, and on AO as a
+/// voltage.
+fn module() -> Kind {
+    let part = r#"{
+        "format": 1, "id": "module", "letter": "U",
+        "legs": [{"name": "VCC"}, {"name": "GND"}, {"name": "DO"}, {"name": "AO"}],
+        "must_join": [{"all": ["VCC", "GND"]}],
+        "branches": [
+            {"between": ["VCC", "GND"], "how": "supply", "ohms": 1000},
+            {"between": ["VCC", "DO"], "how": "resists", "ohms": 10000},
+            {"between": ["VCC", "AO"], "how": "resists", "ohms": 10000}
+        ],
+        "deeds": [{"does": "is-heard", "needs": ["joined", {"power": 3}, {"either": ["DO", "AO"]}]}],
+        "shopping": {"name": ["Module", "Módulo"]},
+        "stands": {"holes": "row", "placed": 5}
+    }"#;
+    let files = Files {
+        part,
+        symbol: r#"{"kicad": [{"library": "Connector", "name": "Conn_01x04", "footprint": "A:B"}]}"#,
+        drawing: r#"{"body": {"half": [1, 1], "tall": [0, 1]}, "paints": {}, "shapes": []}"#,
+        guide: r#"{
+            "name": {"name": ["Module", "Módulo"]}, "short": "Module", "search": "module",
+            "shelf": "inputs", "hint": ["Feels", "Sente"], "what": ["A module.", "Um módulo."],
+            "how": ["It feels.", "Ele sente."], "note": "a module", "facts": [], "needs": [],
+            "practice": ["It feels.", "Ele sente."], "wiring": {"rows": []}
+        }"#,
+        practice: "void setup() {}",
+        code: None,
+    };
+    Kind::of(Box::leak(Box::new(Package::read(&files).unwrap())))
+}
+
+#[test]
+fn a_module_that_says_it_on_two_legs_is_heard_on_either() {
+    let on = |more: &[[&str; 2]], once: &[Vec<u16>]| {
+        let fed = [["5V", "U1.VCC"], ["GND", "U1.GND"]];
+        Run::once(table(&[("U1", module())], &[&fed[..], more].concat()), once)
+    };
+    on(&[["U1.DO", "D2"]], &[reads(2)]).works("U1", Deed::IsHeard);
+    on(&[["U1.AO", "A0"]], &[measures()]).works("U1", Deed::IsHeard);
+    // With both on a pin it is enough that the program looks at one.
+    let both = [["U1.DO", "D2"], ["U1.AO", "A0"]];
+    let answer = on(&both, &[measures()]).works("U1", Deed::IsHeard);
+    assert!(answer.steps.iter().any(|step| step.leg == Some(3)));
+    let step = on(&both, &[]).stops("U1", Deed::IsHeard);
+    assert_eq!(
+        (step.check, step.at),
+        (Check::Reads, vec![Terminal::Digital(2)])
+    );
+
+    let run = on(&[], &[reads(2)]);
+    let step = run.stops("U1", Deed::IsHeard);
+    assert_eq!(step.check, Check::OneOnPin(&[2, 3]));
+    assert_eq!(step.stray.unwrap().pin, Terminal::Digital(2));
+    let told = step.words(&run.project, |english, _| english, |part| &part.id);
+    assert!(
+        told.what
+            .starts_with("No pin of the board is on DO or AO of U1.")
+    );
 }

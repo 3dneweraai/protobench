@@ -3,12 +3,15 @@
 
 mod table;
 
+use std::collections::BTreeMap;
+
 use protobench_contracts::Span;
 use protobench_engine_avr::parse_hex;
 use protobench_project::{
     Board, Facts, Finding, Kind, PIN_LIMIT, Project, Record, Severity, Terminal, Trouble, build,
     findings,
 };
+use serde_json::{Value, json};
 use table::{RED, high, measures, ohms, output, pulled_up, reads, sts, table};
 
 /// What a run of a program, which then does nothing else, tells of a project.
@@ -49,6 +52,29 @@ fn light(resistance: f64) -> Project {
         &[("R1", ohms(resistance)), ("D1", *RED)],
         &[["D9", "R1.1"], ["R1.2", "D1.+"], ["D1.-", "GND"]],
     )
+}
+
+#[test]
+fn a_leg_on_an_output_of_its_own_part_is_not_loose() {
+    let register = |more: &[[&'static str; 2]]| {
+        let wires = [
+            ["5V", "U1.VCC"],
+            ["U1.VCC", "U1.MR"],
+            ["GND", "U1.GND"],
+            ["U1.GND", "U1.OE"],
+            ["D11", "U1.SHCP"],
+            ["D12", "U1.STCP"],
+        ];
+        table(
+            &[("U1", Kind::ours("shift_register"))],
+            &[&wires, more].concat(),
+        )
+    };
+    // What comes out goes in again, round and round.
+    is_right(&register(&[["U1.Q7S", "U1.DS"]]), None);
+    // With nothing on it, it is.
+    let found = only(&register(&[]), None);
+    assert_eq!(found.trouble, Trouble::LooseLegs { legs: 1 << 13 });
 }
 
 #[test]
@@ -231,6 +257,49 @@ fn each_color_of_a_light_of_three_needs_its_own() {
     assert_eq!(found.trouble, Trouble::NoResistor { most: None });
     assert!(found.at.contains(&Terminal::Digital(9)));
     assert!(!found.at.contains(&Terminal::Digital(10)));
+}
+
+/// The light of three colors on a module, with a resistor of 220 Ω to each.
+fn module_of_three() -> Kind {
+    let ours = include_bytes!("../../../library/protobench.library");
+    let mut files: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+    for (path, file) in protobench_library::unpack(ours).unwrap() {
+        if path.starts_with("parts/rgb_led/") {
+            files.insert(path.to_owned(), file.to_vec());
+        }
+    }
+    let part = files.get_mut("parts/rgb_led/part.json").unwrap();
+    let mut told: Value = serde_json::from_slice(part).unwrap();
+    for branch in told["branches"].as_array_mut().unwrap() {
+        let volts = branch["junction"]["volts"].as_f64().unwrap();
+        branch["junction"] = json!({"volts": volts + 0.02 * 220.0, "ohms": 225});
+    }
+    *part = serde_json::to_vec(&told).unwrap();
+    let library = json!({
+        "format": 1, "name": ["Modules", "Módulos"], "what": ["One.", "Um."],
+        "license": "MIT", "parts": ["rgb_led"],
+    });
+    files.insert("library.json".into(), serde_json::to_vec(&library).unwrap());
+    let packed = protobench_library::pack(&files).unwrap();
+    let (_, library) = protobench_library::shelve("bea/modules", &packed).unwrap();
+    Kind::of(&library.parts[0])
+}
+
+#[test]
+fn a_light_with_its_resistor_in_it_needs_no_other() {
+    let wires = [
+        ["D9", "D1.R"],
+        ["D10", "D1.G"],
+        ["D11", "D1.B"],
+        ["D1.-", "GND"],
+    ];
+    let module = table(&[("D1", module_of_three())], &wires);
+    is_right(&module, None);
+    is_right(&module, Some(&ran(&module, &[high(9), high(10)], 20)));
+    // The same one with nothing in it is as bare as any.
+    let bare = table(&[("D1", Kind::ours("rgb_led"))], &wires);
+    let found = only(&bare, None);
+    assert_eq!(found.trouble, Trouble::NoResistor { most: None });
 }
 
 #[test]

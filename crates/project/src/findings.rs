@@ -14,9 +14,13 @@ pub use words::{Pick, Words, fill, nominal, quantity};
 use std::mem::discriminant;
 
 use protobench_contracts::Reads;
+use protobench_library::Element;
 
 use crate::{Facts, Kind, PIN_VOLTS, Project, Reversed, SUPPLY_LIMIT, Terminal};
 use wiring::{How, Way, Wiring};
+
+/// From how many ohms on a light has its resistor in it.
+const RESISTOR: f64 = 50.0;
 
 /// How much a finding matters, the worst first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -432,8 +436,8 @@ impl Search<'_> {
         is_bypassed
     }
 
-    /// The ways through a part from its + to its −.
-    fn polar(&self, part: usize) -> Vec<(usize, usize)> {
+    /// The ways through a part from its + to its −, of those asked for.
+    fn polar(&self, part: usize, is_asked: impl Fn(&Way) -> bool) -> Vec<(usize, usize)> {
         let package = self.wiring.project.parts[part].kind.package();
         if package.is_store() {
             let legs = &self.wiring.legs[part];
@@ -446,7 +450,20 @@ impl Search<'_> {
         }
         let ways = self.wiring.ways.iter();
         let own = ways.filter(|way| way.part == part && matches!(way.how, How::Light | How::Diode));
+        let own = own.filter(|way| is_asked(way));
         own.map(|way| (way.from, way.to)).collect()
+    }
+
+    /// Whether a light of a part comes with its resistor, as those of a module
+    /// do: no LED has as many ohms of its own.
+    fn is_held_back(&self, way: &Way) -> bool {
+        let kind = self.wiring.project.parts[way.part].kind;
+        let branch = kind.package().branches.get(way.branch);
+        let Some(Element::Junction(junction)) = branch.map(|branch| &branch.is) else {
+            return false;
+        };
+        let diode = junction.of(|name| kind.chosen(name));
+        diode.is_some_and(|diode| diode.model().ohms >= RESISTOR)
     }
 
     /// A part the wrong way around: nothing but ground can be reached from its
@@ -467,7 +484,7 @@ impl Search<'_> {
         let reversed = kind.package().reversed;
         let is_diode = reversed == Some(Reversed::Blocks);
         let is_electrolytic = reversed == Some(Reversed::Bursts);
-        let polar = self.polar(part);
+        let polar = self.polar(part, |_| true);
         // A diode is put against the current on purpose, to protect what is
         // beside it. Only one that is all there is on the way blocks it.
         let is_told = polar.iter().any(is_wrong) && (!is_diode || self.is_in_line(part));
@@ -507,7 +524,7 @@ impl Search<'_> {
         };
         let mut pins: Vec<Terminal> = Vec::new();
         let mut is_bare = false;
-        for (plus, minus) in self.polar(part) {
+        for (plus, minus) in self.polar(part, |way| !self.is_held_back(way)) {
             let up = wiring.reach(plus, is_end, |way, along| lets(way, !along));
             let down = wiring.reach(minus, is_end, lets);
             let is_bare_end = |net: usize| is_end(net) && !wiring.is_held_back(net);
@@ -908,7 +925,7 @@ impl Search<'_> {
         for &(pin, most) in &facts.volts {
             let on = self.wiring.pins.iter().find(|(at, _)| *at == pin);
             let parts = on.map_or(Vec::new(), |(_, net)| self.wiring.parts_on(*net));
-            let limit = PIN_VOLTS;
+            let limit = self.wiring.project.board.chip().stands();
             let trouble = Trouble::TooManyVolts { most, limit };
             self.add(Severity::Breaks, trouble, parts, vec![pin]);
         }

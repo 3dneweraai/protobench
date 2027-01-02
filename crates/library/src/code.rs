@@ -24,6 +24,11 @@ const RESTS: f64 = 0.1;
 /// The most a leg is let to be from where it should, in volts.
 const HAIR: f64 = 0.1;
 
+/// The most lights the code of a part shows, and how many they are where it
+/// does not say.
+const LIGHTS: usize = 256;
+const STRIP: usize = 8;
+
 /// The code of a part, and when it is called.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Code {
@@ -46,6 +51,11 @@ pub struct Code {
     pub shows: Option<Face>,
     /// How many characters or dots that has, across and down, if it is a glass.
     pub size: Option<[usize; 2]>,
+    /// How many lights it has, where it shows its `lights`.
+    pub lights: usize,
+    /// The branches that are contacts and close when it says so, and not a
+    /// millisecond after.
+    pub at_once: Vec<usize>,
 }
 
 /// Between which legs a part is fed, and how much it needs.
@@ -214,6 +224,7 @@ pub(crate) struct Written {
     told_as: Option<String>,
     shows: Option<Face>,
     size: Option<[usize; 2]>,
+    lights: Option<usize>,
 }
 
 #[derive(Deserialize)]
@@ -303,6 +314,19 @@ fn seconds(name: &str, at: f64, most: f64) -> Result<f64, String> {
 }
 
 impl Written {
+    /// How many lights it says it has.
+    pub(crate) fn lights(&self) -> Result<usize, String> {
+        match (self.shows, self.lights) {
+            (Some(Face::Lights), None) => Ok(STRIP),
+            (Some(Face::Lights), Some(many)) if (1..=LIGHTS).contains(&many) => Ok(many),
+            (Some(Face::Lights), Some(many)) => {
+                Err(format!("`lights` is from 1 to {LIGHTS}, not {many}"))
+            }
+            (_, Some(_)) => Err("`lights` is how many there are in what `shows` its lights".into()),
+            (_, None) => Ok(0),
+        }
+    }
+
     pub(crate) fn read(
         self,
         wasm: Option<&[u8]>,
@@ -318,6 +342,7 @@ impl Written {
                 self.interface
             ));
         }
+        let lights = self.lights()?;
         let fed = self.fed.map(|fed| {
             Ok::<_, String>(Fed {
                 by: fed.by.among(legs)?,
@@ -412,6 +437,8 @@ impl Written {
             told_as: self.told_as,
             shows: self.shows,
             size,
+            lights,
+            at_once: Vec::new(),
         })
     }
 }
@@ -425,6 +452,28 @@ mod tests {
         let legs: Vec<Leg> = serde_json::from_str(&format!("[{}]", legs.join(", "))).unwrap();
         let written = serde_json::from_str::<Written>(code).map_err(|wrong| wrong.to_string())?;
         written.read(Some(b"code"), &legs, None)
+    }
+
+    #[test]
+    fn a_part_says_how_many_lights_it_has_or_has_eight() {
+        let read = |told: &str| read(&format!(r#"{{"interface": 1, {told}}}"#));
+        for (told, many) in [
+            (r#""shows": "lights""#, 8),
+            (r#""shows": "lights", "lights": 64"#, 64),
+            (r#""shows": "lights", "lights": 256"#, 256),
+            (r#""shows": "tone""#, 0),
+        ] {
+            assert_eq!(read(told).unwrap().lights, many, "{told}");
+        }
+        for (told, wrong) in [
+            (r#""shows": "lights", "lights": 0"#, "from 1 to 256"),
+            (r#""shows": "lights", "lights": 257"#, "from 1 to 256"),
+            (r#""shows": "dots", "lights": 8"#, "what `shows` its lights"),
+            (r#""lights": 8"#, "what `shows` its lights"),
+        ] {
+            let said = read(told).unwrap_err();
+            assert!(said.contains(wrong), "{told}: {said}");
+        }
     }
 
     #[test]

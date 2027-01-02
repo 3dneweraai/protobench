@@ -14,6 +14,10 @@ pub enum Watched {
     Part(PartId),
     /// The current out of a pin, or into it.
     Pin(EngineId, PinId),
+    /// What a pin gives alone: none while it takes.
+    Gives(EngineId, PinId),
+    /// What a pin takes alone: none while it gives.
+    Takes(EngineId, PinId),
     /// The voltage on a net.
     Net(NetId),
 }
@@ -149,11 +153,14 @@ impl Watch {
     /// How much there is of it on the bench now. `None` when it is a voltage
     /// nothing holds.
     pub(crate) fn read(&self, bench: &Bench) -> Option<f64> {
+        let of = |engine, pin| bench.current(engine, pin).map_or(0.0, |i| i.0);
         let mut all = 0.0;
         for what in &self.what {
             all += match *what {
                 Watched::Part(part) => bench.part_current(part).map_or(0.0, |i| i.0),
-                Watched::Pin(engine, pin) => bench.current(engine, pin).map_or(0.0, |i| i.0),
+                Watched::Pin(engine, pin) => of(engine, pin),
+                Watched::Gives(engine, pin) => of(engine, pin).max(0.0),
+                Watched::Takes(engine, pin) => (-of(engine, pin)).max(0.0),
                 Watched::Net(net) => bench.voltage(net)?.0,
             };
         }

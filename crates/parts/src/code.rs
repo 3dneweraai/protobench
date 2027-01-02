@@ -361,7 +361,9 @@ impl Guest {
             wakes: Some(Time::ZERO),
             moves: Moves::default(),
             resists: Vec::new(),
-            shown: code.shows.map(|face| Shown::new(face, code.size)),
+            shown: code
+                .shows
+                .map(|face| Shown::new(face, code.size, code.lights)),
             shows: 0,
         };
         guest
@@ -474,7 +476,10 @@ impl Guest {
                 let wrong = "a branch of it resists by what is no resistance";
                 return Err(EngineError::Failed(wrong.into()));
             }
-            self.resists.push((branch, ohms));
+            // Those go out by its legs, at once.
+            if !self.code.at_once.contains(&branch) {
+                self.resists.push((branch, ohms));
+            }
         }
         if u32::from_le_bytes(number(memory, block + block::SHOWN + 4)) != self.shows {
             self.show()?;
@@ -491,7 +496,8 @@ impl Guest {
         };
         let wrong = |_: Unfit| EngineError::Failed("it shows what is nothing to see".into());
         if self.shows == 0 {
-            return shown.clear(face, self.code.size).map_err(wrong);
+            let blank = shown.clear(face, self.code.size, self.code.lights);
+            return blank.map_err(wrong);
         }
         let at = i32::from_le_bytes(number(memory, self.block + block::SHOWN));
         let from = usize::try_from(at).ok().and_then(|at| memory.get(at..));
@@ -538,6 +544,12 @@ impl Guest {
         self.at(at)?;
         self.wakes = None;
         self.call(|calls| calls.wake.as_ref(), ps(at)).map(drop)
+    }
+
+    /// What a branch resists, by what it last said. 0 where it never did.
+    fn ohms(&self, branch: usize) -> f64 {
+        let memory = self.memory.data(&self.store);
+        f64::from_le_bytes(number(memory, self.block + block::OHMS + branch * 8))
     }
 
     /// Where the pulses of a burst go, and how many fit.
@@ -743,7 +755,8 @@ impl Works for Coded {
     fn engine(&self) -> Option<Box<dyn Engine>> {
         // One that only moves as time goes by needs none, and burns as any
         // other circuit does.
-        if self.code.passes && self.code.hears.is_empty() && self.code.fed.is_none() {
+        let is_still = self.code.hears.is_empty() && self.code.at_once.is_empty();
+        if self.code.passes && is_still && self.code.fed.is_none() {
             return None;
         }
         let guest = Arc::clone(&self.guest);

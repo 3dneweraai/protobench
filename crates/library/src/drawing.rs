@@ -109,6 +109,17 @@ pub struct Paint {
     /// Which of the lamps beside it in the same list of shapes shine through
     /// it: the first, counted from 0, and how many.
     pub lamps: Option<[u8; 2]>,
+    /// The light it shines by, of those the code of the part shows.
+    pub shine: Option<ByLight>,
+}
+
+/// A light, of those the code of a part shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ByLight {
+    /// Which, counted from 0. What is drawn at more than one place shines by
+    /// it at the first, and by the one after at each that follows.
+    pub light: usize,
 }
 
 /// A color, or how it comes from a setting.
@@ -351,8 +362,12 @@ pub enum Shape {
     Lamp {
         /// Where the light comes from.
         at: At,
-        /// Its color.
-        light: Light,
+        /// Its color, when it is one.
+        light: Option<Light>,
+        /// The lights it is all of, of those the code of the part shows: the
+        /// first, counted from 0, and how many. At each place that follows it
+        /// is of the ones after.
+        of: Option<[usize; 2]>,
         /// How strong it is beside that of an LED.
         #[serde(default = "whole")]
         times: f64,
@@ -659,6 +674,8 @@ const MARKS: usize = 100;
 pub(crate) struct Known<'a> {
     pub(crate) legs: usize,
     pub(crate) is_apart: bool,
+    /// How many lights its code shows.
+    pub(crate) lights: usize,
     /// Whether a setting that is a number has this name.
     pub(crate) is_number: &'a dyn Fn(&str) -> bool,
     /// What a setting that is a choice can be.
@@ -744,7 +761,7 @@ impl Drawing {
         if room > LABELS {
             return Err(format!("its labels take {room:.0} mm², over {LABELS}"));
         }
-        let corners = drawing.corners_of(&drawing.shapes, known)?;
+        let corners = drawing.corners_of(&drawing.shapes, known, 1)?;
         if corners > CORNERS {
             return Err(format!("it has {corners} corners, over {CORNERS}"));
         }
@@ -753,12 +770,21 @@ impl Drawing {
     }
 
     /// How many corners shapes have, once each of them is found to be right.
-    fn corners_of(&self, shapes: &[Shape], known: &Known) -> Result<usize, String> {
+    /// They are drawn at so many places.
+    fn corners_of(&self, shapes: &[Shape], known: &Known, places: usize) -> Result<usize, String> {
         let lamps = shapes.iter().filter(|s| matches!(s, Shape::Lamp { .. }));
         let lamps = lamps.count();
         let painted = |name: &str| -> Result<(), String> {
             let paint = self.paints.get(name);
             let paint = paint.ok_or_else(|| format!("no paint is called `{name}`"))?;
+            if paint.lamps.is_some() && paint.shine.is_some() {
+                return Err(format!(
+                    "`{name}` shines by `lamps` or by a `shine`, one of the two"
+                ));
+            }
+            if let Some(ByLight { light }) = paint.shine {
+                known.light(light, places)?;
+            }
             let through = paint.lamps.map_or(0, |[first, many]| first + many);
             if usize::from(through) > lamps {
                 return Err(format!("`{name}` shines by lamps that are not beside it"));
@@ -847,10 +873,20 @@ impl Drawing {
                     painted(paint)?;
                     4
                 }
-                Shape::Lamp { at, light, .. } => {
+                Shape::Lamp { at, light, of, .. } => {
                     known.numbers(at)?;
-                    if let Light::By { by } = light {
-                        (known.choice)(by).ok_or_else(|| format!("no choice is `{by}`"))?;
+                    match (light, of) {
+                        (Some(Light::By { by }), None) => {
+                            (known.choice)(by).ok_or_else(|| format!("no choice is `{by}`"))?;
+                        }
+                        (Some(Light::Is(_)), None) => {}
+                        (None, Some([first, many])) if *many > 0 => {
+                            known.light(*first, many.saturating_mul(places))?;
+                        }
+                        _ => {
+                            let one = "a lamp is a `light`, or is `of` one or more of its lights";
+                            return Err(one.into());
+                        }
                     }
                     0
                 }
@@ -862,21 +898,25 @@ impl Drawing {
                             "it turns `by` its settings and `angle`, not `{name}`"
                         ));
                     }
-                    self.corners_of(shapes, known)?
+                    self.corners_of(shapes, known, places)?
                 }
                 Shape::Pressed { at, shapes, .. } | Shape::Still { at, shapes } => {
                     known.numbers(at)?;
-                    self.corners_of(shapes, known)?
+                    self.corners_of(shapes, known, places)?
                 }
                 Shape::Each { at, shapes } => {
                     known.numbers(at.iter().flatten())?;
-                    self.corners_of(shapes, known)?.saturating_mul(at.len())
+                    let places = places.saturating_mul(at.len());
+                    self.corners_of(shapes, known, places)?
+                        .saturating_mul(at.len())
                 }
                 Shape::Legs { of, shapes } => {
                     for leg in of {
                         known.leg(*leg, legs)?;
                     }
-                    self.corners_of(shapes, known)?.saturating_mul(of.len())
+                    let places = places.saturating_mul(of.len());
+                    self.corners_of(shapes, known, places)?
+                        .saturating_mul(of.len())
                 }
             };
             all = all.saturating_add(corners);
@@ -886,6 +926,19 @@ impl Drawing {
 }
 
 impl Known<'_> {
+    /// Whether it has this light, and as many after it as there are places.
+    fn light(&self, first: usize, places: usize) -> Result<(), String> {
+        let last = first.saturating_add(places);
+        if last <= self.lights {
+            Ok(())
+        } else {
+            Err(format!(
+                "it is drawn with {last} lights, and its code shows {}",
+                self.lights
+            ))
+        }
+    }
+
     fn leg(&self, leg: usize, last: usize) -> Result<(), String> {
         if (1..=last).contains(&leg) {
             Ok(())
@@ -933,6 +986,7 @@ mod tests {
         "body": {"half": [1, 1], "tall": [0, "size"]},
         "paints": {
             "red": {"color": "ff0000", "rough": 0.5},
+            "glow": {"color": "eeeeee", "rough": 0.5, "shine": {"light": 1}},
             "lit": {"color": {"by": "color", "is": {"red": "ff0000"}}, "rough": 0.5, "lamps": [0, 1]}
         },
         "labels": {"name": {"size": [4, 2], "ground": "102030"}},
@@ -940,8 +994,10 @@ mod tests {
             {"pins": 1},
             {"each": {"at": [[0, 0, 0], [1, 0, 0]], "shapes": [
                 {"lamp": {"at": [0, 1, 0], "light": {"by": "color"}, "reach": 8}},
+                {"post": {"at": [0, 1, 0], "radius": 1, "height": 1, "paint": "glow"}},
                 {"block": {"at": [0, 0, 0], "half": [1, 1, 1], "paint": "lit"}}
             ]}},
+            {"lamp": {"at": [0, 1, 0], "of": [0, 3], "reach": 9}},
             {"label": {"at": [0, 0, 0], "size": [4, 2], "print": "name", "rough": 0.5}}
         ]
     }"#;
@@ -951,6 +1007,7 @@ mod tests {
         let known = Known {
             legs: 2,
             is_apart: false,
+            lights: 3,
             is_number: &|name| name == "size",
             choice: &choice,
             seen: RefCell::default(),
@@ -963,7 +1020,7 @@ mod tests {
         let drawing = read(GOOD).unwrap();
         assert_eq!(drawing.labels["name"].ground, [0x10, 0x20, 0x30]);
         assert_eq!(drawing.paints["red"].color, Color::Is([0xff, 0, 0]));
-        assert_eq!(drawing.shapes.len(), 3);
+        assert_eq!(drawing.shapes.len(), 4);
     }
 
     #[test]
@@ -973,6 +1030,19 @@ mod tests {
             ("\"size\"", "\"sise\"", "sise"),
             (r#""paint": "lit""#, r#""paint": "let""#, "let"),
             (r#""lamps": [0, 1]"#, r#""lamps": [0, 2]"#, "not beside it"),
+            (
+                r#"{"light": 1}"#,
+                r#"{"light": 2}"#,
+                "with 4 lights, and its code shows 3",
+            ),
+            (r#""of": [0, 3]"#, r#""of": [1, 3]"#, "with 4 lights"),
+            (r#""of": [0, 3]"#, r#""of": [0, 0]"#, "one or more"),
+            (r#""of": [0, 3], "#, "", "a lamp is a `light`"),
+            (
+                r#""shine": {"light": 1}"#,
+                r#""shine": {"light": 0}, "lamps": [0, 1]"#,
+                "one of the two",
+            ),
             (r#""print": "name""#, r#""print": "mane""#, "mane"),
             (r#"{"by": "color"}"#, r#"{"by": "colour"}"#, "colour"),
             (r#""is": {"red""#, r#""is": {"blue""#, "`red`"),
