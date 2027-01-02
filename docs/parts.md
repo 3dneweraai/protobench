@@ -1,22 +1,24 @@
 # The parts
 
-All of them work, not only look right: resistor, potentiometer, ceramic and
-electrolytic capacitors, diode, NPN transistor, push button, switch, rotary
-encoder with its button (KY-040), membrane keypad of 4 × 4 keys, infrared
-receiver with its remote control of 21 buttons (VS1838B, NEC), light,
-temperature, distance (HC-SR04) and motion (HC-SR501) sensors, a sensor of tilt,
-turning and pushes (MPU6050) on I²C, temperature and humidity on one wire (DHT11
-and DHT22), a clock with its battery and its alarms (DS3231), an older one
-(DS1307) on I²C, LEDs, RGB LED, a strip of eight lights
-of any color (WS2812, sold as NeoPixel), 7-segment display, a 16 × 2 LCD and a
-128 × 64 OLED (SSD1306) on I²C, a buzzer that beeps by itself and a passive
-one that plays the note it is given, servo, DC motor, stepper motor
-with its driver (28BYJ-48 and ULN2003), a larger one of four wires (NEMA 17) and
-the driver it needs (A4988), a supply of its own for what the board
-cannot feed (5 to 24 V), relay and a shift register (74HC595). The chip has its digital pins, its analog converter, its
-three timers with PWM, its interrupts, I²C and SPI as a master, and its serial
-port, with a monitor in the window to read what it says and type to it. What it
-does not do yet, such as being a slave on a bus, stops the program and says so.
+All of them work, not only look right: what each does is measured by the same
+circuit that runs the board. They come from
+[`protobench-parts`](https://github.com/3dneweraai/protobench-parts), and
+[anyone can make others](your-own-parts.md).
+
+<!-- The list is written by `library/update.sh`. -->
+
+- **Basics**: Resistor; Potentiometer; Ceramic capacitor; Electrolytic capacitor; Diode 1N4148; NPN transistor 2N2222.
+- **Inputs and sensors**: Push button; Slide switch; Rotary encoder KY-040; Membrane keypad 4 × 4; Light sensor (LDR); Temperature sensor (NTC, 10 kΩ); Distance sensor HC-SR04; Motion sensor HC-SR501; Temperature and humidity sensor DHT11; Temperature and humidity sensor DHT22; Real-time clock DS1307, with battery holder; Real-time clock DS3231, with battery holder; Motion and tilt sensor MPU6050 (GY-521).
+- **Light and sound**: RGB LED, common cathode; 7-segment display, 1 digit, common cathode; LCD display 16 × 2, with I²C adapter; OLED display 128 × 64, I²C (SSD1306); Light stick, 8 × WS2812B; Active buzzer, 5 V; Passive buzzer; LED.
+- **Movement and power**: Servo motor SG90; Stepper motor 28BYJ-48 with its ULN2003 board; Stepper motor NEMA 17, 1.7 A, 4 wires; Stepper driver A4988, with its heat sink; Power supply; Small DC motor, 5 V; Relay, 5 V coil.
+- **Chips**: Shift register 74HC595.
+
+<!-- And this is its end. -->
+
+The chip has its digital pins, its analog converter, its three timers with PWM,
+its interrupts, I²C and SPI as a master, and its serial port, with a monitor in
+the window to read what it says and type to it. What it does not do yet, such as
+being a slave on a bus, stops the program and says so.
 
 [`examples`](../examples/) has a project for most of them, each with its firmware in C, and
 `examples/sketches` the same as Arduino sketches.

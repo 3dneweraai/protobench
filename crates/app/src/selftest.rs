@@ -40,7 +40,8 @@ const ACTIONS: &[Action] = &[Action::new(
             app.toggle_board();
         }
     },
-)];
+)
+.only(crate::board::has_a_way)];
 
 /// Two lines that go up and down, one after the other.
 fn waves(painter: &Painter, middle: Pos2, ink: Color32) {
