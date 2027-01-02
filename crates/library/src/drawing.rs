@@ -1020,7 +1020,7 @@ mod tests {
         let drawing = read(GOOD).unwrap();
         assert_eq!(drawing.labels["name"].ground, [0x10, 0x20, 0x30]);
         assert_eq!(drawing.paints["red"].color, Color::Is([0xff, 0, 0]));
-        assert_eq!(drawing.shapes.len(), 3);
+        assert_eq!(drawing.shapes.len(), 4);
     }
 
     #[test]

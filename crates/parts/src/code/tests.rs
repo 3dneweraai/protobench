@@ -99,6 +99,7 @@ fn a_part_hears_a_leg_and_pulls_another() {
 fn a_contact_closes_when_its_code_says_and_goes_back_in_time() {
     // Branch 1 is 100 Ω while leg 2 is high, and open while it is not.
     let body = "(func (export \"heard\") (param i64 i64)
+        (i64.store (i32.const 1432) (i64.const -1))
         (i64.store (i32.const 1472) (i64.const 2))
         (f64.store (i32.const 2448)
           (select (f64.const 1e9) (f64.const 100) (i64.eqz (i64.load (i32.const 1424))))))
