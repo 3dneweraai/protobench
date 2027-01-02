@@ -366,7 +366,7 @@ mod tests {
         // be made from the image of tools/avr-tools: it has its lines.
         const HOST: &str = include_str!("../../../../../tools/mcp-host/Dockerfile");
         let from = "FROM debian:trixie-slim\n";
-        let tools = crate::libraries::DOCKERFILE.replace("\r\n", "\n");
+        let tools = crate::firmware::Kit::Avr.dockerfile().replace("\r\n", "\n");
         let (_, tools) = tools.split_once(from).unwrap();
         let copied = format!("FROM debian:trixie-slim AS tools\n{tools}\n{from}");
         assert!(
@@ -425,7 +425,7 @@ mod tests {
         let owner = std::fs::metadata(&root).unwrap();
         let user = format!("{}:{}", owner.uid(), owner.gid());
         let volume = format!("{0}:{0}", root.display());
-        let image = crate::firmware::image();
+        let image = crate::firmware::Kit::Avr.image();
         let before = [
             "docker",
             "run",

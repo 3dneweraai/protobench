@@ -49,6 +49,7 @@ mod tests {
                         | Need::Read(leg)
                         | Need::Tied { leg, .. }
                         | Need::Divides(Some(leg)) => leg < legs,
+                        Need::Either(some) => some.iter().all(|leg| *leg < legs),
                         Need::Bus(data, clock) => {
                             kind.legs()[data] == "SDA" && kind.legs()[clock] == "SCL"
                         }

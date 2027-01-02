@@ -5,7 +5,7 @@ use protobench_contracts::{PinUse, Time};
 use protobench_core::{BenchError, Tally};
 
 use crate::{
-    Built, CHIP_LIMIT, Did, PIN_VOLTS, Project, Reversed, SUPPLY_LIMIT, Terminal,
+    Built, Did, Project, Reversed, SUPPLY_LIMIT, Terminal,
     lately::{BACK, History},
 };
 
@@ -167,6 +167,7 @@ impl Record {
             }
         }
 
+        let chip = project.board.chip();
         let nothing = (Terminal::Ground, Worst::default());
         self.pins.resize(did.pins.len(), nothing);
         self.volts.resize(did.pins.len(), nothing);
@@ -177,7 +178,7 @@ impl Record {
             worst.note(&did.current, RUSH, now);
             let most = did.volts.most;
             *volts = (did.pin, volts.1);
-            volts.1.hold((most > PIN_VOLTS).then_some(most), now);
+            volts.1.hold((most > chip.stands()).then_some(most), now);
             let seconds = did.current.span.as_secs_f64();
             if seconds > 0.0 {
                 // The chip has a limit for what its pins give and another
@@ -188,7 +189,7 @@ impl Record {
             }
         }
         let most = f64::max(given, taken);
-        self.chip.hold((most > CHIP_LIMIT).then_some(most), now);
+        self.chip.hold((most > chip.gives()).then_some(most), now);
 
         let supplied = built.supplied();
         let is_heavy = supplied > SUPPLY_LIMIT;

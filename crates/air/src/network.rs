@@ -9,6 +9,7 @@ use protobench_contracts::{Span, Time, state};
 use crate::{
     asked::{LeaseQuestion, Names, Question, time},
     broker::{Broker, Message},
+    browser::{Asking, Browser, Next, Opened},
     frame::{EVERYBODY, Leaving, Mac, is_group},
     ip::{ARP, ICMP, IPV4, Ip, Packet, TCP, UDP, datagram, read_datagram, sum},
     record::record,
@@ -126,6 +127,7 @@ pub struct Network {
     tcp: Tcp,
     web: Web,
     broker: Broker,
+    browser: Browser,
     /// What is still to leave, by when it does.
     waiting: VecDeque<Leaving>,
     questions: VecDeque<Question>,
@@ -133,7 +135,8 @@ pub struct Network {
     outside: Vec<Outside>,
 }
 state!(struct Network {
-    open, now, names, neighbours, leases, number, tcp, web, broker, waiting, questions, datagrams, outside
+    open, now, names, neighbours, leases, number, tcp, web, broker, browser, waiting, questions,
+    datagrams, outside
 } leaves { settings });
 
 /// The port of each service.
@@ -189,6 +192,7 @@ impl Network {
             tcp: Tcp::new(settings.seed),
             web,
             broker: Broker::default(),
+            browser: Browser::default(),
             waiting: VecDeque::new(),
             questions: VecDeque::new(),
             datagrams: VecDeque::new(),
@@ -223,6 +227,12 @@ impl Network {
         self.names.set(name, address);
     }
 
+    /// Gives every name the network does not know this address, as if all the
+    /// Internet were one server; or none, and then there is no such name.
+    pub fn set_other_names(&mut self, address: Option<Ip>) {
+        self.names.set_others(address);
+    }
+
     /// The names that were asked for, the last [`RECORDS`](crate::RECORDS).
     pub fn questions(&self) -> &VecDeque<Question> {
         &self.questions
@@ -253,6 +263,29 @@ impl Network {
     pub fn publish(&mut self, mut message: Message) {
         message.at = message.at.max(self.now);
         self.broker.plan(message);
+    }
+
+    /// A browser on this network asks a program for something, at an instant.
+    /// Gives its number in [`opened`](Self::opened), or nothing when no
+    /// program ever asked for an address.
+    ///
+    /// The browser has the address of the server, and goes where an answer
+    /// sends it when that is the same program.
+    pub fn open(&mut self, at: Time, asking: Asking) -> Option<u64> {
+        let (_, to) = *self.leases.last()?;
+        let at = at.max(self.now);
+        Some(self.ask(at, Next::new(to, asking)))
+    }
+
+    fn ask(&mut self, at: Time, next: Next) -> u64 {
+        let connection = self.tcp.call(at, self.server(), (next.to, next.asked.port));
+        self.browser.ask(at, connection, next)
+    }
+
+    /// What the browser asked for and what came of it, the last
+    /// [`RECORDS`](crate::RECORDS).
+    pub fn opened(&self) -> &VecDeque<Opened> {
+        self.browser.opened()
     }
 
     /// The datagrams no service took, wherever they were for: the last
@@ -580,6 +613,13 @@ impl Network {
                     self.reply(Self::BROKER, replies);
                 }
                 Service::Outside => self.tell_outside(told),
+                Service::Browser => {
+                    let (replies, next) = self.browser.told(self.now, &told);
+                    self.reply(Span::default(), replies);
+                    if let Some(next) = next {
+                        self.ask(self.now, next);
+                    }
+                }
             }
         }
     }
@@ -589,7 +629,7 @@ impl Network {
             Did::Ask => OutsideEvent::Asked,
             Did::Send => OutsideEvent::Sent,
             Did::End => OutsideEvent::Ended,
-            Did::Lose => OutsideEvent::Lost,
+            Did::Lose | Did::Refuse | Did::Miss => OutsideEvent::Lost,
         };
         self.outside.push(Outside {
             connection: told.connection,

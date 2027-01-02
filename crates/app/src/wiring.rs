@@ -446,6 +446,7 @@ mod tests {
     #[test]
     fn the_only_legs_left_free_are_the_ones_that_may_be() {
         for kind in library::kinds() {
+            let free = free(kind);
             let expected: &[&str] = match kind.package().id.as_str() {
                 "dht11" | "dht22" | "relay" => &["NC"],
                 "seven_segment" => &["DP"],
@@ -454,9 +455,32 @@ mod tests {
                 "ds3231" => &["SQW", "32K"],
                 "a4988" => &["ENABLE", "MS1", "MS2", "MS3"],
                 "mpu6050" => &["XDA", "XCL", "AD0", "INT"],
-                _ => &[],
+                // Any other says of each that it may be, or wires or tells of
+                // one of the same row: `A1` is as `A0` is.
+                _ => {
+                    let note = note(kind).unwrap_or_default();
+                    let needs = crate::library::needs(kind);
+                    let told = crate::guide::how(kind).into_iter().chain(note).chain(needs);
+                    let is_apart = |c: char| !c.is_alphanumeric() && !"+-".contains(c);
+                    let told: Vec<&str> = told.flat_map(|text| text.split(is_apart)).collect();
+                    let row = |leg: &str| leg.trim_end_matches(|c: char| c.is_ascii_digit()).len();
+                    for leg in &free {
+                        let is_like = |other: &&str| {
+                            !other.is_empty() && leg[..row(leg)] == other[..row(other)]
+                        };
+                        let mut wired = kind.legs().iter().filter(|other| !free.contains(other));
+                        let is_told = told.contains(leg) || wired.any(is_like);
+                        // A number in a text may be of anything.
+                        let is_named = row(leg) > 0;
+                        assert!(
+                            is_told || is_named && told.iter().any(is_like),
+                            "{kind:?} says nothing of {leg}"
+                        );
+                    }
+                    continue;
+                }
             };
-            assert_eq!(free(kind), expected, "{kind:?}");
+            assert_eq!(free, expected, "{kind:?}");
         }
     }
 

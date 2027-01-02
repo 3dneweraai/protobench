@@ -59,7 +59,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: |
           cp .github/benches-dump.rs /tmp/dump.rs
-          for b in origin/main origin/claude/field-effect origin/claude/steered origin/claude/part-watts origin/claude/coils; do
+          for b in origin/main origin/claude/coils; do
             git checkout -q -f --detach $b; n=/tmp/out/$(basename $b); mkdir -p $n
             cp /tmp/dump.rs crates/project/tests/benches_dump.rs; touch crates/*/src/lib.rs
             DUMP=$n cargo test --release --locked -p protobench-project --test benches_dump -- --nocapture 2>&1 | grep -E "SPENT|test |error" ; rm crates/project/tests/benches_dump.rs

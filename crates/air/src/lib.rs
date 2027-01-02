@@ -21,8 +21,7 @@
 //! 802.11n and later, the priorities of 802.11e on the way to a station,
 //! WPA3, the protection of management frames, a new key for the group from
 //! time to time, and sending away a station that says nothing for long. IPv6,
-//! packets in pieces, multicast, and a connection that somebody opens to the
-//! program.
+//! packets in pieces and multicast.
 //!
 //! ```
 //! use protobench_air::{AccessPoint, Air, Network, NetworkSettings, Page, PointSettings};
@@ -47,6 +46,7 @@ pub mod crypto;
 
 mod asked;
 mod broker;
+mod browser;
 mod frame;
 mod handshake;
 mod ip;
@@ -60,10 +60,11 @@ use protobench_contracts::{Time, state};
 
 pub use asked::Question;
 pub use broker::{Broker, Message};
+pub use browser::{Asking, Opened, Went};
 pub use frame::{EVERYBODY, Leaving, Mac};
 pub use ip::Ip;
 pub use network::{Datagram, Network, NetworkSettings, Outside, OutsideEvent};
-pub use point::{AccessPoint, BadPoint, Crossing, Event, PointOut, PointSettings, Visit};
+pub use point::{AccessPoint, BadPoint, Crossing, Event, PointOut, PointSettings, Sought, Visit};
 pub use record::RECORDS;
 pub use web::{ECHO, Page, Request, Web};
 

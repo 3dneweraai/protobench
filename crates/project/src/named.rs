@@ -1,6 +1,6 @@
 //! What a part is called, and what it is set to in words.
 
-use protobench_library::{Named, Package, Unit, date, guide, ours};
+use protobench_library::{Named, Package, Range, Unit, date, guide, ours};
 
 use crate::{Kind, amount::capacitance, nominal, shopping::Both};
 
@@ -58,7 +58,16 @@ impl Kind {
     /// The value it is picked with, such as its resistance.
     pub(crate) fn measured(self) -> Option<String> {
         let mut settings = self.package().settings.iter();
-        let measured = settings.find(|range| range.is_measured())?;
+        // The amperes of a fuse are what it is asked for by, and those of a
+        // driver are how its screw is turned.
+        let names = self.package().shopping.name.as_ref();
+        let is_asked = |range: &Range| {
+            let value = format!("{{{}}}", range.name);
+            names.is_some_and(|[name, _]| name.contains(&value))
+        };
+        let measured = settings.find(|range| {
+            range.is_measured() || range.unit == Some(Unit::Ampere) && is_asked(range)
+        })?;
         self.written(&measured.name)
     }
 

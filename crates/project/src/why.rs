@@ -69,6 +69,8 @@ pub enum Check {
     },
     /// A leg of it is on a pin.
     OnPin,
+    /// One of these legs of it, whichever, is on a pin.
+    OneOnPin(&'static [usize]),
     /// The two legs that ask and answer are each on the pin of the other.
     Crossed,
     /// It is on the two pins of the I²C bus.
@@ -128,7 +130,7 @@ impl Check {
             Self::Fed => "fed",
             Self::Returns => "returns",
             Self::Powered { .. } => "powered",
-            Self::OnPin => "on-pin",
+            Self::OnPin | Self::OneOnPin(_) => "on-pin",
             Self::Crossed => "crossed",
             Self::OnBus => "on-bus",
             Self::Output => "output",

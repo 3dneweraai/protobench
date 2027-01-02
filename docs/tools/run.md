@@ -15,6 +15,9 @@ order, and each does one thing:
 | `{"press": "KP1", "key": "5"}`, `{"release": "KP1", "key": "5"}` | Holds a key of a keypad down, and lets go of it. |
 | `{"set": "R1", "turn": 0.8}` | Changes settings of a part: a knob, a sensor, a switch. |
 | `{"type": "on"}` | Types a line to the serial port, ended by a line feed. |
+| `{"open": "/led/on"}` | Opens a page the program serves, as a browser on its network does. `"content"` is a form that is sent, and `method` and `port` are for what is not `GET` or `POST` on 80. |
+| `{"publish": "home/light", "content": "on"}` | Says something on the MQTT broker of the bench. `"keep": true` keeps it for who comes later. |
+| `{"wifi": false}` | Turns the network off, and on again with `true`. |
 | `{"until": 24}`, `{"step": "line"}`, `{"read": "count"}` | Looks inside the program: see [Finding out why](#finding-out-why). |
 
 The last step is an `ms` step, which tells what the ones before it did, or one
@@ -74,6 +77,11 @@ strip and the pulses it heard that were no bit, whether a buzzer sounds and
 the note of a passive one, and
 the board's own LED on D13 when it was on. A step `{"type": "on"}` types a line
 to the board, as a serial monitor does.
+
+On a board with a radio it also tells what went on in the Wi-Fi around it: that
+the program joined the network, or which one it looks for, what it asked the web
+server for, what was published, and what the pages that were opened answered.
+[`network`](network.md) sets that network.
 
 A display of dots tells in each stretch how many of them are lit and where,
 and at the end of the call it is drawn once, a `#` for each dot that is lit,

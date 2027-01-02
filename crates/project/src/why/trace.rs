@@ -355,6 +355,7 @@ impl<'a> Trace<'a> {
                 Some(pin) => self.reads(pin),
                 None => Some(()),
             },
+            Need::Either(some) => self.either(part, some),
             Need::Contact => self.contact(part),
             Need::Divides(leg) => self.divides(part, leg),
             Need::Keys => self.keys(part),
@@ -877,6 +878,20 @@ impl<'a> Trace<'a> {
         step.at.insert(0, pin);
         self.pass(step)?;
         Some(pin)
+    }
+
+    /// One of these legs is on a pin that the program looks at. With more than
+    /// one on a pin, it is the one that is looked at.
+    fn either(&mut self, part: usize, some: &'static [usize]) -> Goes {
+        let pins = some.iter().map(|leg| (*leg, self.pin_of(part, *leg)));
+        let on: Vec<(usize, Terminal)> = pins.filter_map(|(leg, pin)| Some((leg, pin?))).collect();
+        let heard = on.iter().find(|(_, pin)| self.looks(*pin));
+        let Some(&(leg, pin)) = heard.or(on.first()) else {
+            let stray = self.astray(false);
+            return self.stop(Step::of(Check::OneOnPin(some), part).stray(stray));
+        };
+        self.on_pin(part, leg, false)?;
+        self.reads(pin)
     }
 
     fn driven(&mut self, part: usize, leg: usize) -> Goes {

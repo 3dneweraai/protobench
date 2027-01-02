@@ -84,6 +84,9 @@ pub enum Change {
     /// A generator that was not there, is there no more, or plays another
     /// thing, elsewhere, or not at all.
     Generators,
+    /// The Wi-Fi around the bench has another name or password, or its server
+    /// answers something else.
+    Network,
 }
 
 /// All that is different between two moments of a project.
@@ -459,6 +462,9 @@ impl Change {
                 }
             }
             Self::Generators => pick("the generators changed", "os geradores mudaram").to_owned(),
+            Self::Network => {
+                pick("the Wi-Fi of the bench changed", "o Wi-Fi da bancada mudou").to_owned()
+            }
             Self::Titled(name) => fill(
                 pick(
                     "the project is now called “{}”",
@@ -663,6 +669,9 @@ impl Story {
         }
         if before.generators != after.generators {
             changes.push(Change::Generators);
+        }
+        if before.network != after.network {
+            changes.push(Change::Network);
         }
         let counted = was.source.zip(now.source);
         let counted = counted.map(|(was, now)| lines(was, now));
