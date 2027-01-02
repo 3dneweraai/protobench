@@ -2,7 +2,7 @@
 //!
 //! It knows cycles, and is told one and catches up: a conversion started by
 //! the program, each one that follows by itself when it runs free, and the
-//! one a timer's flag starts. The voltage is taken at the cycle the chip
+//! one a flag starts. The voltage is taken at the cycle the chip
 //! samples it, a clock and a half of the converter into the conversion, so
 //! whoever changes a voltage tells it first, with the voltages as they were.
 
@@ -70,6 +70,10 @@ pub(crate) enum Source {
     Free,
     /// The flag of a timer going up: the timer and the flag.
     Timer(usize, u8),
+    /// That of the comparator, `ACI`.
+    Comparator,
+    /// That of the external interrupt 0, `INTF0`.
+    Outside,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -98,7 +102,7 @@ pub(crate) struct Converter<C: Chip> {
     /// counted: that of when it was turned on, or of a flag that started it,
     /// which starts its clock over.
     since: u64,
-    /// The cycle a timer's flag starts the next one in; `u64::MAX` when none
+    /// The cycle a flag starts the next one in; `u64::MAX` when none
     /// is known to. And the cycle the last one ended in: a flag that went up
     /// before that was not heard.
     trigger: u64,
@@ -186,15 +190,18 @@ impl<C: Chip> Converter<C> {
 
     /// What starts it by itself, if something does.
     pub(crate) fn source(&self) -> Option<Source> {
-        use crate::timer::{OCF, TOV};
+        use crate::timer::{ICF, OCF, TOV};
         if self.control & (ADEN | ADATE) != ADEN | ADATE {
             return None;
         }
         Some(match self.source & 0x07 {
+            1 => Source::Comparator,
+            2 => Source::Outside,
             3 => Source::Timer(0, OCF[0]),
             4 => Source::Timer(0, TOV),
             5 => Source::Timer(1, OCF[1]),
             6 => Source::Timer(1, TOV),
+            7 => Source::Timer(1, ICF),
             _ => Source::Free,
         })
     }
@@ -202,14 +209,6 @@ impl<C: Chip> Converter<C> {
     /// Stops at what `ADMUX` and `ADCSRB` ask for that is not simulated, once
     /// a conversion may begin with them.
     fn check(&self) -> Result<(), Unsupported> {
-        if self.control & ADATE != 0 {
-            match self.source & 0x07 {
-                1 => return Err("the converter started by the analog comparator".into()),
-                2 => return Err("the converter started by INT0".into()),
-                7 => return Err("the converter started by a capture of timer 1".into()),
-                _ => {}
-            }
-        }
         let picks = self.picks();
         if C::SCALES[usize::from(picks >> 6)] == Scale::Nothing {
             return Err("the converter measuring against a reference the chip has not".into());
@@ -253,7 +252,7 @@ impl<C: Chip> Converter<C> {
         self.since + cycle.saturating_sub(self.since).div_ceil(divided) * divided
     }
 
-    /// The flag of a timer went up at `cycle`, and starts a conversion.
+    /// A flag went up at `cycle`, and starts a conversion.
     fn trip(&mut self, cycle: u64) {
         self.since = cycle + NOTICED;
         self.begin(self.since, TRIGGERED);
@@ -353,7 +352,7 @@ impl<C: Chip> Converter<C> {
     /// the converter runs from there when this turns it on.
     pub(crate) fn write(&mut self, which: u16, value: u8, from: u64) -> Result<(), Unsupported> {
         match which {
-            1 => self.source = value & C::ADCSRB,
+            1 => (self.source, self.trigger) = (value & C::ADCSRB, u64::MAX),
             2 => self.mux = value & C::MUX,
             _ => {
                 if value & ADIF != 0 {
@@ -361,10 +360,11 @@ impl<C: Chip> Converter<C> {
                 }
                 let was_on = self.is_on();
                 self.control = value & (ADEN | ADATE | ADIE | 0x07);
+                // Whoever writes it says again when a flag goes up.
+                self.trigger = u64::MAX;
                 if value & ADEN == 0 {
                     // Off, what was under way is lost.
                     (self.busy, self.warm, self.taken) = (false, false, None);
-                    self.trigger = u64::MAX;
                     return Ok(());
                 }
                 if !was_on {
@@ -387,10 +387,10 @@ impl<C: Chip> Converter<C> {
         Ok(())
     }
 
-    /// The flag of a timer starts a conversion at `cycle`, if it is on, set
-    /// to be started that way, and has none under way.
+    /// A flag starts a conversion at `cycle`, if it is on, set to be started
+    /// that way, and has none under way.
     pub(crate) fn start(&mut self, cycle: u64) {
-        if !self.busy && matches!(self.source(), Some(Source::Timer(..))) {
+        if !self.busy && !matches!(self.source(), None | Some(Source::Free)) {
             self.trip(cycle);
         }
     }
@@ -609,15 +609,6 @@ mod tests {
             // Off, it measures nothing.
             adc.write(ADCSRA, ADEN, 0).unwrap();
             assert_eq!(adc.write(ADCSRA, ADEN | ADSC, 0).unwrap_err(), what);
-        }
-        for (source, what) in [
-            (1, "the converter started by the analog comparator"),
-            (2, "the converter started by INT0"),
-            (7, "the converter started by a capture of timer 1"),
-        ] {
-            let mut adc = Converter::new();
-            adc.write(ADCSRB, source, 0).unwrap();
-            assert_eq!(adc.write(ADCSRA, ADEN | ADATE, 0).unwrap_err(), what);
         }
     }
 
