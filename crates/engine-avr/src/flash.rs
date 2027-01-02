@@ -316,9 +316,8 @@ mod tests {
     #[test]
     fn what_is_not_simulated_is_refused() {
         let mut burner = burner();
-        for (value, what) in [(SPMIE, "the interrupt of a page that was written")] {
-            assert_eq!(burner.write(value, 10), Err(what.to_owned()));
-        }
+        let what = "the interrupt of a page that was written";
+        assert_eq!(burner.write(SPMIE, 10), Err(what.to_owned()));
         burner.write(BITS, 10).unwrap();
         assert!(burner.strike(1, 0, 11).is_err());
         strike(&mut burner, FILL, 4, 1, 20);
