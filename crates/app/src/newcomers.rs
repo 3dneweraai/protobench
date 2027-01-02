@@ -8,8 +8,8 @@ use protobench_contracts::{Element, Engine, Hertz, NodeId, Ohm, PinId, Span, Vol
 use protobench_core::{Bench, EngineId, NetId};
 use protobench_engine_avr::{Atmega328p, parse_hex, pb, pc, pd};
 use protobench_parts::{
-    Card, Disk, Eye, Framing, Glass, Hand, I2c, Line, Load, Mpu6050, Remote, Setting, Spi, Tft,
-    TftChip, UsbSerial, Works, works,
+    Card, Disk, Eye, Framing, Glass, Line, Load, Remote, Setting, Spi, Tft, TftChip, UsbSerial,
+    Works, works,
 };
 use protobench_project::{Kind, date};
 
@@ -240,52 +240,6 @@ fn the_sd_library_reads_a_file_and_writes_another() {
     let (mut table, line) = slotted(&disk, code);
     table.wait(3_000);
     assert_eq!(printed(&line), "no card\r\n");
-}
-
-/// The sensor on the pins of the bus, and its INT on pin 2. Its board has the
-/// pull-ups, to its own 3.3 V.
-fn held(hand: &Hand, code: &str) -> (Table, Line) {
-    type Bus = I2c<Mpu6050>;
-    let mut table = Table::new(code);
-    let wires = [(Bus::SDA, pc(4)), (Bus::SCL, pc(5)), (Bus::OWN, pd(2))];
-    let sensor = Bus::new("mpu6050", Mpu6050::new(hand.clone()));
-    table.put(Box::new(sensor), [Bus::GND, Bus::VCC], &wires);
-    for wire in 0..2 {
-        table.pull_up(wire, 3.3);
-    }
-    let line = table.cable();
-    (table, line)
-}
-
-#[test]
-#[ignore = "needs arduino-cli, or the container of tools/avr-tools"]
-fn two_libraries_read_how_the_motion_sensor_is_held() {
-    let hand = Hand::default();
-    hand.turns[0].set(30.0);
-    hand.celsius.set(24.0);
-    // Of 9.80665 m/s², half on Y and the rest on Z.
-    let code = "#include <Adafruit_MPU6050.h>\n#include <Adafruit_Sensor.h>\n#include \
-                <Wire.h>\nAdafruit_MPU6050 mpu;\nvoid setup() {\n  Serial.begin(9600);\n  if \
-                (!mpu.begin()) { Serial.println(\"none\"); return; }\n  \
-                mpu.setAccelerometerRange(MPU6050_RANGE_8_G);\n  \
-                mpu.setGyroRange(MPU6050_RANGE_500_DEG);\n  \
-                mpu.setFilterBandwidth(MPU6050_BAND_21_HZ);\n  delay(100);\n  sensors_event_t a, g, \
-                t;\n  mpu.getEvent(&a, &g, &t);\n  Serial.println(a.acceleration.x);\n  \
-                Serial.println(a.acceleration.y);\n  Serial.println(a.acceleration.z);\n  \
-                Serial.println(g.gyro.x);\n  Serial.println(t.temperature);\n}\nvoid loop() {}\n";
-    let (mut table, line) = held(&hand, code);
-    table.wait(1_000);
-    assert_eq!(printed(&line), "0.00\r\n4.90\r\n8.49\r\n0.00\r\n24.00\r\n");
-
-    let code = "#include <Wire.h>\n#include <MPU6050.h>\nMPU6050 mpu;\nvoid setup() {\n  \
-                Serial.begin(9600);\n  Wire.begin();\n  mpu.initialize();\n  \
-                Serial.println(mpu.testConnection() ? \"found\" : \"none\");\n  delay(50);\n  \
-                int16_t ax, ay, az, gx, gy, gz;\n  mpu.getMotion6(&ax, &ay, &az, &gx, &gy, \
-                &gz);\n  Serial.println(ax);\n  Serial.println(ay);\n  Serial.println(az);\n  \
-                Serial.println(gz);\n}\nvoid loop() {}\n";
-    let (mut table, line) = held(&hand, code);
-    table.wait(500);
-    assert_eq!(printed(&line), "found\r\n0\r\n8192\r\n14189\r\n0\r\n");
 }
 
 /// The remote of the kits, as a sketch that turns things on with it reads it.

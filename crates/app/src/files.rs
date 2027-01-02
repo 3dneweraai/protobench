@@ -571,8 +571,8 @@ fn filled(board: Board, text: &str) -> (String, f32) {
         .filter(|line| line.get(7..9) == Some("00"))
         .filter_map(|line| usize::from_str_radix(line.get(1..3)?, 16).ok())
         .sum();
-    let most = board.flash();
-    // A program is a few thousand bytes.
+    let most = board.largest();
+    // A program is a few thousand bytes, or a few million.
     #[allow(clippy::cast_precision_loss)]
     let part = bytes as f32 / most as f32;
     let of = tr("of", "de");
