@@ -91,13 +91,13 @@ person has one, or wants it small; and `mega`, an Arduino Mega 2560, beside it a
 there are more pins, more serial ports or more memory to use than an Uno has. The first two are an \
 ATmega328P at 16 MHz and 5 V, and what is told here is of them, but where it names the Mega. Pins: \
 D0 to D13, A0 \
-to A5, 5V, GND (GND2 and GND3 are the same ground, at the other holes the board has for it). The \
-Nano has 3V3 as well, and A6 and A7, which only analogRead: no pinMode, no digital use. There is no VIN or AREF here, nor 3.3V of the Uno.
+to A5, 5V, 3V3 (50 mA at most), GND (GND2 and GND3 are the same ground, at the other holes the board \
+has for it). The Nano has A6 and A7 as well, which only analogRead: no pinMode, no digital use. There is no VIN or AREF here.
   D0-D7 are PD0-PD7, D8-D13 are PB0-PB5, A0-A5 are PC0-PC5 (ADC0-5), and A6 and A7 of a Nano are ADC6 and ADC7. PWM comes out of D6 D5 \
 (timer 0), D9 D10 (timer 1), D11 D3 (timer 2). INT0 is D2, INT1 is D3. D13 has the board's own \
 LED. A pin gives 40 mA at most.
-The Mega is an ATmega2560 at the same 16 MHz and 5 V, with D0 to D53, A0 to A15, 5V (5V2 and 5V3 \
-are the same) and GND (and GND2 to GND5). PWM comes out of D2 to D13 and D44 to D46. By register: \
+The Mega is an ATmega2560 at the same 16 MHz and 5 V, with D0 to D53, A0 to A15, 3V3, 5V (5V2 and \
+5V3 are the same) and GND (and GND2 to GND5). PWM comes out of D2 to D13 and D44 to D46. By register: \
 D22-D29 are PA0-PA7, D37 down to D30 are PC0-PC7, D49 down to D42 are PL0-PL7, D53 D52 D51 D50 are \
 PB0-PB3, D10-D13 are PB4-PB7, A0-A7 are PF0-PF7, A8-A15 are PK0-PK7, D21 D20 D19 D18 are PD0-PD3, \
 D0 D1 D5 D2 D3 are PE0 PE1 PE3 PE4 PE5, D17 D16 D6 D7 D8 D9 are PH0 PH1 PH3-PH6. \

@@ -567,7 +567,7 @@ fn what_is_wrong_is_said_and_nothing_is_written() {
     // A pin that is not there, with the ones that are.
     wrong(
         json!({"parts": [led], "nets": [["D99", "D1.+"]]}),
-        "no pin, hole or leg: the pins are D0 to D13, A0 to A5, 5V and GND",
+        "no pin, hole or leg: the pins are D0 to D13, A0 to A5, 3V3, 5V and GND",
     );
     wrong(
         json!({"parts": [led], "nets": [["3.3V", "D1.+"]]}),
