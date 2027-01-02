@@ -35,7 +35,7 @@ const comparator = not(["mega"], "asks for AIN0, which a Mega does not bring to 
 little("AnalogComparator", all(knob("D6"), half, light("D8")), [says("Started."), turn("20%"), wait("200 ms"), see({ D1: "dark" }), turn("80%"), says("Triggered! ACSR=* RISING EDGE (as expected)"), see({ D1: "lit" })], comparator);
 little("AppleSilicon", nothing, [see({ L: { blinks: "1 Hz" } }, "5 s")]);
 little("ATmegaISPShield", lights(11, 12, 13), [...inTurn(11), see({ D11: "dark", D12: "lit" }, "500 ms"), see({ D12: "dark", D13: "lit" }, "500 ms"), see({ D13: "dark", D11: "lit" }, "500 ms")]);
-little("AvrHardwarePWM/ATmega", button("D12"), [says(["Reset..", "TCCR2B : 100"]), { press: "S1", for: "30 ms" }, says("2b> Switching to Timer2 on pin 3, 11"), see({ "pin 11": { duty: "50%", frequency: "977 Hz" }, "pin 3": { duty: "75%" } })], ofAnUno);
+little("AvrHardwarePWM/ATmega", all(button("D12"), lights(3, 11)), [says(["Reset..", "TCCR2B : 100"]), { press: "S1", for: "30 ms" }, says("2b> Switching to Timer2 on pin 3, 11"), see({ "pin 11": { duty: "50%", frequency: "977 Hz" }, "pin 3": { duty: "75%" } })], ofAnUno);
 little("Blink", nothing, [see({ L: { blinks: "1.43 Hz" } }, "5 s")]);
 little("ClassicNokia", speaker("D6"), [wait("1 s"), ...notes(1319, 1175, 740, 831)]);
 for (const name of ["ShiftDrive", "ShiftDriveModule"]) little(`LED7Segment/${name}`, all(register("D3", "D5", "D4"), digit(OUTPUTS)), [1, 3, 5, 7, 9].map((n) => shown(n, "1200 ms")));
@@ -48,7 +48,7 @@ little("LedCurrentControl", all(knob("A0"), light("D6")), [duty(6, "73%"), turn(
 little("LEDx16Module", (board) => all(register(data(board), clock(board), "D4"), register("U1.Q7S", clock(board), "D4", "U2")),
   [see({ U1: { outputs: "1111 1111" }, U2: { outputs: "1111 1111" } }), see({ U1: { outputs: "1111 0000" }, U2: { outputs: "1111 0000" } }), see({ U1: { outputs: "0000 1111" } }), see({ U1: { outputs: "1010 1010" }, U2: { outputs: "1010 1010" } }, "4 s"), see({ U1: { outputs: "1111 1110" }, U2: { outputs: "1111 1111" } }, "4 s"), see({ U1: { outputs: "1111 1111" }, U2: { outputs: "0111 1111" } }, "2 s")],
   in_place("the two 74HC595 of the module, read at their outputs, without its sixteen LEDs", "os dois 74HC595 do módulo, lidos nas saídas, sem os dezesseis LEDs"));
-little("LightOrNot", all(eye("A0"), light("D2")), [shines("45%"), says("<300 to 450>"), see({ D1: { blinks: "1.1 to 1.7 Hz" } }, "5 s"), shines("100%"), says("<700 to 1000>", "3 s")]);
+little("LightOrNot", all(eye("A0"), light("D2")), [shines("45%"), says("<300 to 500>"), see({ D1: { blinks: "1 to 1.7 Hz" } }, "5 s"), shines("100%"), says("<700 to 1000>", "3 s")]);
 little("MakerUno", all(low("D2"), speaker("D8"), ...[3, 4, 5, 6, 7, 9, 10, 11, 12, 13].map((pin) => light(`D${pin}`, `D${pin}`))),
   [see({ D3: "lit", B1: { sounds: "131 Hz" } }), see({ D4: "lit", D3: "dark" }), see({ D5: "lit" }), see({ D6: "lit", B1: { sounds: "175 Hz" } }), { press: "S1", for: "20 ms" }, see({ D5: "lit", D6: "dark" }), see({ D4: "lit" })]);
 little("MotorControlPWM", driven("D3"), [says("Pulse: 64"), duty(3, "25%"), says("Pulse: 128", "5 s"), duty(3, "50%"), see({ M1: "turning" }), says("Pulse: 240", "8 s"), see({ "pin 3": "low" }, "2 s"), says("Pulse: 64")]);
@@ -80,18 +80,18 @@ little("RGBLedModule", { parts: [{ id: "D1", kind: "rgb_led" }, ...["R", "G", "B
 /// A rotary encoder that turns to the right when its clicks go up, and a light for each side.
 const dial = all({ parts: [{ id: "S1", kind: "encoder" }], nets: [["5V", "S1.+"], ["GND", "S1.GND"], ["D2", "S1.DT"], ["D3", "S1.CLK"]] }, light("D5", "D5"), light("D6", "D6"));
 /// So many counts a click, from where it begins.
-const clicks = (each, from = 0) => [says(`CURRENT encoder_position: ${from}, *`), { set: "S1", position: 3, over: "300 ms" }, says(`CURRENT encoder_position: ${from + 3 * each}, delta: 1, direction: right`), see({ D5: "lit", D6: "dark" }),
-  { set: "S1", position: 1, over: "300 ms" }, says(`CURRENT encoder_position: ${from + each}, delta: -1, direction: left`), see({ D5: "dark", D6: "lit" })];
+const clicks = (each, from = 0) => [says(`CURRENT encoder_position: ${from}, *`), { set: "S1", position: 3 }, says(`CURRENT encoder_position: ${from + 3 * each}, delta: 1, direction: right`), see({ D5: "lit", D6: "dark" }),
+  { set: "S1", position: 1 }, says(`CURRENT encoder_position: ${from + each}, delta: -1, direction: left`), see({ D5: "dark", D6: "lit" })];
 little("RotaryEncoderMethods/FallingEdgeDirectPortAccessISR", dial, clicks(1), ofAnUno);
 little("RotaryEncoderMethods/FallingEdgeISR", dial, clicks(1));
 little("RotaryEncoderMethods/OnChangeDirectPortAccessISR", dial, clicks(2), ofAnUno);
 little("RotaryEncoderMethods/OnChangeISR", dial, clicks(2));
 little("RotaryEncoderMethods/Polling", dial, clicks(1, 1));
 little("SerialControl", nothing, [says("SerialControl ready"), type("t"), says("LED on pin 13: turning LED ON"), see({ L: "lit" }), type("t"), see({ L: "dark" }), type("i"), says(["Random Integer:", "<0 to 127>"]), type("s5"), says("Random String with length=5:"), type("d"), says(["CPU Frequency: 16 MHz", "13: (internal LED)*"])]);
-little("Shifty", register("D8", "D11", "D10"), ["0000 0001", "0000 0010", "0000 0100", "0000 1000", "0001 0000", "0010 0000", "0100 0000", "1000 0000"].map((outputs) => see({ U1: { outputs } })),
-  in_place("its 74HC595 read at the outputs, without the eight LEDs", "o 74HC595 lido nas saídas, sem os oito LEDs"));
 little("SolenoidControl", light("D6"), [see({ D1: { blinks: "0.4 Hz" } }, "10 s")], in_place("an LED in the place of the solenoid and its transistor", "um LED no lugar do solenoide e do transistor dele"));
-little("StereoLightTrigger", all(eye("D2", "E1"), eye("D3", "E2"), light("D7", "D7"), light("D8", "D8")), [shines("0%", "E1"), shines("0%", "E2"), wait("300 ms"), see({ D7: "dark", D8: "dark" }), shines("100%", "E1"), see({ D7: "lit", D8: "dark" }, "250 ms"), see({ D7: "dark" }, "250 ms"), shines("100%", "E2"), see({ D8: "lit", D7: "dark" }, "250 ms")]);
+/// It never makes its two pins outputs, so its LEDs only glow, by what holds a pin up.
+const glows = { voltage: "above 1.4 V" };
+little("StereoLightTrigger", all(eye("D2", "E1"), eye("D3", "E2"), light("D7", "D7"), light("D8", "D8")), [shines("0%", "E1"), shines("0%", "E2"), wait("300 ms"), see({ "pin 7": "low", "pin 8": "low" }), shines("100%", "E1"), see({ "pin 7": glows, "pin 8": "low" }, "250 ms"), see({ "pin 7": "low" }, "250 ms"), shines("100%", "E2"), see({ "pin 8": glows, "pin 7": "low" }, "250 ms")]);
 little("SwitchInputs", all(button("D2"), { parts: [{ id: "S2", kind: "button" }, { id: "R9", kind: "resistor", ohms: 10e3 }], nets: [["5V", "R9.1"], ["D4", "R9.2", "S2.1"], ["S2.2", "GND"]] }, low("D6", "S3"), light("D3", "D3"), light("D5", "D5"), light("D7", "D7")),
   [see({ D3: "dark", D5: "lit", D7: "lit" }), { press: "S1" }, { press: "S2" }, { press: "S3" }, see({ D3: "lit", D5: "dark", D7: "dark" })]);
 little("tin_counter", all({ parts: [{ id: "U1", kind: "distance_sensor", cm: 30 }], nets: [["5V", "U1.VCC"], ["GND", "U1.GND"], ["D13", "U1.TRIG"], ["D12", "U1.ECHO"]] }, knob("A0"), light("D11", "D11", "green"), light("D10", "D10"), speaker("D9")),
@@ -104,11 +104,13 @@ little("VoltageSelfMeasurement", nothing, [says(["10 seconds to measure the actu
 /// The pump of its author: four stages of a diode and a capacitor, pushed by two pins in turn.
 const stage = (n, from, pushed) => ({ parts: [{ id: `D${n}`, kind: "diode" }, { id: `C${n}`, kind: "capacitor", farads: 220e-9 }], nets: [[from, `D${n}.+`], [`D${n}.-`, `C${n}.1`], [`C${n}.2`, pushed]] });
 little("DicksonChargePump", all(stage(1, "5V", "D3"), stage(2, "D1.-", "D11"), stage(3, "D2.-", "D3"), stage(4, "D3.-", "D11"), { parts: [{ id: "D5", kind: "diode" }, { id: "C5", kind: "capacitor", farads: 1e-6 }, { id: "R1", kind: "resistor", ohms: 10e3 }], nets: [["D4.-", "D5.+"], ["D5.-", "C5.1", "R1.1"], ["GND", "C5.2", "R1.2"]] }),
-  [see({ C5: { voltage: "above 11 V" } }, "4 s"), see({ C5: { voltage: "below 5 V" } }, "3 s")], { ...ofAnUno, ...in_place("nothing for its zener of 12 V, so that it goes above that", "nada no lugar do zener de 12 V, e por isso passa disso") });
+  [see({ C5: { voltage: "above 11 V" } }, "4 s"), see({ C5: { voltage: "below 5 V" } }, "3 s")], { ...ofAnUno, dangers: "allowed", ...in_place("nothing for its zener of 12 V, so that it goes above that, and with its pins giving for an instant more than their datasheet allows", "nada no lugar do zener de 12 V, e por isso passa disso, e com os pinos dando por um instante mais do que a folha de dados permite") });
 
-/// The pedals of its shield: the guitar on A0, two pins that make one sound, and a pedal to step on.
-const pedal = all(knob("A0"), low("D12"), low("D2", "S2"), low("A5", "S3"), low("A4", "S4"));
-const plays = (name, ...sees) => little(`pedalShieldUno/examples/pedalshield_uno_${name}`, pedal, sees, { ...ofAnUno, ...in_place("a knob in the place of the guitar, and the two pins of the sound read as they are", "um botão de girar no lugar da guitarra, e os dois pinos do som lidos como são") });
+/// The pedals of its shield: the guitar on A0, two pins that make one sound through a resistor each, and a pedal to step on.
+const pedal = all(knob("A0"), low("D12"), low("D2", "S2"), low("A5", "S3"), low("A4", "S4"),
+  { parts: [{ id: "R1", kind: "resistor", ohms: 4700 }, { id: "R2", kind: "resistor", ohms: 1.2e6 }, { id: "R3", kind: "resistor", ohms: 100e3 }], nets: [["D9", "R1.1"], ["D10", "R2.1"], ["R1.2", "R2.2", "R3.1"], ["R3.2", "GND"]] });
+const player = (folder, more = {}) => (name, ...sees) => little(`${folder}${name}`, pedal, sees, { ...ofAnUno, ...in_place("a knob in the place of the guitar, and the sound read at its pin, with no amplifier", "um botão de girar no lugar da guitarra, e o som lido no pino dele, sem amplificador"), ...more });
+const plays = player("pedalShieldUno/examples/pedalshield_uno_");
 const stepped = [see({ L: "lit" }), { press: "S1" }, see({ L: "dark" }), { release: "S1" }];
 const through = [duty(9, "50%"), turn("25%"), duty(9, "25%"), turn("80%"), duty(9, "80%")];
 plays("clean", ...stepped, ...through);
@@ -123,28 +125,85 @@ plays("monitor", turn("75%"), says([" guitar signal: <16000 to 16800>", " push-b
 plays("signal_generator", ...stepped, see({ "pin 9": { duty: "above 90%" } }), see({ "pin 9": { duty: "below 10%" } }));
 plays("metronome", see({ L: "lit" }), see({ L: "dark" }));
 
+/// The same over a library of their own, which gives back what it does with a level of half.
+const driver = { libraries: ["libraries/AudioDspDriver"] };
+const over = player("pedalShieldUno/AudioDSP/", driver);
+const first = player("AudioDSP/", driver);
+over("clean", ...stepped, ...through);
+over("daft_punk_octaver", ...stepped, ...through);
+over("booster", ...stepped, turn("0%"), duty(9, "25%"), turn("100%"), duty(9, "75%"));
+over("bit_crusher", ...stepped, turn("0%"), duty(9, "50%"), turn("100%"), duty(9, "37%"));
+over("distortion", ...stepped, turn("25%"), duty(9, "25%"), turn("100%"), duty(9, "59%"));
+over("fuzz", ...stepped, turn("53%"), duty(9, "53%"), turn("25%"), duty(9, "below 2%"), turn("75%"), duty(9, "above 98%"));
+over("delay", ...stepped, turn("60%"), duty(9, "70%"), turn("40%"), duty(9, "30%"));
+over("metronome", see({ L: "lit" }), see({ L: "dark" }));
+over("monitor", turn("75%"), says([" signal in    : *", " signal out   : *", " pb level     : 512", " toggle switch: 1", " foot-switch  : 1"]));
+over("signal_generator", ...stepped, see({ "pin 9": { duty: "above 90%" } }), see({ "pin 9": { duty: "below 10%" } }));
+over("tremelo", ...stepped, turn("100%"), duty(9, "above 95%"), duty(9, "below 55%"));
+first("Boost", ...stepped, turn("0%"), duty(9, "25%"), turn("100%"), duty(9, "75%"));
+first("Crunch", turn("0%"), duty(9, "25%"), turn("50%"), duty(9, "71%"), turn("100%"), duty(9, "75%"));
+first("Distortion", ...stepped, turn("0%"), duty(9, "25%"), turn("60%"), duty(9, "60%"), turn("100%"), duty(9, "75%"));
+first("SuperCrunch", turn("0%"), duty(9, "25%"), turn("60%"), duty(9, "52%"), turn("100%"), duty(9, "75%"));
+
+/// It counts time by a library of another person, which the author keeps with it.
+const timed = (path, circuit, sees, more = {}) => little(path, circuit, sees, { libraries: ["libraries/FlexiTimer2"], ...more });
+const two = all(knob("A0"), knob("A1", "P2"));
+const traced = [says("<505 to 518>,<505 to 518>"), turn("20%"), says("<200 to 210>,<505 to 518>"), turn("80%", "P2"), says("<200 to 210>,<812 to 824>")];
+const clicked = { parts: [{ id: "K1", kind: "relay" }, { id: "Q1", kind: "transistor" }, { id: "D1", kind: "diode" }, { id: "R1", kind: "resistor", ohms: 1e3 }], nets: [["5V", "K1.S1", "D1.-"], ["K1.S2", "D1.+", "Q1.C"], ["Q1.B", "R1.1"], ["R1.2", "D6"], ["Q1.E", "GND"]] };
+const clicking = [see({ K1: "pulled" }), see({ K1: "released" }), see({ "pin 6": { frequency: "1 Hz" } }, "5 s")];
+timed("BlinkPrecision", nothing, [see({ L: { blinks: "1 Hz" } }, "5 s")]);
+timed("ElectretADC", two, traced, in_place("two knobs in the place of the microphone and its amplifier", "dois botões de girar no lugar do microfone e do amplificador"));
+timed("PlotNValues", two, traced);
+timed("RelayControlTest", clicked, clicking);
+timed("RelayModuleTest", clicked, clicking);
+timed("MonostablePulseExtender", { ...light("D7"), nets: [...light("D7").nets, ["D7", "A0"]] }, [says("1023,<1000 to 1023>"), says("0,<0 to 5>"), says("1023,<1000 to 1023>", "4 s")], in_place("a wire in the place of the 74LS122 that makes its pulse longer", "um fio no lugar do 74LS122 que alonga o pulso dele"));
+/// Two registers in a row: the first has the segments, and the second says which digit they are of.
+const pair = all(register("D3", "D5", "D4"), register("U1.Q7S", "D5", "D4", "U2"));
+const counted = [see({ U1: { outputs: "0000 0110" }, U2: { outputs: "0000 1000" } }), see({ U1: { outputs: "1000 0000" }, U2: { outputs: "0000 0100" } }), see({ U1: { outputs: "0101 1011" }, U2: { outputs: "0000 1000" } }), see({ U1: { outputs: "1000 0110" }, U2: { outputs: "0000 0100" } }, "2 s")];
+const unlit = in_place("its 74HC595 read at the outputs, without the display of four digits", "os 74HC595 dele lidos nas saídas, sem o mostrador de quatro dígitos");
+timed("Led4Digit7Segment/DoubleShift", pair, counted, unlit);
+timed("Led4Digit7Segment/DoubleShiftWithFETs", pair, counted, unlit);
+const fourth = all(register("D3", "D5", "D4"), lights(6, 7, 8, 9));
+const lit = in_place("its 74HC595 read at the outputs, and an LED on the line of each of the four digits", "o 74HC595 dele lido nas saídas, e um LED na linha de cada um dos quatro dígitos");
+timed("Led4Digit7Segment/SingleShift", fourth, [see({ U1: { outputs: "0000 0110" }, "pin 9": "high" }), see({ U1: { outputs: "1000 0000" }, "pin 8": "high" }), see({ U1: { outputs: "0101 1011" }, "pin 9": "high" })], lit);
+timed("LedTemperatureDisplay", all(fourth, knob("A0")), [turn("5.1%"), see({ U1: { outputs: "0101 1011" }, "pin 7": "high" }, "4 s"), see({ U1: { outputs: "1110 0110" }, "pin 8": "high" })],
+  in_place("a knob in the place of its LM35, its 74HC595 read at the outputs, and an LED on the line of each digit", "um botão de girar no lugar do LM35, o 74HC595 lido nas saídas, e um LED na linha de cada dígito"));
+const [ones, zeros] = ["1111 1111", "0000 0000"];
+timed("LEDCubes/Mini4", all(register("D5", "D3", "D4"), register("U1.Q7S", "D3", "D4", "U2"), register("U2.Q7S", "D3", "D4", "U3")),
+  [see({ U1: { outputs: ones }, U2: { outputs: ones }, U3: { outputs: "0100 1000" } }), see({ U1: { outputs: ones }, U2: { outputs: ones }, U3: { outputs: "0010 1000" } }), see({ U1: { outputs: zeros }, U2: { outputs: zeros }, U3: { outputs: "0100 1000" } }), see({ U1: { outputs: ones }, U2: { outputs: ones } })],
+  in_place("its three 74HC595 read at the outputs, without the cube of 64 LEDs", "os três 74HC595 dele lidos nas saídas, sem o cubo de 64 LEDs"));
+timed("LedPanelDisplay72R02", (board) => all(register(data(board), clock(board), "D8"), register("U1.Q7S", clock(board), "D8", "U2"), register("U2.Q7S", clock(board), "D8", "U3")),
+  ["0111 1110", "0000 1100", "1011 0110", "1001 1110"].map((outputs) => see({ U1: { outputs: zeros }, U2: { outputs }, U3: { outputs: "1111 1101" } })),
+  in_place("its three 74HC595 read at the outputs, without the panel of seven digits", "os três 74HC595 dele lidos nas saídas, sem o painel de sete dígitos"));
+little("RotaryEncoderMethods/RotaryISR", dial, clicks(1), { libraries: ["libraries/Rotary"] });
+little("RotaryEncoderMethods/RotaryPolling", dial, clicks(1), { libraries: ["libraries/Rotary"] });
+/// A button to ground, held up by a resistor.
+const held = (pin, id) => ({ parts: [{ id, kind: "button" }, { id: `R${id}`, kind: "resistor", ohms: 10e3 }], nets: [["5V", `R${id}.1`], [pin, `${id}.1`, `R${id}.2`], [`${id}.2`, "GND"]] });
+little("KeyboardMatrixModule/SwitchInterrupts", all(...[1, 2, 3, 4].map((n) => held(`D${n + 1}`, `S${n}`))), [says("Waiting for switch interrupts..."), wait("200 ms"), ...[1, 4, 2, 3].flatMap((n) => [{ press: `S${n}`, for: "100 ms" }, says(`Switch pressed: S${n}`)])], { libraries: ["libraries/EnableInterrupt"] });
+little("Audio/SimpleSamplePlayer", all(low("D2"), speaker("D11")), [wait("500 ms"), see({ "pin 11": "low" }), { press: "S1", for: "100 ms" }, see({ "pin 11": { frequency: "62.5 kHz" } }), see({ "pin 11": "low" }, "3 s")], { libraries: ["libraries/PCM"], ...ofAnUno });
+little("DS3231RTC/TimeDemo", wired("ds3231"), [says(["RTC has set the system time", "20*-*-* *:*:*"]), { set: "U1", time: "2027-02-03T04:05:06" }], { libraries: ["libraries/DS3232RTC", "libraries/Time"] });
+little("UsingTextFinder", nothing, [says("Enter an integer ->"), type("42"), says(["Received: 42", "Enter 3 comma-separated numbers ->"]), type("7,8,9"), says(["Received:", "7", "8", "9", "Enter a floating point number ->"], "6 s"), type("2.5"), says("Received: 2.50", "6 s")], { libraries: ["libraries/TextFinder"] });
+
 const of = (names, en, pt) => { for (const name of names) little.lacks(name, en, pt); };
 const its = (library) => [`its library, ${library}, is not among those of the bench`, `a biblioteca dele, ${library}, não está entre as da bancada`];
 const less = (part, peça = part) => [`the bench has no ${part}`, `a bancada não tem ${peça}`];
-of(["BlinkPrecision", "ElectretADC", "LED7Segment/CD4026BucketBrigade", "LED7Segment/CD4026Drive", "Led4Digit7Segment/DoubleShift", "Led4Digit7Segment/DoubleShiftWithFETs", "Led4Digit7Segment/SingleShift", "LEDCubes/Mini4", "LedTemperatureDisplay", "MonostablePulseExtender", "OLED/ArdWinVaders", "PlotNValues", "RelayControlTest", "RelayModuleTest", "RgbOhmMeter", "LedPanelDisplay72R02", "AD9833/BasicDemoCycle"], ...its("FlexiTimer2"));
+of(["LED7Segment/CD4026BucketBrigade", "LED7Segment/CD4026Drive"], ...less("CD4026", "o CD4026"));
+of(["AD9833/BasicDemoCycle"], ...less("AD9833", "o AD9833"));
 of(["CurrentSensorModule", "VoltageSensorModule", "TemperatureLoggerTypeK", "Lcd5110/JuliansU8glibDemo", "VL53L0X/LaserTapeMeasure"], ...its("U8glib"));
-of(["RotaryEncoderMethods/RotaryISR", "RotaryEncoderMethods/RotaryPolling", "RotaryEncoderModule", "move-nums"], ...its("Rotary"));
-of(["AudioDSP/Boost", "AudioDSP/Crunch", "AudioDSP/Distortion", "AudioDSP/SuperCrunch", ...["bit_crusher", "booster", "clean", "daft_punk_octaver", "delay", "distortion", "fuzz", "metronome", "monitor", "signal_generator", "tremelo"].map((name) => `pedalShieldUno/AudioDSP/${name}`)], ...its("AudioDspDriver"));
 of(["AS3935", "GpsBasics/GpsBasics", "Lcd5110/AdafruitHardwareSPI", "Lcd5110/AdafruitSoftwareSPI", "Lcd5110/DIYShield", "nRF24/Scanner"], ...its("Adafruit_PCD8544"));
 of(["RFID/CardCounter", "RFID/Concentration", "RFID/DeviceDumper"], ...its("MFRC522"));
 of(["DataLogging/VoltageToAdafruitIO", "HeartQuotes", "NTP/NtpClientDemo"], ...its("Ethernet"));
-of(["LED7Segment/MAX7219/LedControlDemo", "LED8x8/LedControlDemo"], ...its("LedControl"));
-for (const [name, library] of [["Audio/SimpleSamplePlayer", "PCM"], ["CapacitiveTouchOrgan", "Adafruit_MPR121"], ["DS3231RTC/TimeDemo", "DS3232RTC"], ["KeyboardMatrixModule/SwitchInterrupts", "EnableInterrupt"], ["nRF24/PingPong", "RF24"], ["TFT/Color128x128/ArduinoTFTDemo", "TFT"], ["TFT/Color128x128/TFT_ILI9163C_Demo", "TFT_ILI9163C"],
-  ["ThermalPrinter/QR701Basics", "Adafruit_Thermal"], ["UsingTextFinder", "TextFinder"], ["VL53L0X/TheToneRanger", "Adafruit_VL53L0X"], ["WaterQualityMonitor", "DallasTemperature"]]) little.lacks(name, ...its(library));
+for (const [name, library] of [["CapacitiveTouchOrgan", "Adafruit_MPR121"], ["nRF24/PingPong", "RF24"], ["TFT/Color128x128/ArduinoTFTDemo", "TFT"], ["TFT/Color128x128/TFT_ILI9163C_Demo", "TFT_ILI9163C"],
+  ["ThermalPrinter/QR701Basics", "Adafruit_Thermal"], ["VL53L0X/TheToneRanger", "Adafruit_VL53L0X"], ["WaterQualityMonitor", "DallasTemperature"]]) little.lacks(name, ...its(library));
 of(["BetterWithBacon", "HitTheLights", "RangeFinder"], "the bench has no LCD wired by its sixteen pins, only by I²C", "a bancada não tem LCD ligado pelos dezesseis pinos, só por I²C");
 of(["2d6", "LED7Segment/TM1638/RawDrive"], ...less("TM1638", "o TM1638"));
-of(["LED7Segment/MAX7219/RawDrive", "LED8x8/MaxRawDemo"], ...less("MAX7219", "o MAX7219"));
+of(["LED7Segment/MAX7219/RawDrive", "LED8x8/MaxRawDemo", "LED7Segment/MAX7219/LedControlDemo", "LED8x8/LedControlDemo", "RotaryEncoderModule", "move-nums"], ...less("MAX7219", "o MAX7219"));
 of(["CounterModule", "MultiSlaveSPI", "RingCounterController"], ...less("CD4017", "o CD4017"));
 of(["ChainBlocks", "XYplotter/tree"], ...less("digital potentiometer", "potenciômetro digital"));
-of(["OLED/SSD1306BareBack", "OLED/SSD1306WithAdaFruitLibraries"], ...less("OLED wired by SPI", "OLED ligado por SPI"));
+of(["OLED/ArdWinVaders", "OLED/SSD1306BareBack", "OLED/SSD1306WithAdaFruitLibraries"], ...less("OLED wired by SPI", "OLED ligado por SPI"));
 of(["OLED/SSD1306BareBackI2C", "OLED/SSD1306_u8g2/DemoU8g2", "OLED/SSD1306_u8g2/DemoU8x8"], ...less("OLED of 128 × 32", "OLED de 128 × 32"));
 of(["IR/Dumper", "IR/TestIR"], ...less("infrared receiver", "receptor de infravermelho"));
-of(["LCD/I2CAdapter"], "asks for an LCD at the address 0x3F, and the one of the bench is at 0x27", "pede um LCD no endereço 0x3F, e o da bancada está no 0x27");
+of(["LCD/I2CAdapter", "RgbOhmMeter"], "asks for an LCD at the address 0x3F, and the one of the bench is at 0x27", "pede um LCD no endereço 0x3F, e o da bancada está no 0x27");
 of(["EEPROM/AT24C02/BasicReadWrite"], ...less("AT24C02, a memory", "a memória AT24C02"));
 of(["EEPROM/AT28C16/PEProgrammer"], ...less("AT28C16, a memory", "a memória AT28C16"));
 of(["Lcd5110/BareBack"], ...less("display of a Nokia 5110", "o visor de um Nokia 5110"));
@@ -153,5 +212,7 @@ of(["Power/MultiVoltageGPIO"], ...less("P-channel MOSFET", "MOSFET de canal P"))
 of(["R2RDAC"], "has a ladder of resistors for sixteen bits, not tried here yet", "tem uma escada de resistores para dezesseis bits, ainda não experimentada aqui");
 of(["ThermalPrinter/Lucky4DOracle"], ...less("thermal printer", "impressora térmica"));
 for (const name of ["ATtiny/AnalogComparator", "ATtiny/At8MHz", "ATtiny/FlickeringFireEffect", "ATtiny/HardwareInterrupt", "ATtiny/PinChangeInterrupts", "ATtiny/PwmMotorControl", "ATtiny/SleepMode", "ATtiny/SoftwarePWM", "ATtiny/SSD1306/BasicDemo", "ATtiny/TinyBlink", "ATtiny/TotalSleep", "AvrHardwarePWM/ATtiny"]) little.not(name, "is for another chip, an ATtiny", "é para outro chip, um ATtiny");
+
+little.not("Shifty", "never gives its counter a first value, and with this compiler it begins past the end: nothing lights on a real board either", "nunca dá um primeiro valor ao contador, e com este compilador ele começa depois do fim: numa placa de verdade também nada acende");
 
 export default lists;

@@ -35,18 +35,26 @@ const isBlank = process.argv.includes("--blank");
 const wanted = new RegExp(given("only") ?? "");
 
 /// The repository of a list at its commit, and nothing of it is run here.
-const fetched = async ({ id, address, commit }) => {
+const fetched = async ({ id, address, commit }, libraries) => {
   const folder = join(out, "from", id);
   const git = (...args) => execFileSync("git", ["-C", folder, "-c", "core.hooksPath=/dev/null", ...args],
     { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } }).trim();
   await mkdir(folder, { recursive: true });
   const has = () => { try { return git("rev-parse", "--show-toplevel") === folder && git("rev-parse", "HEAD") === commit; } catch { return false; } };
   if (!has()) {
+    await rm(folder, { recursive: true, force: true });
+    await mkdir(folder, { recursive: true });
+    // Only what is compiled: one of them has 2 GB of pictures beside it.
     git("init", "-q");
-    git("fetch", "-q", "--depth", "1", address, commit);
+    git("remote", "add", "origin", address);
+    git("sparse-checkout", "set", "--no-cone", ".gitmodules", ...["ino", "pde", "h", "hpp", "c", "cpp"].map((end) => `*.${end}`));
+    git("fetch", "-q", "--depth", "1", "--filter=blob:none", "origin", commit);
     git("checkout", "-q", "--force", "FETCH_HEAD");
   }
   if (!has()) throw new Error(`${address} is not at ${commit}`);
+  // A library of another author is at the commit that this one keeps it at.
+  const others = libraries.filter((path) => git("ls-tree", "HEAD", path).startsWith("160000"));
+  if (others.length) git("submodule", "--quiet", "update", "--init", "--depth", "1", "--", ...others);
   return folder;
 };
 
@@ -92,11 +100,13 @@ const tried = async (tools, one, board, sources, from) => {
   await mkdir(folder, { recursive: true });
   const path = join(folder, `${name}.json`);
   const { parts, nets, generators } = typeof one.circuit === "function" ? one.circuit(board) : one.circuit;
-  // The other tabs of a sketch go after it, as docs/program-files.md says.
-  const beside = (await readdir(dirname(file))).filter((other) => /\.(ino|h|hpp|c|cpp)$/.test(other) && other !== basename(file)).sort();
+  // The other tabs of a sketch go after it, as docs/program-files.md says, and
+  // so do the files of a library its author keeps with it and the bench has not.
+  const tabs = async (folder) => (await readdir(folder)).filter((other) => /\.(ino|h|hpp|c|cpp)$/.test(other)).sort().map((other) => join(folder, other));
+  const beside = (await Promise.all([dirname(file), ...(one.libraries ?? []).map((name) => join(sources, name))].map(tabs))).flat().filter((other) => other !== file);
   const code = async () => {
-    const [main, ...others] = await Promise.all([file, ...beside.map((other) => join(dirname(file), other))].map((one) => readFile(one, "utf8")));
-    return [main, ...others.map((body, n) => `//// file: ${beside[n]}\n${body}`)].join("\n");
+    const [main, ...others] = await Promise.all([file, ...beside].map((one) => readFile(one, "utf8")));
+    return [main, ...others.map((body, n) => `//// file: ${basename(beside[n])}\n${body}`)].join("\n");
   };
   try {
     const asked = { path, name, board, parts, nets, code: isBlank ? BLANK : await code() };
@@ -108,7 +118,7 @@ const tried = async (tools, one, board, sources, from) => {
     if (generators) await tools.call("drive", { path, generators });
     // A scenario is YAML, which JSON is too.
     await mkdir(join(folder, "tests"));
-    await writeFile(join(folder, "tests", `${name}.yaml`), JSON.stringify({ name, steps: typeof one.sees === "function" ? one.sees(board) : one.sees }));
+    await writeFile(join(folder, "tests", `${name}.yaml`), JSON.stringify({ name, ...(one.dangers && { dangers: one.dangers }), steps: typeof one.sees === "function" ? one.sees(board) : one.sees }));
     const { status, stdout, stderr } = spawnSync(program, ["test", path, "--no-build"], { encoding: "utf8" });
     return status === 0 && /^1 passed, 0 failed/m.test(stdout) ? null : stdout + stderr;
   } catch (error) {
@@ -126,7 +136,7 @@ const rows = [];
 let wrong = 0;
 let blanks = 0;
 for (const { programs, ...from } of lists) {
-  const sources = await fetched(from);
+  const sources = await fetched(from, [...new Set(programs.flatMap(({ libraries = [] }) => libraries))]);
   for (const one of programs) {
     if (!wanted.test(one.path)) continue;
     const row = { ...one, from, on: {} };
