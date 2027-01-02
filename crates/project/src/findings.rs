@@ -892,7 +892,7 @@ impl Search<'_> {
         for &(pin, most) in &facts.volts {
             let on = self.wiring.pins.iter().find(|(at, _)| *at == pin);
             let parts = on.map_or(Vec::new(), |(_, net)| self.wiring.parts_on(*net));
-            let limit = PIN_VOLTS;
+            let limit = self.wiring.project.board.chip().stands();
             let trouble = Trouble::TooManyVolts { most, limit };
             self.add(Severity::Breaks, trouble, parts, vec![pin]);
         }
