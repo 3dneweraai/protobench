@@ -233,6 +233,15 @@ impl Board {
         self.package().program.flash
     }
 
+    /// How many bytes the file of a program for it can be. That of a chip with
+    /// its flash beside it is all of that flash, with what starts the program.
+    pub fn largest(self) -> usize {
+        match self.chip() {
+            Chip::Avr(_) => self.flash(),
+            chip @ Chip::Esp32c3 => chip.flash() as usize,
+        }
+    }
+
     /// Whether it is the one a project is on when it says none.
     #[allow(clippy::trivially_copy_pass_by_ref)] // `serde` asks for it so.
     pub fn is_usual(&self) -> bool {
@@ -386,8 +395,8 @@ impl Board {
         last.copied().unwrap_or(Terminal::Analog(0))
     }
 
-    /// How fast its crystal goes.
-    pub(crate) fn clock(self) -> Hertz {
+    /// How many steps its chip does in a second.
+    pub fn clock(self) -> Hertz {
         // It is read as above 0.
         let clock = std::num::NonZeroU64::new(self.package().clock);
         Hertz(clock.unwrap_or(std::num::NonZeroU64::MIN))

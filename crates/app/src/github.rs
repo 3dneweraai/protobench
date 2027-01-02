@@ -242,6 +242,16 @@ pub(crate) fn design(project: &Project) -> Project {
     project
 }
 
+/// What a project that tries a library still being written calls it: the one
+/// in the folder that the project is in.
+pub(crate) const THIS: &str = "this/library";
+
+/// Whether it has parts of a library that is only on this computer. Nobody
+/// else could open it, so it goes nowhere, not even when that is asked for.
+pub(crate) fn is_trial(project: &Project) -> bool {
+    project.libraries.iter().any(|pin| pin.from == THIS)
+}
+
 /// The design with no name on it.
 fn bare(project: &Project) -> Project {
     let mut project = design(project);
@@ -695,7 +705,7 @@ impl Github {
         }
         match (&self.job, &self.failed, self.owed.is_some(), at) {
             (Some(Job::Publish(..)), ..) => Standing::Sending,
-            _ if project.apart => Standing::Apart,
+            _ if project.apart || is_trial(project) => Standing::Apart,
             (_, Some(problem), true, _) => Standing::Failed(problem.clone()),
             (_, _, true, _) => Standing::Owed,
             (_, _, false, Some(at)) if theirs.is_none() => Standing::Kept(at),
@@ -848,7 +858,8 @@ impl Github {
             self.chosen = None;
         }
         let is_chosen = self.chosen.is_some();
-        let is_kept = !project.apart && (is_chosen || is_own(project, &self.ran));
+        let goes = !project.apart && !is_trial(project);
+        let is_kept = goes && (is_chosen || is_own(project, &self.ran));
         if is_kept && (is_chosen || there != Some(design(project)) || rebuilt) {
             self.owed.get_or_insert(now);
         } else {
@@ -2191,6 +2202,25 @@ mod tests {
         // The name it was given there is its owner's: it is not taken back.
         assert_eq!(world.driver.rename, None);
         assert_eq!(world.troubles().len(), 0);
+    }
+
+    #[test]
+    fn what_tries_a_library_still_being_written_never_leaves_the_computer() {
+        let mut world = World::connected();
+        world.bench.project.libraries = vec![protobench_project::Pin {
+            from: THIS.to_owned(),
+            version: None,
+            commit: "0".repeat(40),
+            sha256: "0".repeat(64),
+        }];
+        world.build();
+        world.pass(QUIET + 4.0);
+        assert_eq!(world.repositories(), [""; 0]);
+        assert_eq!(world.standing(), Standing::Apart);
+        let (project, now) = (world.bench.project.clone(), world.now);
+        world.driver.keep_it(&project, now);
+        world.pass(QUIET + 4.0);
+        assert_eq!(world.repositories(), [""; 0]);
     }
 
     #[test]
