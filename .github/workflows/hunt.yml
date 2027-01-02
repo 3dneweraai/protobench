@@ -20,7 +20,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
-        with: { repository: 3dneweraai/protobench-parts, ref: claude/op-amps }
+        with: { repository: 3dneweraai/protobench-parts, ref: claude/inductor }
       - run: rustup toolchain install
       - run: |
           python3 - <<'P'
@@ -33,11 +33,12 @@ jobs:
           ./pack.sh pack 2>&1 | tail -3
           cargo test --release --locked -p behaviour --test on_a_board --test analog -- --nocapture 2>&1 | grep -vE "Compiling|Download" | cut -c1-500
   told:
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-        with: { repository: 3dneweraai/protobench-parts, ref: claude/op-amps }
+        with: { repository: 3dneweraai/protobench-parts, ref: claude/inductor }
       - run: rustup toolchain install
       - run: |
           python3 - <<'P'
@@ -51,7 +52,6 @@ jobs:
           for p in parts/*/; do [[ $p == parts/ne555/ ]] || rm -rf $p/tests; done
           timeout 400 cargo test --release --locked -p behaviour --test on_a_board -- --nocapture 2>&1 | grep -vE "Compiling|Download" | cut -c1-1500 | head -6000
   benches:
-    if: false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
