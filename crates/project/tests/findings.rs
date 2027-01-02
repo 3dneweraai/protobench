@@ -51,6 +51,29 @@ fn light(resistance: f64) -> Project {
 }
 
 #[test]
+fn a_leg_on_an_output_of_its_own_part_is_not_loose() {
+    let register = |more: &[[&'static str; 2]]| {
+        let wires = [
+            ["5V", "U1.VCC"],
+            ["U1.VCC", "U1.MR"],
+            ["GND", "U1.GND"],
+            ["U1.GND", "U1.OE"],
+            ["D11", "U1.SHCP"],
+            ["D12", "U1.STCP"],
+        ];
+        table(
+            &[("U1", Kind::ours("shift_register"))],
+            &[&wires, more].concat(),
+        )
+    };
+    // What comes out goes in again, round and round.
+    is_right(&register(&[["U1.Q7S", "U1.DS"]]), None);
+    // With nothing on it, it is.
+    let found = only(&register(&[]), None);
+    assert_eq!(found.trouble, Trouble::LooseLegs { legs: 1 << 13 });
+}
+
+#[test]
 fn five_volts_on_ground_is_a_short_by_the_wires_that_make_it() {
     let project = table(
         &[],
