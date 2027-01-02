@@ -114,6 +114,15 @@ impl AnyAvr {
         }
     }
 
+    /// As [`Atmega328p::fused_for`].
+    ///
+    /// # Panics
+    ///
+    /// When no fuse of the chip says so many.
+    pub fn fused_for(&mut self, bytes: usize) {
+        either!(self, chip => chip.fused_for(bytes));
+    }
+
     /// How many bytes of flash it has.
     pub fn flash_size(&self) -> u32 {
         match self {

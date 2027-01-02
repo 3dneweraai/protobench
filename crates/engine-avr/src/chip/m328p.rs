@@ -38,6 +38,7 @@ const OWN: &[Register] = &[
 impl Chip for M328p {
     const NAME: &'static str = "atmega328p";
     const BOARD: &'static str = "an Uno";
+    const SIGNATURE: [u8; 3] = [0x1e, 0x95, 0x0f];
 
     const FLASH: usize = 16 * 1024;
     type Address = u16;

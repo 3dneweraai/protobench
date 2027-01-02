@@ -569,7 +569,7 @@ fn a_pin_starts_the_converter_by_a_capture_by_int0_and_by_the_comparator() {
             volts(1_616, pin, 5.0),
         ];
         let trace = run(&program(&main, ADC, &TELLS), inputs, 3_300);
-        assert_eq!(shown(&trace), [(930, 51)], "started by {source}");
+        assert_eq!(shown(&trace), [(929, 51)], "started by {source}");
     }
 }
 

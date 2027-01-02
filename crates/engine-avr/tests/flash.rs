@@ -193,6 +193,42 @@ fn spm_out_of_the_boot_section_stops_the_run() {
     );
 }
 
+/// Reads what is not in the flash, with what `SPMCSR` asks for and Z, and shows
+/// it on port D.
+fn aside(what: u16, z: u16) -> Vec<u16> {
+    words![
+        ldi(16, 0xff),
+        out(DDRD, 16),
+        point(z),
+        ldi(17, what),
+        out(SPMCSR, 17),
+        0x9114_u16, // lpm r17, Z
+        out(PORTD, 17),
+        rjmp(-1),
+    ]
+}
+
+#[test]
+fn a_program_reads_what_its_chip_is_and_how_it_is_fused() {
+    let read = |mut chip: Atmega328p| {
+        run(&mut chip, 100).unwrap();
+        chip.data(0x2b).unwrap()
+    };
+    let signature = [0, 2, 4].map(|z| read(uno(&aside(0x21, z))));
+    assert_eq!(signature, [0x1e, 0x95, 0x0f]);
+    // Low, the lock bits, extended and high, as an Uno comes.
+    let fuses = [0, 1, 2, 3].map(|z| read(uno(&aside(0x09, z))));
+    assert_eq!(fuses, [0xff, 0xcf, 0xfd, 0xde]);
+    // A Nano leaves more for its bootloader.
+    let mut nano = uno(&aside(0x09, 3));
+    nano.fused_for(2_048);
+    assert_eq!(read(nano), 0xda);
+    // And past the three cycles it reads the flash.
+    let mut late = aside(0x09, 0);
+    late.splice(6..6, [NOP; 4]);
+    assert_eq!(read(uno(&late)), 0x0f);
+}
+
 /// Shows `MCUSR` on port D, and leaves it as it is.
 fn why() -> Vec<u16> {
     words![

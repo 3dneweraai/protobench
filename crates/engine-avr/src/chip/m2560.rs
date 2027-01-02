@@ -64,6 +64,7 @@ const fn side(letter: char, pins: u8) -> Side {
 impl Chip for M2560 {
     const NAME: &'static str = "atmega2560";
     const BOARD: &'static str = "a Mega 2560";
+    const SIGNATURE: [u8; 3] = [0x1e, 0x98, 0x01];
 
     const FLASH: usize = 128 * 1024;
     type Address = u32;
