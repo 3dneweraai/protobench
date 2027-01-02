@@ -1518,7 +1518,7 @@ mod tests {
         write(&mut harness, "10k");
         assert_eq!(harness.state().query, "10k");
         // The resistor of that value first, then what else comes in it.
-        assert_eq!(names(&harness).len(), 3);
+        assert_eq!(names(&harness).len(), library::find("10k").len());
         assert_eq!(names(&harness)[0], "Resistor 10 kΩ");
         assert_eq!(harness.state().shelf.cursor, Some(0));
         picture(&mut harness, "parts-value.png");
@@ -1652,7 +1652,9 @@ mod tests {
             // Something looked for is looked for everywhere.
             harness.state_mut().query = "led".to_owned();
             harness.run_steps(3);
-            assert_eq!(names(&harness).len(), 4);
+            let found = names(&harness);
+            assert_eq!(found.len(), library::find("led").len());
+            assert!(found.contains(&library::title(Kind::ours("oled"))));
         }
         store::save_parts(&Kept::default());
     }

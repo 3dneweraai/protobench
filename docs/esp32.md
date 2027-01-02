@@ -17,6 +17,8 @@ sold by many makers. A project on it says `"board": "esp32c3_supermini"`. What
 is of the real one and not of an Uno:
 
 - Its pins are at 3.3 V, and its light, blue, is lit while pin 8 is **low**.
+- A pin of it stands 3.6 V, by the data sheet. One that gets the 5 V of a part is
+  told as what burns it, with what to put between them.
 - The USB goes to the chip itself. What a program prints with `Serial` goes by
   the cable and is on no pin: 20 and 21 are `Serial0`, which is free.
 - A pin is called by its number: `D8` is GPIO8. Pins 0 to 4 measure a voltage.
@@ -34,7 +36,72 @@ with the name ending in `.merged.bin`, and that is what is dropped on the window
 Beside a project it is kept as Intel HEX, as every program is, and a file with
 the program alone is refused. What only looks inside an AVR is not there on this
 board: the debugger, its steps and its marks, and what talks to a real board by
-the bootloader of an Arduino. Nothing is compiled for it here yet.
+the bootloader of an Arduino.
+
+## Compiling for it
+
+A sketch is compiled on the computer Protobench runs on, by the window, by
+`protobench test` and by an assistant alike. What does it is looked for in this
+order:
+
+1. the program named by `PROTOBENCH_ARDUINO_CLI`;
+2. `arduino-cli` on the path, when it has the core of Espressif:
+   `arduino-cli core install esp32:esp32 --additional-urls
+   https://espressif.github.io/arduino-esp32/package_esp32_index.json`;
+3. Docker, with the image `protobench-esp-tools`, or the one named by
+   `PROTOBENCH_ESP_IMAGE`. It runs with no network.
+
+`protobench doctor --fix --esp32` makes that image, from the Dockerfile that
+comes inside the program; from a checkout it is `docker build -t
+protobench-esp-tools tools/esp-tools`. It has the core 4.0.0, what an ESP32-C3
+needs of it and nothing of the other chips, and the libraries its Dockerfile
+lists, each at one version and seen to compile. It fetches about 1 GB. The
+core and the largest libraries are already compiled in it, those of the network
+among them.
+
+What the compiler leaves is the flash as the Arduino IDE exports it. Plain C,
+with its own `main()`, is compiled for an AVR only. The page and the hosted
+server have no compiler for this chip, and say so: there a program comes as a
+`.merged.bin`.
+
+`tools/esp-tools/try` is a project that goes the whole way, tried in the CI when
+the image changes or how it is asked: `protobench test tools/esp-tools/try`.
+
+## The Wi-Fi around the bench
+
+A board with a radio has an access point near it, called `Protobench` and open.
+A project that wants another says so:
+
+```json
+"network": {
+  "name": "home",
+  "password": "a good password",
+  "pages": [{"path": "/weather", "content": "{\"celsius\": 21}"}]
+}
+```
+
+It is the network the program of the sketch asks for, and a real password has no
+place in it: who opens the project reads it. Behind it there is one server, which
+has the time of day, an MQTT broker with no password on 1883, and web pages on 80.
+
+- **Every name leads to that server.** A program that asks
+  `http://api.example.com/weather` for something gets the page `/weather`, and
+  one that publishes on a broker of the Internet does it on the one of the bench.
+  Nothing leaves the computer.
+- `/echo` answers with what it was sent, and a path with no page answers 404.
+  `status` has a page answer another number.
+- A page the program serves is opened from the bench, as by a browser on the same
+  network: it goes where it is sent when that is the same program, and keeps
+  neither cookies nor what it opened before.
+- There is no HTTPS: a connection to the port 443 is refused. Neither are there
+  WebSockets on that server, nor a second station.
+- An access point that the program itself makes (`WiFi.softAP()`) has nobody to
+  join it.
+
+Networks of other names that a program looks for are kept, so that what is wrong
+with a program that never joins can be told. What is done on the network is in
+the recording of the run as any other thing a person does, so going back in it
+and doing it again bring the same.
 
 ## Running a program by hand
 

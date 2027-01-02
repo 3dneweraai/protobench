@@ -11,6 +11,7 @@ are the same but for the pins they use.
 | `first` | the same by the USB of an ESP32-C3 SuperMini, with a button: what a project on that board is tested with |
 | `parts` | PWM, converter, interrupt of a pin, I²C, SPI and a strip of lights, one at a time |
 | `connected` | joins a Wi-Fi network with a password, fetches a page over HTTP, and talks to a broker over MQTT |
+| `serving` | on an ESP32-C3 SuperMini: the same, and serves a page with buttons and a form, as most sketches with Wi-Fi do |
 
 ## To make them again
 
@@ -25,8 +26,8 @@ arduino-cli lib install "Adafruit NeoPixel@1.16.0" "PubSubClient@2.8"
 arduino-cli compile -b esp32:esp32:esp32c3 --output-dir out blink
 ```
 
-For those in `esp32`, the board is `esp32:esp32:esp32`, and for `first` it is
-`esp32:esp32:nologo_esp32c3_super_mini`.
+For those in `esp32`, the board is `esp32:esp32:esp32`, and for `first` and
+`serving` it is `esp32:esp32:nologo_esp32c3_super_mini`.
 
 The flash is `out/blink.ino.merged.bin`, without the `ff` at its end. To run one
 by hand:
@@ -53,7 +54,7 @@ program comes from the core and the libraries above, and keeps its licenses:
 | The C library | BSD | in ESP-IDF, `components/esp_libc` |
 | TLSF allocator | BSD-3-Clause | <https://github.com/espressif/tlsf> |
 | Adafruit NeoPixel 1.16.0 (`parts`) | LGPL-3.0-or-later | <https://github.com/adafruit/Adafruit_NeoPixel/tree/1.16.0> |
-| PubSubClient 2.8 (`connected`) | MIT | <https://github.com/knolleary/pubsubclient/tree/v2.8> |
+| PubSubClient 2.8 (`connected`, `serving`) | MIT | <https://github.com/knolleary/pubsubclient/tree/v2.8> |
 
 The parts under the LGPL can be changed and the program built again with the
 commands above: nothing in it is ours alone. The notices of what ESP-IDF

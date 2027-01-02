@@ -6,9 +6,10 @@ use std::{
     sync::atomic::{AtomicU32, Ordering},
 };
 
-use protobench_project::Board;
+use protobench_project::{Board, program_of_image};
+use protobench_publish::write_hex;
 
-use super::{Written, brief, compiles, plain, refused, remember};
+use super::{Kit, Written, brief, plain, refused, remember};
 use crate::{
     libraries::{There, listed},
     text::{self, Language},
@@ -30,6 +31,20 @@ const NO_ARDUINO: &str = "there is no arduino-cli on this computer to compile a 
     install arduino-cli with what a sketch needs: `arduino-cli core install \
     arduino:avr`, and the libraries it includes. PROTOBENCH_ARDUINO_CLI names another one. \
     Firmware in plain C, with main(), needs none of it.";
+
+const ONLY_SKETCHES: [&str; 2] = [
+    "For an {chip} only a sketch is compiled, and this was taken for plain C. A sketch has \
+    setup() and loop() and no main(), or includes <Arduino.h>.",
+    "Para um {chip} só se compila um sketch, e isto pareceu C puro. Um sketch tem setup() e \
+    loop() e não tem main(), ou inclui <Arduino.h>.",
+];
+
+const NO_ESPRESSIF: &str = "there is nothing on this computer to compile a sketch for an ESP32. \
+    Make the container that does it, which fetches about 1 GB: `protobench doctor --fix --esp32`, \
+    or from a checkout `docker build -t protobench-esp-tools tools/esp-tools`. Or give an \
+    arduino-cli the core of Espressif: `arduino-cli core install esp32:esp32 --additional-urls \
+    https://espressif.github.io/arduino-esp32/package_esp32_index.json`. PROTOBENCH_ARDUINO_CLI \
+    names another arduino-cli.";
 
 /// What a container made before sketches were accepted says of arduino-cli.
 const NOT_IN_IMAGE: &str = "executable file not found";
@@ -81,17 +96,30 @@ impl Written {
     }
 }
 
+/// The whole flash of an ESP32, which the steps leave of a sketch for one.
+const WHOLE_FLASH: &str = "out/sketch.ino.merged.bin";
+
+/// The program the steps left in a folder, as Intel HEX.
+fn left(folder: &Path, kit: Kit, written: Written) -> Result<String, String> {
+    let read = match kit {
+        Kit::Avr => std::fs::read_to_string(folder.join(written.hex())),
+        Kit::Espressif => std::fs::read(folder.join(WHOLE_FLASH))
+            .map(|image| write_hex(&program_of_image(&image))),
+    };
+    read.map_err(|e| e.to_string())
+}
+
 /// The libraries the arduino-cli that compiles sketches here has.
-pub(crate) fn libraries() -> Result<Vec<There>, String> {
+pub(crate) fn libraries(kit: Kit) -> Result<Vec<There>, String> {
     const LIST: [&str; 4] = ["lib", "list", "--all", "--json"];
     let tool = "arduino-cli";
     let output = with_folder(|folder| {
-        let mut asked = command(&compiler(tool)?, tool, folder)?;
+        let mut asked = command(&compiler(tool, kit)?, tool, folder)?;
         let output = asked.args(LIST).stdin(Stdio::null()).output();
         output.map_err(|e| format!("{tool}: {e}"))
     })?;
     let said = String::from_utf8_lossy(&output.stdout);
-    listed(&said).ok_or_else(|| {
+    listed(&said, kit).ok_or_else(|| {
         let error = String::from_utf8_lossy(&output.stderr);
         brief(error.trim())
     })
@@ -130,8 +158,12 @@ fn within(
     code: &str,
     language: Language,
 ) -> Result<(String, String), String> {
-    compiles(board, language)?;
     let written = Written::of(code);
+    let kit = Kit::of(board);
+    if kit == Kit::Espressif && written == Written::C {
+        let only = language.pick(ONLY_SKETCHES[0], ONLY_SKETCHES[1]);
+        return Err(only.replace("{chip}", board.chip().called()));
+    }
     let source = folder.join(written.file());
     if let Some(inside) = source.parent() {
         std::fs::create_dir_all(inside).map_err(|e| e.to_string())?;
@@ -141,7 +173,7 @@ fn within(
     for step in written.steps(board) {
         let mut words = step.split_whitespace().map(str::to_owned);
         let tool = words.next().unwrap_or_default();
-        let output = command(&compiler(&tool)?, &tool, folder)?
+        let output = command(&compiler(&tool, kit)?, &tool, folder)?
             .args(words)
             .current_dir(folder)
             .stdin(Stdio::null())
@@ -149,7 +181,7 @@ fn within(
             .map_err(|e| format!("{tool}: {e}"))?;
         said += String::from_utf8_lossy(&output.stderr).trim();
         if !output.status.success() {
-            if written == Written::Sketch && said.contains(NOT_IN_IMAGE) {
+            if written == Written::Sketch && kit == Kit::Avr && said.contains(NOT_IN_IMAGE) {
                 return Err(OLD_IMAGE.to_owned());
             }
             // How much a program takes is no error, and is told apart.
@@ -161,11 +193,11 @@ fn within(
                 &said,
                 folder,
                 language,
-                || libraries().unwrap_or_default(),
+                || libraries(kit).unwrap_or_default(),
             ));
         }
     }
-    let hex = std::fs::read_to_string(folder.join(written.hex())).map_err(|e| e.to_string())?;
+    let hex = left(folder, kit, written)?;
     if let Ok(elf) = std::fs::read(folder.join(written.elf())) {
         remember(board, code, &hex, &elf);
     }
@@ -197,11 +229,6 @@ pub(crate) fn works(program: &str, args: &[&str]) -> bool {
         .is_ok_and(|s| s.success())
 }
 
-/// The image a container of the compilers is made from.
-pub(crate) fn image() -> String {
-    std::env::var("PROTOBENCH_AVR_IMAGE").unwrap_or_else(|_| IMAGE.to_owned())
-}
-
 /// Whether a tool is the one that compiles sketches, and not one of avr-gcc.
 fn is_arduino(tool: &str) -> bool {
     tool == "arduino-cli"
@@ -209,17 +236,19 @@ fn is_arduino(tool: &str) -> bool {
 
 /// Finds the compiler a tool is of: the one that was named, the one on the
 /// path, the avr-gcc of Protobench's own, and then a container.
-pub(crate) fn compiler(tool: &str) -> Result<Compiler, String> {
+pub(crate) fn compiler(tool: &str, kit: Kit) -> Result<Compiler, String> {
     let (variable, own) = if is_arduino(tool) {
         ("PROTOBENCH_ARDUINO_CLI", None)
     } else {
         ("PROTOBENCH_AVR_GCC", crate::toolchain::kept())
     };
-    find(tool, std::env::var(variable).ok(), own, image(), works)
+    let named = std::env::var(variable).ok();
+    find(tool, kit, named, own, kit.image(), works)
 }
 
 fn find(
     tool: &str,
+    kit: Kit,
     named: Option<String>,
     own: Option<PathBuf>,
     image: String,
@@ -229,12 +258,12 @@ fn find(
         return Ok(Compiler::Named(named));
     }
     // Each says which it is in its own way.
-    let (program, version, none) = if is_arduino(tool) {
-        ("arduino-cli", "version", NO_ARDUINO)
-    } else {
-        ("avr-gcc", "--version", NO_COMPILER)
+    let (program, asks, none) = match kit {
+        Kit::Espressif => ("arduino-cli", kit.asks(), NO_ESPRESSIF),
+        Kit::Avr if is_arduino(tool) => ("arduino-cli", kit.asks(), NO_ARDUINO),
+        Kit::Avr => ("avr-gcc", &["--version"][..], NO_COMPILER),
     };
-    if works(program, &[version]) {
+    if works(program, asks) {
         return Ok(Compiler::OnPath);
     }
     if let Some(own) = own {
@@ -293,7 +322,7 @@ mod tests {
     ) -> Result<Compiler, String> {
         let image = "protobench-avr-tools".to_owned();
         let (named, own) = (named.map(str::to_owned), own.map(PathBuf::from));
-        find("avr-gcc", named, own, image, with(there))
+        find("avr-gcc", Kit::Avr, named, own, image, with(there))
     }
 
     #[test]
@@ -384,6 +413,7 @@ mod tests {
         let found = |named: Option<&str>, there| {
             find(
                 "arduino-cli",
+                Kit::Avr,
                 named.map(str::to_owned),
                 None,
                 image(),
@@ -408,7 +438,7 @@ mod tests {
             "{none}"
         );
         // And plain C is not held up by an arduino-cli.
-        let gcc = |there| find("avr-objcopy", None, None, image(), with(there));
+        let gcc = |there| find("avr-objcopy", Kit::Avr, None, None, image(), with(there));
         assert_eq!(gcc(&["avr-gcc"]), Ok(Compiler::OnPath));
         assert_eq!(
             gcc(&["arduino-cli", "docker"]),
@@ -416,5 +446,34 @@ mod tests {
         );
         let none = gcc(&["arduino-cli"]).unwrap_err();
         assert!(none.contains("no avr-gcc"), "{none}");
+    }
+
+    /// An arduino-cli with no core of Espressif compiles nothing for an ESP32.
+    #[test]
+    fn what_compiles_for_an_esp32_is_looked_for_apart() {
+        let board = Board::named("esp32c3_supermini").unwrap();
+        let kit = Kit::of(board);
+        assert_eq!(kit, Kit::Espressif);
+        let found = |has_core: bool, has_image: bool| {
+            let works = move |program: &str, args: &[&str]| match program {
+                "arduino-cli" => args == ["version"] || has_core,
+                "docker" => has_image && args.last() == Some(&"protobench-esp-tools"),
+                _ => false,
+            };
+            let image = "protobench-esp-tools".to_owned();
+            find("arduino-cli", kit, None, None, image, works)
+        };
+        assert_eq!(found(true, true), Ok(Compiler::OnPath));
+        let image = Compiler::Docker("protobench-esp-tools".to_owned());
+        assert_eq!(found(false, true), Ok(image));
+        let none = found(false, false).unwrap_err();
+        assert!(none.contains(kit.remake()) && none.contains(kit.get_core()));
+
+        let steps = Written::Sketch.steps(board);
+        assert_eq!(steps.len(), 1);
+        let begins = "arduino-cli compile --fqbn esp32:esp32:nologo_esp32c3_super_mini ";
+        assert!(steps[0].starts_with(begins), "{}", steps[0]);
+        let plain = compile(board, "int main(void) { return 0; }").unwrap_err();
+        assert!(plain.contains("only a sketch is compiled"), "{plain}");
     }
 }

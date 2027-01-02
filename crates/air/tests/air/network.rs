@@ -1,9 +1,11 @@
 //! The network and its services, on a wire.
 
-use protobench_air::{Datagram, Message, Network, NetworkSettings, OutsideEvent, Page};
+use protobench_air::{
+    Asking, Datagram, Message, Network, NetworkSettings, OutsideEvent, Page, Went,
+};
 use protobench_contracts::{Span, Time};
 
-use crate::host::{ACK, CARD, FIN, Host, Link, RST, SYN, Wire, hello, mqtt, text};
+use crate::host::{ACK, CARD, FIN, Host, Link, RST, SYN, Socket, Wire, hello, mqtt, text};
 
 const SERVER: [u8; 4] = [192, 168, 1, 2];
 
@@ -84,6 +86,83 @@ fn a_name_and_a_datagram_go_where_the_caller_says() {
     });
     assert_eq!(host.hear_datagram(5000).unwrap(), b"and back");
     assert_eq!(host.link.now(), came.at + Span::from_ms(3));
+}
+
+#[test]
+fn every_other_name_leads_where_the_caller_says() {
+    let mut host = host();
+    host.link.network().set_other_names(Some(SERVER));
+    host.link.network().set_name("here.test", Some([1; 4]));
+    assert_eq!(host.resolve("broker.example.com"), Some(SERVER));
+    assert_eq!(host.resolve("here.test"), Some([1; 4]));
+    host.link.network().set_other_names(None);
+    assert_eq!(host.resolve("broker.example.com"), None);
+}
+
+/// The program serves what the browser asks for, and says it is somewhere else
+/// the first time.
+#[test]
+fn a_page_of_the_program_is_opened() {
+    let mut host = host();
+    let now = host.link.now();
+    assert_eq!(host.link.network().open(now, Asking::page("/on")), Some(1));
+    for (path, answer) in [
+        (
+            "/on",
+            "HTTP/1.1 303 See Other\r\nLocation: /\r\nContent-Length: 0\r\n\r\n",
+        ),
+        ("/", "HTTP/1.1 200 OK\r\n\r\nit is on"),
+    ] {
+        let socket = host.taken(80);
+        let asked = String::from_utf8(host.read(socket, 1)).unwrap();
+        assert!(
+            asked.starts_with(&format!("GET {path} HTTP/1.1\r\n")),
+            "{asked}"
+        );
+        host.say(socket, answer.as_bytes());
+        host.hang_up(socket);
+        // No further: where the page sends it, it goes at once.
+        while !host.sockets[socket].ended {
+            let heard = host.hear_segment(Span::from_ms(100)).unwrap();
+            host.accept(&heard);
+        }
+    }
+    host.listen(Span::from_ms(100));
+    let opened = host.link.network().opened();
+    assert_eq!((opened.len(), opened[0].status), (2, 303));
+    assert_eq!((opened[1].went, opened[1].after), (Went::Answered, Some(1)));
+    assert_eq!(opened[1].content, b"it is on");
+}
+
+#[test]
+fn a_program_that_serves_nothing_is_told_as_that() {
+    let mut empty = Network::new(NetworkSettings::default());
+    assert_eq!(empty.open(Time::ZERO, Asking::page("/")), None);
+
+    let mut host = host();
+    let now = host.link.now();
+    host.link.network().open(now, Asking::page("/"));
+    let heard = host.hear_segment(Span::from_ms(100)).unwrap();
+    // As the program of a chip answers for a port nobody listens on.
+    host.sockets.push(Socket {
+        port: 80,
+        to: heard.from,
+        next: 0,
+        heard: heard.number.wrapping_add(1),
+        window: 0,
+        got: Vec::new(),
+        ended: false,
+        broken: false,
+    });
+    host.segment(0, RST | ACK, &[]);
+    assert_eq!(host.link.network().opened()[0].went, Went::Refused);
+
+    let now = host.link.now();
+    host.link.network().open(now, Asking::page("/"));
+    assert_eq!(host.link.network().opened()[1].went, Went::Waiting);
+    while host.hear_segment(Span::from_ms(10_000)).is_some() {}
+    assert_eq!(host.link.network().opened()[1].went, Went::Silent);
+    assert_eq!(host.link.network().connections(), 0);
 }
 
 #[test]

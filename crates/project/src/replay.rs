@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::{
-    Generator, Kind, Project,
+    Generator, Kind, OnAir, Project,
     build::{Act, Acts},
 };
 
@@ -52,6 +52,7 @@ enum Told {
     Replace(usize),
     Type(Vec<u8>),
     Generate(usize, Generator),
+    Air(OnAir),
 }
 
 impl From<&Acts> for Told {
@@ -71,6 +72,7 @@ impl From<&Acts> for Told {
             Act::Replace(part) => Self::Replace(*part),
             Act::Type(bytes) => Self::Type(bytes.to_vec()),
             Act::Generate(generator, now) => Self::Generate(*generator, (**now).clone()),
+            Act::Air(what) => Self::Air((**what).clone()),
         }
     }
 }
@@ -126,6 +128,10 @@ impl Told {
                 is.clone_from(&now);
                 (is_same && project.check().is_ok())
                     .then(|| Act::Generate(generator, now.into()))?
+            }
+            Self::Air(what) => {
+                what.check().ok()?;
+                Act::Air(what.into())
             }
         };
         Some(Acts::One(act))

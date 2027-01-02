@@ -11,6 +11,7 @@ publish.workspace = true
 
 [dependencies]
 libm.workspace = true
+protobench-air.workspace = true
 protobench-contracts.workspace = true
 protobench-core.workspace = true
 protobench-engine-avr.workspace = true

@@ -20,7 +20,7 @@ use protobench_core::BenchError;
 use protobench_engine_avr::AnyAvr;
 
 use super::Built;
-use crate::{Did, Generator, Kind};
+use crate::{Did, Generator, Kind, OnAir};
 
 /// How often the state is kept.
 const EVERY: Span = Span::from_ms(100);
@@ -55,6 +55,8 @@ pub enum Act {
     Type(Box<[u8]>),
     /// What a generator was told to play.
     Generate(usize, Arc<Generator>),
+    /// Something was done on the network around it.
+    Air(Arc<OnAir>),
 }
 
 /// Acts that came one after the other.
@@ -382,6 +384,7 @@ fn typed(act: &Act) -> usize {
     match act {
         Act::Type(bytes) => bytes.len(),
         Act::Set(_, kind) => size_of_val(&**kind),
+        Act::Air(what) => size_of::<OnAir>() + what.size(),
         Act::Generate(_, now) => size_of::<Generator>() + now.id.len() + now.wave.size(),
         _ => 0,
     }
@@ -649,6 +652,10 @@ impl Built {
                 self.generate(generator, &now);
                 Ok(())
             }
+            Act::Air(what) => {
+                self.change_air(&what);
+                Ok(())
+            }
         }
     }
 
@@ -779,6 +786,16 @@ impl Built {
         if self.tape.is_some() || self.log.is_some() {
             self.wrote(Act::Generate(generator, Arc::new(now.clone())));
         }
+    }
+
+    /// Does something on the network around the board, when its chip has a
+    /// radio. What is opened has a number, when there is somebody to open it
+    /// from: see [`protobench_air::Network::opened`].
+    pub fn set_on_air(&mut self, what: OnAir) -> Option<u64> {
+        self.go_on();
+        let number = self.change_air(&what);
+        self.wrote(Act::Air(Arc::new(what)));
+        number
     }
 
     /// Burns a part: from now on nothing goes through it. Of what has a chip

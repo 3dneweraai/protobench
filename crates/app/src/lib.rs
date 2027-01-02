@@ -127,6 +127,7 @@ mod visit;
 mod webports;
 mod when;
 mod why;
+mod wifi;
 mod wiring;
 #[cfg(not(target_arch = "wasm32"))]
 mod workshop;

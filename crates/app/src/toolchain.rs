@@ -9,7 +9,7 @@ use std::{
     process::{Command, Stdio},
 };
 
-use crate::libraries::DOCKERFILE;
+use crate::firmware::Kit;
 
 /// Where Arduino keeps the tools it builds.
 pub(crate) const FROM: &str = "https://downloads.arduino.cc/tools";
@@ -184,10 +184,10 @@ fn unpack(archive: &Path, into: &Path) -> Result<(), String> {
     ))
 }
 
-/// Makes the image that has a compiler, with Docker, from the Dockerfile
+/// Makes the image that has these tools, with Docker, from the Dockerfile
 /// that comes with Protobench. What Docker says goes to the person, as it
 /// says it: this takes minutes.
-pub(crate) fn build_image(image: &str) -> Result<(), String> {
+pub(crate) fn build_image(kit: Kit, image: &str) -> Result<(), String> {
     let mut docker = Command::new("docker")
         .args(["build", "-t", image, "-"])
         .stdin(Stdio::piped())
@@ -195,7 +195,7 @@ pub(crate) fn build_image(image: &str) -> Result<(), String> {
         .map_err(|e| format!("Docker is not on this computer, or does not run: {e}"))?;
     let wrote = match docker.stdin.take() {
         // Dropped at the end of this, which is how Docker knows it is whole.
-        Some(mut to) => to.write_all(DOCKERFILE.as_bytes()),
+        Some(mut to) => to.write_all(kit.dockerfile().as_bytes()),
         None => Ok(()),
     };
     let status = docker.wait().map_err(|e| format!("docker: {e}"))?;
@@ -227,9 +227,12 @@ mod tests {
     fn the_container_is_made_from_the_dockerfile_alone() {
         // It is given to Docker with no folder beside it, so it may copy
         // nothing from one.
-        assert!(DOCKERFILE.contains("gcc-avr"));
         let copies = |line: &str| line.starts_with("COPY") || line.starts_with("ADD");
-        assert!(!DOCKERFILE.lines().any(|line| copies(line.trim_start())));
+        for (kit, with) in [(Kit::Avr, "gcc-avr"), (Kit::Espressif, "esp32:esp32@")] {
+            let made = kit.dockerfile();
+            assert!(made.contains(with), "{kit:?}");
+            assert!(!made.lines().any(|line| copies(line.trim_start())));
+        }
     }
 
     #[cfg(unix)]

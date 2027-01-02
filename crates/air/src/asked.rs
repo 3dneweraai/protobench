@@ -135,14 +135,21 @@ state!(value Question { at, from, name, answer });
 #[derive(Debug, Default)]
 pub(crate) struct Names {
     all: Vec<(String, Ip)>,
+    /// The address of every name that is not there.
+    others: Option<Ip>,
 }
-state!(struct Names { all });
+state!(struct Names { all, others });
 
 impl Names {
     pub(crate) fn set(&mut self, name: &str, address: Option<Ip>) {
         let name = name.trim_end_matches('.').to_ascii_lowercase();
         self.all.retain(|(one, _)| *one != name);
         self.all.extend(address.map(|address| (name, address)));
+    }
+
+    /// Gives every name that is not there an address, or none again.
+    pub(crate) const fn set_others(&mut self, address: Option<Ip>) {
+        self.others = address;
     }
 
     /// The answer to a question of DNS: the name that was asked for, the
@@ -173,7 +180,7 @@ impl Names {
         let name = String::from_utf8_lossy(&name).into_owned();
         let mut all = self.all.iter();
         let known = all.find(|(one, _)| *one == name);
-        let known = known.map(|(_, address)| *address);
+        let known = known.map(|(_, address)| *address).or(self.others);
         // An address of IPv4, of the Internet.
         let given = known.filter(|_| kind == [0, 1, 0, 1]);
 
