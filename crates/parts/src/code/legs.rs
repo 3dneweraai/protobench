@@ -38,6 +38,15 @@ impl Device for Talk {
         address == self.address
     }
 
+    fn is_listening(&mut self, at: Time, reads: bool) -> Result<bool, EngineError> {
+        let mut guest = lock(&self.guest);
+        guest.at(at)?;
+        let with = (ps(at), i32::from(reads));
+        let answers = guest.call(|calls| calls.answers.as_ref(), with)?;
+        // One that says nothing of it always answers.
+        Ok(answers.is_none_or(|answers| answers != 0))
+    }
+
     fn called(&mut self, at: Time, reads: bool) -> Result<(), EngineError> {
         let mut guest = lock(&self.guest);
         guest.at(at)?;

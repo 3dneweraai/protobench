@@ -138,6 +138,7 @@ struct Calls {
     moved: Option<TypedFunc<(i64, i32), ()>>,
     held: Option<TypedFunc<(i64, i32, i32), ()>>,
     burst: Option<TypedFunc<(i64, i32, i32), ()>>,
+    answers: Option<TypedFunc<(i64, i32), i32>>,
     called: Option<TypedFunc<(i64, i32), ()>>,
     take: Option<TypedFunc<(i64, i32), i32>>,
     give: Option<TypedFunc<i64, i32>>,
@@ -321,6 +322,7 @@ impl Guest {
                 "burst",
                 hears(|ear| matches!(ear, Ear::Pulses { .. })),
             )?,
+            answers: call_of(&store, instance, "answers", false)?,
             called: call_of(&store, instance, "called", false)?,
             take: call_of(&store, instance, "take", hears_i2c)?,
             give: call_of(&store, instance, "give", hears_i2c)?,
@@ -333,6 +335,11 @@ impl Guest {
             )?,
             pass: call_of(&store, instance, "pass", code.passes)?,
         };
+        if calls.answers.is_some() && !hears_i2c {
+            return Err(
+                "its code exports `answers`, and nobody calls it: it hears no `i2c`".into(),
+            );
+        }
         let base = memory.data(&store).to_vec();
         let mut guest = Self {
             id: id.to_owned(),

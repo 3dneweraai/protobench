@@ -39,7 +39,7 @@ Only `interface` has to be there.
   | `level` | A `leg` goes high or low, by `volts` or by a `share` of its supply. One number, which it is high above, or two: high from the second up, and then until it is down to the first. Any number of them. | `heard` |
   | `step` | The voltage `between` two legs moved by so many `volts` | `stepped` |
   | `pulses` | How long each pulse on a `leg` was, all of them once the wire is low for `rests` seconds; `volts` or `share` as above | `burst` |
-  | `i2c` | A talk on the bus, at the address in the `i2c` of the part | `called`, `take`, `give`, `released` |
+  | `i2c` | A talk on the bus, at the address in the `i2c` of the part | `answers`, `called`, `take`, `give`, `released` |
   | `held` | Something began to hold a `leg`, or let go of it. One that nothing holds is at no voltage at all, which the block says as 0. Any number of them; all start let go of, and are told again when power comes. | `held` |
   | `leaves` | A voltage is not between the two the part said last, where it is nothing to it: that of a `leg`; that `between` two; or of a `pull`, how far that leg stays below what the part pulls it to, which by the ohms of that is how much goes out of it. The bench compares and the part is not called, however often it moves. Up to 8 of them; one call for all that moved together. | `wake` |
   | `volts` | The voltage of a `leg` changed, however little | `moved` |
@@ -87,6 +87,7 @@ what `code` says it hears.
 | `held(at: i64, leg: i32, is_held: i32)` | Something holds a leg it hears that of, or nothing does any more |
 | `moved(at: i64, leg: i32)` | The voltage of a leg it hears the `volts` of changed |
 | `burst(at: i64, count: i32, rests: i32)` | So many pulses are where it said; `rests` is 0 when they are here only because no more fit |
+| `answers(at: i64, reads: i32) -> i32` | Before `called`: whether it answers now at its own address. 0 is to whoever calls as if it were not there, as a memory while it writes. Without it, it always answers. Only for one that hears `i2c`. |
 | `called(at: i64, reads: i32)` | Somebody called its address on the bus |
 | `take(at: i64, byte: i32) -> i32` | A byte came; 0 refuses it |
 | `give(at: i64) -> i32` | The next byte for who reads |
