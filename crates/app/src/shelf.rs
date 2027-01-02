@@ -1652,7 +1652,9 @@ mod tests {
             // Something looked for is looked for everywhere.
             harness.state_mut().query = "led".to_owned();
             harness.run_steps(3);
-            assert_eq!(names(&harness).len(), 4);
+            let found = names(&harness);
+            assert_eq!(found.len(), library::find("led").len());
+            assert!(found.contains(&library::title(Kind::ours("oled"))));
         }
         store::save_parts(&Kept::default());
     }
