@@ -185,10 +185,16 @@ impl<C: Chip> Avr<C> {
 
     /// The same with this many bytes at the end of the flash for it.
     pub(crate) fn with_bootloader_of(mut self, bytes: usize) -> Self {
-        let sizes = [512, 1_024, 2_048, 4_096, 8_192];
-        assert!(sizes.contains(&bytes) && bytes < C::FLASH, "{bytes}");
+        self.fused_for(bytes);
         self.cpu.boot(bytes);
         self
+    }
+
+    /// With fuses that leave this many bytes for a bootloader, and none there.
+    pub(crate) fn fused_for(&mut self, bytes: usize) {
+        let sizes = [512, 1_024, 2_048, 4_096, 8_192];
+        assert!(sizes.contains(&bytes) && bytes < C::FLASH, "{bytes}");
+        self.cpu.keep_for_boot(bytes);
     }
 
     /// Pulls its pin RESET low and lets it go, now: what the button of an Uno

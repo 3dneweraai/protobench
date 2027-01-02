@@ -103,6 +103,17 @@ macro_rules! chip {
                 Self(self.0.with_bootloader_of(bytes))
             }
 
+            /// Fused to leave this many bytes at the end of the flash for a
+            /// bootloader, which the program it was given has not: it starts at
+            /// address 0, and reads those fuses if it looks.
+            ///
+            /// # Panics
+            ///
+            /// When no fuse of the chips says so many.
+            pub fn fused_for(&mut self, bytes: usize) {
+                self.0.fused_for(bytes);
+            }
+
             /// Pulls its pin RESET low and lets it go, now: what the button of
             /// the board does, and the computer at the other end of its cable.
             /// The program starts again with `EXTRF` up in `MCUSR`, which is how

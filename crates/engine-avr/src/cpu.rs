@@ -131,6 +131,8 @@ pub(crate) struct Cpu<C: Chip> {
     /// The word any reset starts at: the bootloader's, if it was told there
     /// is one.
     first: usize,
+    /// Where the boot section starts, in words, as the fuses say.
+    section: usize,
     pub(crate) data: Box<C::Data>,
     pub(crate) sreg: u8,
     pub(crate) sp: u16,
@@ -217,7 +219,7 @@ kept!(struct Cpu {
 } many {
     data, ports, pins, timers, caught, uarts, rose, fell,
 } leaves {
-    flash, ops, countdowns, given, first, stops, passed, paused, diary,
+    flash, ops, countdowns, given, first, section, stops, passed, paused, diary,
     #[cfg(test)] is_slow,
 });
 
@@ -282,6 +284,7 @@ impl<C: Chip> Cpu<C> {
             given: None,
             burner: Burner::new(16_000_000),
             first: 0,
+            section: C::BOOT,
             countdowns: countdowns(&ops),
             ops,
             data: Box::new(C::Data::each(|_| 0)),
@@ -345,14 +348,14 @@ impl<C: Chip> Cpu<C> {
     /// program, which has not begun. The section is this many bytes of the end
     /// of the flash, as the fuses say.
     pub(crate) fn boot(&mut self, bytes: usize) {
-        let first = C::FLASH - bytes / 2;
-        (self.first, self.pc) = (first, first);
+        self.keep_for_boot(bytes);
+        (self.first, self.pc) = (self.section, self.section);
     }
 
-    /// Where the boot section starts, in words: as the board comes, unless it
-    /// was told.
-    fn boot_section(&self) -> usize {
-        if self.first == 0 { C::BOOT } else { self.first }
+    /// The boot section is this many bytes of the end of the flash, as the
+    /// fuses say, whatever is in it.
+    pub(crate) fn keep_for_boot(&mut self, bytes: usize) {
+        self.section = C::FLASH - bytes / 2;
     }
 
     /// Power comes on: nothing is left of what was before, the EEPROM is as it
@@ -1846,6 +1849,12 @@ impl<C: Chip> Cpu<C> {
         self.burner.is_closed()
     }
 
+    /// Whether an LPM that begins at the cycle `when` may read anything but
+    /// what is in the flash.
+    pub(crate) fn is_apart(&self, when: u64) -> bool {
+        self.burner.is_closed() || self.burner.is_aside(when)
+    }
+
     /// Whether the word `at` cannot be run nor read, because of a page that
     /// was written.
     fn is_shut(&self, at: usize) -> bool {
@@ -1855,10 +1864,10 @@ impl<C: Chip> Cpu<C> {
     /// SPM: the program writes to its own flash.
     #[cold]
     fn burn(&mut self) -> Result<(), Unsupported> {
-        if self.pc < self.boot_section() {
+        if self.pc < self.section {
             return Err(format!(
                 "SPM outside the last {} bytes of the flash, where the chip of {} ignores it",
-                (C::FLASH - self.boot_section()) * 2,
+                (C::FLASH - self.section) * 2,
                 C::BOARD
             ));
         }
@@ -1970,6 +1979,14 @@ impl<C: Chip> Cpu<C> {
                 }
             }
             Op::Spm => self.burn()?,
+            Op::Lpm { d, after, far } if self.burner.is_aside(self.cycles) => {
+                let boot = (C::FLASH - self.section) * 2;
+                let value = self.burner.aside(self.aimed(far), boot)?;
+                self.set(d, value);
+                if after {
+                    self.set_pair(30, self.pair(30).wrapping_add(1));
+                }
+            }
             Op::Lpm { far, .. } if self.is_shut(self.aimed(far) / 2 % C::FLASH) => {
                 return Err(
                     "a read of the flash it wrote to and did not open again (RWWSRE)".into(),

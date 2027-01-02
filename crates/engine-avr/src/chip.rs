@@ -340,6 +340,10 @@ pub(crate) trait Chip: Item {
     const NAME: &'static str;
     const BOARD: &'static str;
 
+    /// What it says it is, by which those who write to it know it: the
+    /// signature.
+    const SIGNATURE: [u8; 3];
+
     /// Words of flash: a power of two, which the program counter goes around.
     const FLASH: usize;
     /// What an address of it in bytes fits in.

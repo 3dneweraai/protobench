@@ -387,7 +387,7 @@ impl<C: Chip> Cpu<C> {
                 | Op::Sleep
                 | Op::Spm
                 | Op::Ret { interrupt: true } => break Next::Step,
-                Op::Lpm { .. } if self.is_closed() => break Next::Step,
+                Op::Lpm { .. } if self.is_apart(cycles) => break Next::Step,
                 Op::Word { .. } | Op::Mul { .. } => {
                     self.registers(op);
                     cycles += 2;

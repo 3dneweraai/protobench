@@ -53,10 +53,9 @@ stops, and is told which it was:
 - the difference of two analog inputs, with or without gain;
 - a serial port that is synchronous, an SPI master, or one of many on a line;
 - turning a timer or a serial port off in `PRR0` or `PRR1`;
-- JTAG and the lock bits, the fuses and the signature read by the program;
+- JTAG, and the lock bits written by the program;
 - all that is left out of the ATmega328P: the chip as a slave on SPI or I²C,
-  timer 2 on a watch crystal, the noise canceler of a capture, and a conversion
-  started by a pin, by the comparator or by a capture.
+  timer 2 on a watch crystal, and the noise canceler of a capture.
 
 ## When it differs from the reference
 

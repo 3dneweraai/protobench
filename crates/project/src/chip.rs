@@ -150,7 +150,12 @@ impl Chip {
         match board.chip() {
             Self::Avr(model) => {
                 let avr = model.with(program, board.clock(), board.logic());
-                let avr = avr.map_err(Problem::Flash)?;
+                let mut avr = avr.map_err(Problem::Flash)?;
+                // What a program has no room for is what its fuses keep.
+                let kept = (avr.flash_size() as usize).saturating_sub(board.flash());
+                if kept.is_power_of_two() && (512..=8_192).contains(&kept) {
+                    avr.fused_for(kept);
+                }
                 let port = avr.serial();
                 let line = Line::new(move || {
                     let setup = port.setup();
