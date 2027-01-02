@@ -3,7 +3,8 @@
 
 use protobench_contracts::Span;
 use protobench_project::{
-    Board, Built, Chip, Project, Reads, Record, Terminal, build, findings, program_of_image,
+    Board, Built, Chip, Project, Reads, Record, Severity, Terminal, Trouble, build, findings,
+    program_of_image,
 };
 
 /// An LED from pin 3, which is in `g5`, to the ground in `g2`, and a button
@@ -149,6 +150,52 @@ fn nothing_is_found_wrong_with_it() {
     assert!(facts.pin(at("D3")).was_output);
     assert_eq!(facts.pin(at("D10")).reads, Reads::Yes);
     assert_eq!(findings(&project, Some(&facts)), []);
+}
+
+/// From `{from}` by 1 kΩ to pin 1, which the program leaves alone, and by 2 kΩ
+/// from `{to}` to ground.
+const FED: &str = r##"{
+  "format": 3, "name": "Fed", "license": "CERN-OHL-P-2.0", "firmware": "first.hex",
+  "board": "esp32c3_supermini",
+  "parts": [
+    {"id": "R1", "kind": "resistor", "ohms": 1000, "legs": ["f14", "f18"]},
+    {"id": "R2", "kind": "resistor", "ohms": 2000, "legs": ["f22", "f26"]}
+  ],
+  "wires": [
+    {"from": "{from}", "to": "g14", "color": "#d94141"},
+    {"from": "g18", "to": "j7", "color": "#3f7fd9"},
+    {"from": "{to}", "to": "g22", "color": "#3f7fd9"},
+    {"from": "g26", "to": "j2", "color": "#2b2d31"}
+  ]
+}"##;
+
+#[test]
+fn a_pin_of_it_stands_3v3_and_not_5() {
+    // 5 V are in `j1`, 3.3 V in `j3`, and pin 1 is at `h18`.
+    for (from, to, told) in [
+        ("j1", "j23", Some((5.0, 3.6))),
+        ("j3", "j23", None),
+        ("j1", "h18", None),
+    ] {
+        let project = Project::read(&FED.replace("{from}", from).replace("{to}", to)).unwrap();
+        let mut built = build(&project, &program_of_image(PROGRAM)).unwrap();
+        let mut record = Record::default();
+        for _ in 0..400 {
+            wait(&mut built, 1);
+            let did = built.did();
+            record.note(&project, &built, &did);
+        }
+        let found = findings(&project, Some(&record.facts()));
+        let over = found.iter().find_map(|found| match found.trouble {
+            Trouble::TooManyVolts { most, limit } => {
+                assert_eq!(found.severity, Severity::Breaks);
+                assert_eq!(found.at, [at("D1")]);
+                Some((most.round(), limit))
+            }
+            _ => None,
+        });
+        assert_eq!(over, told, "{from} {to}");
+    }
 }
 
 #[test]
