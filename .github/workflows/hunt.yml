@@ -51,7 +51,23 @@ jobs:
           ./pack.sh pack 2>&1 | tail -3
           for p in parts/*/; do [[ $p == parts/ne555/ ]] || rm -rf $p/tests; done
           timeout 400 cargo test --release --locked -p behaviour --test on_a_board -- --nocapture 2>&1 | grep -vE "Compiling|Download" | cut -c1-1500 | head -6000
+  osc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          python3 - <<'P'
+          p='crates/core/tests/steered.rs'; s=open(p).read()
+          a='        near(each, whole, 5e-3 * paper + 5e-6);'; assert s.count(a)==1
+          s=s.replace(a,'        eprintln!("OSC {ohms} {farads} {each:e} of {whole:e}, {} steps", run.events - before); continue;'); open(p,'w').write(s)
+          P
+          for a in 0.1 0.05 0.02; do
+            sed -i "s/^const ASTRAY: f64 = .*/const ASTRAY: f64 = $a;/" crates/core/src/solver.rs
+            echo "ASTRAY $a"; cargo test --locked -p protobench-core --test steered -- --nocapture 2>&1 | grep -E "^error|panicked|test result|OSC" -A3 || true
+          done
   benches:
+    if: false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

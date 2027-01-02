@@ -96,6 +96,8 @@ pub(super) struct Found {
     pub(super) aim: f64,
     /// How far what steers it would take it, with no end.
     pub(super) wants: f64,
+    /// How far its aim is from the end below it and from the one above.
+    pub(super) room: [f64; 2],
     /// What it gives, and what it takes.
     pub(super) gives: f64,
     pub(super) takes: f64,
@@ -239,6 +241,7 @@ impl Leg {
                 on,
                 aim: 0.0,
                 wants: 0.0,
+                room: [f64::INFINITY; 2],
                 gives: 0.0,
                 takes: 0.0,
             };
@@ -278,6 +281,10 @@ impl Leg {
             on: On { speed, end, flow },
             aim: aim - from,
             wants,
+            room: [
+                bottom.map_or(f64::INFINITY, |bottom| aim - bottom),
+                top.map_or(f64::INFINITY, |top| top - aim),
+            ],
             gives: gives.clamp(0.0, up),
             takes: (-gives).clamp(0.0, down),
         }
