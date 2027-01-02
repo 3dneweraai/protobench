@@ -48,7 +48,7 @@ pub(crate) const FEATURE: Feature = Feature::new("board")
         })]);
 
 /// The panel of the board, where the inspector is.
-pub(crate) const COLUMN: Column = Column::new("board", App::board_panel);
+pub(crate) const COLUMN: Column = Column::new("board", App::board_panel).only(has_a_way);
 
 const ACTIONS: &[Action] = &[Action::new(
     "board",
@@ -64,12 +64,19 @@ const ACTIONS: &[Action] = &[Action::new(
 )
 .key(Modifiers::NONE, Key::U)
 .on(|app| app.shows_board() && !app.is_behind())
+.only(has_a_way)
 .at(100)];
 
-/// How a program gets to a board a project can be on.
-pub(crate) fn way_to(board: OfProject) -> Way {
-    // A test sees that each has one.
-    Way::to(board.id()).unwrap_or(Way::UNO)
+/// How a program gets to a board a project can be on. Each that is offered has
+/// one, as a test sees.
+pub(crate) fn way_to(board: OfProject) -> Option<Way> {
+    Way::to(board.id())
+}
+
+/// Whether the program on the bench can be sent from here to a board like the
+/// one it is on.
+pub(crate) fn has_a_way(app: &App) -> bool {
+    way_to(app.sim.opened.project.board).is_some()
 }
 
 /// The rates to listen at, in bits a second.
@@ -642,8 +649,11 @@ impl Board {
         if self.is_busy() {
             return;
         }
+        let Some(way) = way_to(self.of) else {
+            return;
+        };
         self.outcome = None;
-        let image = match Image::from_words(way_to(self.of), program) {
+        let image = match Image::from_words(way, program) {
             Ok(image) => image,
             Err(problem) => {
                 self.outcome = Some(Err(Trouble::Failed(Failure {
@@ -1766,7 +1776,7 @@ mod tests {
     #[test]
     fn every_board_of_a_project_has_a_way_to_a_real_one() {
         for board in OfProject::all() {
-            let way = Way::to(board.id()).unwrap_or_else(|| panic!("{}", board.id()));
+            let way = way_to(board).unwrap_or_else(|| panic!("{}", board.id()));
             assert_eq!(way.board, board.called()[0]);
             // No more is compiled for it than goes to it.
             assert_eq!(way.largest, board.flash(), "{}", board.id());

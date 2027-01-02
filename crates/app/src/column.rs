@@ -19,6 +19,8 @@ pub(crate) struct Column {
     pub(crate) draw: fn(&mut App, &mut Ui, Glass, Vec2),
     /// Whether it stays with something asked about, that would come over it.
     stays: fn(&App) -> bool,
+    /// Whether there is such a thing with the bench as it is.
+    there: fn(&App) -> bool,
 }
 
 impl Column {
@@ -29,6 +31,7 @@ impl Column {
             share: 0.56,
             draw,
             stays: |_| false,
+            there: |_| true,
         }
     }
 
@@ -41,6 +44,13 @@ impl Column {
     /// What is asked about does not come over it while this is so.
     pub(crate) const fn stays(mut self, stays: fn(&App) -> bool) -> Self {
         self.stays = stays;
+        self
+    }
+
+    /// It is there only on a bench of which this is so, as its action is. On
+    /// another it is as closed, and comes back with the bench it was for.
+    pub(crate) const fn only(mut self, there: fn(&App) -> bool) -> Self {
+        self.there = there;
         self
     }
 
@@ -72,7 +82,8 @@ impl App {
     /// Whether this was opened there, though what is asked about may be over
     /// it.
     pub(crate) fn is_in_column(&self, column: &Column) -> bool {
-        self.column.is_some_and(|open| open.name == column.name)
+        let open = self.column.filter(|open| (open.there)(self));
+        open.is_some_and(|open| open.name == column.name)
     }
 
     /// Whether this is what shows: something that is asked about comes over

@@ -15,12 +15,10 @@ use std::{
 use protobench_library::{FILE, Library, hash, pack_folder, shelve};
 use serde_json::Value;
 
-use crate::{Opened, run, trial, trials::is_newer};
+use crate::{Opened, github::THIS, run, trial, trials::is_newer};
 
 /// What the code of a part is built for.
 const TARGET: &str = "wasm32-unknown-unknown";
-/// What its own projects call it.
-const THIS: &str = "this/library";
 
 /// What a new one starts with: where each file goes, and what is in it. A
 /// program goes after what it is made from, for it is not to be made again.

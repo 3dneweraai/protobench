@@ -113,8 +113,12 @@ pub struct Package {
     pub branches: Vec<Branch>,
     /// Where each of them goes, from one leg to another.
     pub ends: Vec<(usize, usize)>,
-    /// How many of them, from the first, shine.
+    /// How many of them, from the first, shine. For what is there to shine: a
+    /// module with lights on it is no light.
     pub lights: usize,
+    /// Which of them shine: the first ones, or the ones right after what a
+    /// module takes for itself.
+    pub shining: std::ops::Range<usize>,
     /// How many of them, from the first, add up to the current it takes.
     pub taking: usize,
     /// The legs by which it takes more than a pin of the board gives.
@@ -1128,11 +1132,8 @@ impl Package {
             }
             ends.push((from, to));
         }
-        let is_light = |branch: &WrittenBranch| branch.how == How::Light;
-        let lights = written.branches.iter().filter(|b| is_light(b)).count();
-        if !written.branches.iter().take(lights).all(is_light) {
-            return Err("the branches that shine come before the others".into());
-        }
+        let shining = shining(&written.branches)?;
+        let lights = if shining.start == 0 { shining.end } else { 0 };
         let taking = written.takes_by.unwrap_or(lights.max(1));
         if !ends.is_empty() && !(1..=ends.len()).contains(&taking) {
             return Err(format!(
@@ -1160,9 +1161,9 @@ impl Package {
         let (settings, choices) = (written.settings, written.choices);
         settings.iter().try_for_each(Range::check_hand)?;
         let is_written = |name: &str| {
-            let mut measured = settings.iter().filter(|range| range.is_measured());
-            measured.any(|range| range.name == name)
-                || choices.iter().any(|choice| choice.name == name)
+            let is_told = |range: &Range| range.is_measured() || range.unit == Some(Unit::Ampere);
+            let mut told = settings.iter().filter(|range| is_told(range));
+            told.any(|range| range.name == name) || choices.iter().any(|choice| choice.name == name)
         };
         let symbol = Symbol::read(files.symbol, &legs, &is_written)
             .map_err(|wrong| format!("symbol.json: {wrong}"))?;
@@ -1304,6 +1305,7 @@ impl Package {
             branches,
             ends,
             lights,
+            shining,
             taking,
             limits: written.limits,
             stands: written.stands,
@@ -1498,6 +1500,22 @@ impl Package {
     }
 }
 
+/// Which branches shine: the first ones, or in a module the ones right after
+/// what it takes for itself.
+fn shining(branches: &[WrittenBranch]) -> Result<std::ops::Range<usize>, String> {
+    let is_light = |branch: &WrittenBranch| branch.how == How::Light;
+    let is_module = branches.first().is_some_and(|b| b.how == How::Supply);
+    let many = branches.iter().filter(|b| is_light(b)).count();
+    let shining = usize::from(is_module)..usize::from(is_module) + many;
+    if branches[shining.clone()].iter().all(is_light) {
+        Ok(shining)
+    } else if is_module {
+        Err("the branches that shine come right after the `supply`".into())
+    } else {
+        Err("the branches that shine come before the others".into())
+    }
+}
+
 /// A name for as long as the program runs.
 fn kept(name: &str) -> &'static str {
     if name.is_empty() {
@@ -1558,8 +1576,17 @@ mod tests {
         assert_eq!(lamp.ends, [(0, 1), (1, 2)]);
         assert_eq!(lamp.names, ["+", "-", "-"]);
         assert_eq!((lamp.lights, lamp.taking), (1, 1));
+        assert_eq!(lamp.shining, 0..1);
         assert_eq!(lamp.ways(|branch| branch.how == How::Metal), [(1, 2)]);
         assert_eq!(lamp.amperes(&[]), None);
+    }
+
+    #[test]
+    fn a_module_has_lights_right_after_its_supply_and_is_no_light() {
+        let takes = "\"supply\", \"ohms\": 1000}, {\"between\": [1, 3], \"how\": \"light\"";
+        let module = with("\"light\"", takes).unwrap();
+        assert_eq!((module.lights, module.taking), (0, 1));
+        assert_eq!(module.shining, 1..2);
     }
 
     #[test]
@@ -1579,6 +1606,12 @@ mod tests {
                 "\"light\"",
                 "\"metal\"}, {\"between\": [1, 3], \"how\": \"light\"",
                 "shine come before",
+            ),
+            (
+                "\"light\"",
+                "\"supply\", \"ohms\": 1000}, {\"between\": [1, 2], \"how\": \"metal\"}, \
+                 {\"between\": [1, 3], \"how\": \"light\"",
+                "right after",
             ),
             ("\"stands\"", "\"takes_by\": 3, \"stands\"", "`takes_by`"),
             ("\"Lamp\"", "\"{ohms} lamp\"", "ohms"),
