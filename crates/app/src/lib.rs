@@ -29,6 +29,8 @@ mod debug;
 mod decode;
 #[cfg(not(target_arch = "wasm32"))]
 mod doctor;
+#[cfg(test)]
+mod espressif;
 mod explain;
 mod facing;
 mod faults;
@@ -171,7 +173,7 @@ impl Example {
 }
 
 /// The first is the one that opens by itself.
-pub(crate) const EXAMPLES: [Example; 21] = [
+pub(crate) const EXAMPLES: [Example; 22] = [
     Example {
         name: ["Crossing", "Semáforo com pedestre"],
         about: [
@@ -261,6 +263,16 @@ pub(crate) const EXAMPLES: [Example; 21] = [
         project: include_str!("../../../examples/filter/filter.json"),
         firmware: "filter.hex",
         hex: include_str!("../../../examples/filter/filter.hex"),
+    },
+    Example {
+        name: ["Level tray", "Bandeja nivelada"],
+        about: [
+            "A motion sensor feels its base tilt, and a servo turns the tray back",
+            "Um sensor de movimento sente a base inclinar, e um servo gira a bandeja de volta",
+        ],
+        project: include_str!("../../../examples/level/level.json"),
+        firmware: "level.hex",
+        hex: include_str!("../../../examples/level/level.hex"),
     },
     Example {
         name: ["Talk", "Conversa"],
@@ -386,7 +398,7 @@ pub(crate) const EXAMPLES: [Example; 21] = [
 
 /// What each program that comes with Protobench was made from, by the name
 /// of what it compiles to.
-pub(crate) const SOURCES: [(&str, &str); 19] = [
+pub(crate) const SOURCES: [(&str, &str); 20] = [
     ("blink.hex", include_str!("../../../examples/blink/blink.c")),
     (
         "crossing.hex",
@@ -400,6 +412,7 @@ pub(crate) const SOURCES: [(&str, &str); 19] = [
         "filter.hex",
         include_str!("../../../examples/filter/filter.c"),
     ),
+    ("level.hex", include_str!("../../../examples/level/level.c")),
     ("fan.hex", include_str!("../../../examples/fan/fan.c")),
     (
         "turntable.hex",
