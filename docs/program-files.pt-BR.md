@@ -26,6 +26,8 @@ em um link, para o GitHub.
 
 - Um arquivo tem um nome simples que termina em `.h`, `.hpp`, `.c`, `.cpp` ou
   `.ino`. Um `.ino` continua de onde o sketch termina, como faz outra aba.
+- Uma biblioteca que não está entre as da bancada vai do mesmo jeito, com o `.h` e
+  o `.cpp` dela: o programa a acha com o `#include <Dial.h>` como está, ou com aspas.
 - Um erro é dito pela sua linha no texto inteiro, e o programa para em linhas de
   qualquer um dos arquivos.
 - Um programa em C puro também pode tê-los: cabeçalhos e outros `.c`.

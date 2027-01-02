@@ -67,6 +67,17 @@ pub(crate) fn has_tab(code: &str) -> bool {
     all.any(|name| ending(name) == Some("ino"))
 }
 
+/// A line that includes, in `<>`, a file the program has: in quotes, which a
+/// compiler looks for beside the program too. That is how a sketch asks for a
+/// library, and one that came with it is here as its files. No letter moves.
+fn beside(line: &str, names: &[&str]) -> Option<String> {
+    let asked = line.trim_start().strip_prefix('#')?.trim_start();
+    let asked = asked.strip_prefix("include")?.trim_start();
+    let (name, _) = asked.strip_prefix('<')?.split_once('>')?;
+    let is_here = names.contains(&name.trim());
+    is_here.then(|| line.replacen('<', "\"", 1).replacen('>', "\"", 1))
+}
+
 /// The files of a program. What a compiler says of a line of any of them, and
 /// what a debugger knows, is of that line of the whole text.
 pub(crate) fn all(code: &str) -> Vec<File> {
@@ -76,10 +87,11 @@ pub(crate) fn all(code: &str) -> Vec<File> {
         text: String::new(),
     };
     let mut all = vec![file(whole)];
+    let names: Vec<&str> = code.lines().filter_map(named).collect();
     let mut now = 0;
     for (n, line) in code.split_inclusive('\n').enumerate() {
         let Some(name) = named(line) else {
-            all[now].text += line;
+            all[now].text += beside(line, &names).as_deref().unwrap_or(line);
             continue;
         };
         // One that is there twice goes on where it was.
@@ -143,6 +155,22 @@ mod tests {
             let files = all(alone);
             assert_eq!((files.len(), files[0].text.as_str()), (1, alone));
         }
+    }
+
+    #[test]
+    fn a_library_that_came_with_a_program_is_found_as_it_asks_for_it() {
+        let sketch = "#include <Servo.h>\n # include <Dial.h> // <mine>\nvoid setup() {}\n\
+                      void loop() {}\n//// file: Dial.h\nint dial();\n//// file: Dial.cpp\n\
+                      #include <Arduino.h>\n#include <Dial.h>\nint dial() { return 1 < 2 > 0; }\n";
+        let all = all(sketch);
+        assert!(
+            all[0].text.starts_with(
+                "#include <Servo.h>\n # include \"Dial.h\" // <mine>\nvoid setup() {}\n"
+            )
+        );
+        assert!(all[2].text.ends_with(
+            "#include <Arduino.h>\n#include \"Dial.h\"\nint dial() { return 1 < 2 > 0; }\n"
+        ));
     }
 
     #[test]
