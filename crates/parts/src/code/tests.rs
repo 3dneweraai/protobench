@@ -634,6 +634,7 @@ const BUSY: &str = "
 fn a_part_that_is_busy_does_not_answer_at_its_own_address() {
     let bus = Ear::I2c(OnBus {
         address: 0x50,
+        adds: Vec::new(),
         sda: 1,
         scl: 3,
     });
@@ -642,7 +643,7 @@ fn a_part_that_is_busy_does_not_answer_at_its_own_address() {
         // One that says nothing of it answers always.
         ("", [1, 2, 3, 4].map(Some)),
     ] {
-        let (_, mut engine) = new(on_bus(more, vec![bus]));
+        let (_, mut engine) = new(on_bus(more, vec![bus.clone()]));
         volts(&mut *engine, 10, 0, 5.0).unwrap();
         let mut master = Master {
             engine: &mut *engine,
