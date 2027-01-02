@@ -56,9 +56,9 @@ const REST: f64 = 2e-3;
 /// its time constant.
 const STEP: f64 = 0.02;
 const SHARE: f64 = 0.02;
-/// The same share where there is a coil, by the energy of all: sixty steps or
-/// so each time it goes around.
-const TURN: f64 = 0.1;
+/// The same share where there is a coil, by the energy of all: a hundred and
+/// twenty steps or so each time it goes around.
+const TURN: f64 = 0.05;
 /// The current of a coil is at rest when it is this close, by its share and in
 /// amperes, and no more than `REST` is across it.
 const NEARLY: f64 = 1e-3;
