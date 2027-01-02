@@ -502,7 +502,9 @@ impl Bench {
         for what in &self.watches[id].what {
             let node = match *what {
                 Watched::Part(part) => self.parts.get(part.0).map(|p| p.element.nodes().0),
-                Watched::Pin(engine, pin) => self.pin(engine, pin).map(|p| p.node),
+                Watched::Pin(engine, pin)
+                | Watched::Gives(engine, pin)
+                | Watched::Takes(engine, pin) => self.pin(engine, pin).map(|p| p.node),
                 Watched::Net(net) => (net.0 < self.nets.len()).then(|| node(net.0)),
             };
             let Some(node) = node else { continue };
