@@ -453,6 +453,7 @@ mod tests {
                 "ds1307" => &["SQW"],
                 "ds3231" => &["SQW", "32K"],
                 "a4988" => &["ENABLE", "MS1", "MS2", "MS3"],
+                "mpu6050" => &["XDA", "XCL", "AD0", "INT"],
                 _ => &[],
             };
             assert_eq!(free(kind), expected, "{kind:?}");

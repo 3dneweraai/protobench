@@ -11,9 +11,10 @@ use crate::{
     cpu::{Cpu, PULLED},
 };
 
-/// The most flash a chip of the family has, in bytes, and so the furthest a
-/// program can say it goes.
-const FURTHEST: usize = 256 * 1024;
+/// The furthest a program can say it goes, in bytes: the most flash a chip of
+/// any family has here, for they all have their programs in this form. The
+/// largest of this one has 256 KB, and the flash beside an ESP32 has 4 MB.
+const FURTHEST: usize = 4 << 20;
 
 /// Reads a program in Intel HEX, what avr-gcc and the Arduino IDE write, into
 /// 16-bit words from address 0. One larger than the chip it is for is read all

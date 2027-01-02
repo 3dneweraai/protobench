@@ -7,8 +7,8 @@ Espressif publishes it, and the ROM starts the rest.
 
 The ESP32 is the one with two Xtensa LX6 processors, at revision 3, with 4 MB of
 flash, as in the modules sold as ESP32-WROOM-32E. The ESP32-C3 has one RISC-V
-processor. A project can be on a board with an ESP32-C3, and nothing in the
-window offers that board yet.
+processor. A project can be on a board with an ESP32-C3, which the window and
+the page open and run, and offer to nobody yet.
 
 ## On the bench
 
@@ -27,6 +27,14 @@ is of the real one and not of an Uno:
 The board has a resistor of 10 kΩ to 3.3 V on each of the pins 2, 8 and 9, which
 is not on the bench. The BOOT button does nothing there. Nothing of this was
 tried against a real board.
+
+The program of such a project is the whole flash, as one file: what starts the
+others, the table of what is where, and the program. The Arduino IDE leaves it
+with the name ending in `.merged.bin`, and that is what is dropped on the window.
+Beside a project it is kept as Intel HEX, as every program is, and a file with
+the program alone is refused. What only looks inside an AVR is not there on this
+board: the debugger, its steps and its marks, and what talks to a real board by
+the bootloader of an Arduino. Nothing is compiled for it here yet.
 
 ## Running a program by hand
 
