@@ -302,6 +302,7 @@ impl Written {
                 self.interface
             ));
         }
+        let lights = self.lights()?;
         let fed = self.fed.map(|fed| {
             Ok::<_, String>(Fed {
                 by: fed.by.among(legs)?,
@@ -379,7 +380,6 @@ impl Written {
                 self.hair
             ));
         }
-        let lights = self.lights()?;
         Ok(Code {
             wasm: wasm.to_vec(),
             fed,

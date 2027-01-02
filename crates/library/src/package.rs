@@ -987,8 +987,8 @@ impl Package {
             let choice = choices.iter().find(|choice| choice.name == name)?;
             Some(choice.of.iter().map(|one| one.is.clone()).collect())
         };
-        let lights = written.code.as_ref().map_or(Ok(0), |code| code.lights());
-        let shown = lights.map_err(|wrong| format!("`code`: {wrong}"))?;
+        let shown = written.code.as_ref().map_or(Ok(0), |code| code.lights());
+        let shown = shown.map_err(|wrong| format!("`code`: {wrong}"))?;
         let known = Known {
             legs: legs.len(),
             is_apart: written.stands.apart,
