@@ -8,7 +8,7 @@ use std::{
 
 use protobench_project::Board;
 
-use super::{Written, brief, plain, refused, remember};
+use super::{Written, brief, compiles, plain, refused, remember};
 use crate::{
     libraries::{There, listed},
     text::{self, Language},
@@ -130,6 +130,7 @@ fn within(
     code: &str,
     language: Language,
 ) -> Result<(String, String), String> {
+    compiles(board, language)?;
     let written = Written::of(code);
     let source = folder.join(written.file());
     if let Some(inside) = source.parent() {

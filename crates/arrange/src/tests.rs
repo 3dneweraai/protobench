@@ -18,7 +18,7 @@ macro_rules! examples {
     };
 }
 
-const EXAMPLES: [(&str, &str); 21] = examples!(
+const EXAMPLES: [(&str, &str); 22] = examples!(
     "alarm",
     "blink",
     "chaser",
@@ -27,6 +27,7 @@ const EXAMPLES: [(&str, &str); 21] = examples!(
     "dimmer",
     "fan",
     "filter",
+    "level",
     "loose",
     "melody",
     "nightlight",
@@ -254,12 +255,14 @@ fn every_example_is_the_same_circuit_with_less_to_it() {
 /// Those where wires cross more than they did, and it is known: without rows to
 /// share there are more of them, or the way there has no room for all to go
 /// around. Who asks is told.
-const CROSS_MORE: [(&str, Way); 11] = [
+const CROSS_MORE: [(&str, Way); 13] = [
     ("alarm", Way::Direct),
     ("chaser", Way::Direct),
     ("conveyor", Way::Breadboard),
     ("conveyor", Way::Direct),
     ("crossing", Way::Direct),
+    ("level", Way::Breadboard),
+    ("level", Way::Direct),
     ("nightlight", Way::Direct),
     ("parking", Way::Breadboard),
     ("parking", Way::Direct),

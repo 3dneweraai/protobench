@@ -298,9 +298,10 @@ fn a_program_of_more_than_64_kb_is_read_whole() {
 
 #[test]
 fn no_file_makes_it_hold_more_than_a_chip_does() {
-    let last = record(4, 0, &[0, 3]) + &record(0, 0xfffe, &[1, 2]);
-    assert_eq!(parse_hex(&last).unwrap().len(), 0x2_0000);
-    let past = record(4, 0, &[0, 3]) + &record(0, 0xfffe, &[1, 2, 3, 4]);
+    // The flash beside an ESP32 is the largest there is: 4 MB.
+    let last = record(4, 0, &[0, 0x3f]) + &record(0, 0xfffe, &[1, 2]);
+    assert_eq!(parse_hex(&last).unwrap().len(), 0x20_0000);
+    let past = record(4, 0, &[0, 0x3f]) + &record(0, 0xfffe, &[1, 2, 3, 4]);
     assert_eq!(parse_hex(&past).unwrap_err().line, 2);
     let far = record(4, 0, &[0xff, 0xff]) + &record(0, 0, &[1, 2]);
     assert_eq!(parse_hex(&far).unwrap_err().line, 2);
