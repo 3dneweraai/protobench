@@ -623,8 +623,14 @@ impl App {
         leaves.is_some_and(|leaves| self.bars.fit.taken.contains(&leaves.step))
     }
 
+    /// Whether what it is the button of is there, with the bench as it is.
+    fn has(&self, entry: &OnBar) -> bool {
+        feature::action(entry.name).is_none_or(|action| (action.there)(self))
+    }
+
     fn is_on_bar(&self, entry: &OnBar) -> bool {
         entry.is_there(self.is_narrow(), self.bars.is_to_look)
+            && self.has(entry)
             && !self.has_left(entry.name)
             && (entry.name != MORE || self.left().next().is_some())
     }
@@ -634,7 +640,10 @@ impl App {
         let (is_narrow, is_to_look) = (self.is_narrow(), self.bars.is_to_look);
         feature::entries().iter().copied().filter(move |entry| {
             let is_in_more = entry.leaves.is_some_and(|leaves| leaves.is_in_more);
-            is_in_more && entry.is_there(is_narrow, is_to_look) && self.has_left(entry.name)
+            is_in_more
+                && entry.is_there(is_narrow, is_to_look)
+                && self.has(entry)
+                && self.has_left(entry.name)
         })
     }
 
