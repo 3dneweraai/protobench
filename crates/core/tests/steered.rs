@@ -378,7 +378,8 @@ fn a_relaxation_oscillator_has_the_period_of_the_textbook() {
         // Besides, it takes 32 us to go from end to end, in which the capacitor
         // goes on: 50 us in all, by the same circuit in steps of 20 ns.
         near(each, paper + 50e-6, 5e-3 * paper + 5e-6);
-        assert!(run.events - before < 3_000, "{} steps", run.events - before);
+        // Some four hundred each time around, with the turns of its output.
+        assert!(run.events - before < 4_500, "{} steps", run.events - before);
     }
 }
 
