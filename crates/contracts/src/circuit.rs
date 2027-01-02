@@ -36,6 +36,17 @@ pub struct TransistorModel {
     pub reverse_gain: f64,
 }
 
+/// A field-effect transistor of the N kind by the square law, which below its
+/// threshold goes on little by little, as a real one does.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FieldModel {
+    /// The voltage from its source to its gate at which it begins to let
+    /// through.
+    pub threshold: Volt,
+    /// How steep it is from there on, in amperes for each volt squared.
+    pub steepness: f64,
+}
+
 /// Something between two nodes, or three.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
@@ -78,6 +89,18 @@ pub enum Element {
         /// How it conducts.
         model: TransistorModel,
     },
+    /// A field-effect transistor of the N kind. The diode there is inside a
+    /// real one, from its source to its drain, is an element of its own.
+    Field {
+        /// Current is positive from here to the source.
+        drain: NodeId,
+        /// What a voltage on lets the drain through. It takes none itself.
+        gate: NodeId,
+        /// Where the current leaves, and what the gate is told from.
+        source: NodeId,
+        /// How it conducts.
+        model: FieldModel,
+    },
 }
 
 impl Element {
@@ -89,18 +112,23 @@ impl Element {
             Self::Transistor {
                 collector, emitter, ..
             } => (collector, emitter),
+            Self::Field { drain, source, .. } => (drain, source),
         }
     }
 
     /// Whether its current is no straight line of the voltage across it.
     pub fn bends(&self) -> bool {
-        matches!(self, Self::Diode { .. } | Self::Transistor { .. })
+        matches!(
+            self,
+            Self::Diode { .. } | Self::Transistor { .. } | Self::Field { .. }
+        )
     }
 
-    /// The third node of one that has it.
+    /// The third node of one that has it: a base, or a gate.
     pub fn base(&self) -> Option<NodeId> {
         match *self {
             Self::Transistor { base, .. } => Some(base),
+            Self::Field { gate, .. } => Some(gate),
             _ => None,
         }
     }

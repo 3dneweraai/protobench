@@ -136,6 +136,18 @@ pub struct Visit {
 }
 state!(value Visit { at, station, event });
 
+/// A network that a station looks for by its name, this one or another.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sought {
+    /// When it last did.
+    pub at: Time,
+    /// The station.
+    pub station: Mac,
+    /// The name it says.
+    pub name: String,
+}
+state!(value Sought { at, station, name });
+
 /// What left an access point.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PointOut {
@@ -243,10 +255,12 @@ pub struct AccessPoint {
     air: Vec<Leaving>,
     wire: VecDeque<Leaving>,
     visits: VecDeque<Visit>,
+    /// The other networks that are looked for, each once.
+    sought: VecDeque<Sought>,
 }
 state!(struct AccessPoint {
     on, now, beacon, sequence, free, made, group, group_sent, stations, group_held, waiting, air,
-    wire, visits
+    wire, visits, sought
 } leaves { settings, password });
 
 /// The kinds of management frame, as the first byte of a frame says them.
@@ -345,6 +359,7 @@ impl AccessPoint {
             air: Vec::new(),
             wire: VecDeque::new(),
             visits: VecDeque::new(),
+            sought: VecDeque::new(),
         };
         let [group, _] = point.make_up();
         point.group = group;
@@ -371,6 +386,13 @@ impl AccessPoint {
     /// Who came and went, the last [`RECORDS`](crate::RECORDS).
     pub fn visits(&self) -> &VecDeque<Visit> {
         &self.visits
+    }
+
+    /// The networks that stations look for by their names, this one among
+    /// them, each once, by when they last did. A program that waits for
+    /// another never joins this.
+    pub fn sought(&self) -> &VecDeque<Sought> {
+        &self.sought
     }
 
     /// Turns it on or off at an instant. Off, it says nothing and forgets
@@ -632,6 +654,12 @@ impl AccessPoint {
     fn probed(&mut self, header: &Header, body: &[u8]) {
         let wanted = element(body, 0).unwrap_or_default();
         let here = header.third == self.settings.address || is_group(header.third);
+        if !wanted.is_empty() {
+            let name = String::from_utf8_lossy(wanted).into_owned();
+            self.sought.retain(|one| one.name != name);
+            let (at, station) = (self.now, header.from);
+            record(&mut self.sought, Sought { at, station, name });
+        }
         if here && (wanted.is_empty() || wanted == self.settings.name.as_bytes()) {
             let answer = self.describe(PROBED, header.from);
             self.send(Self::PROBE, answer, false);

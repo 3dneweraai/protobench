@@ -1,4 +1,4 @@
-//! TCP, on the side that is called: many connections at once, each with its
+//! TCP, on the side of the services: many connections at once, each with its
 //! own window, over a link that neither loses nor mixes up what it takes.
 //!
 //! The other end can still lose something, when it has nowhere to put it, so
@@ -19,6 +19,8 @@ const DELAY: Span = Span::from_us(100);
 const WAIT: Span = Span::from_ms(1000);
 /// How many times it goes before the other end is given up.
 const TRIES: u32 = 8;
+/// How many more times it asks for a connection that nobody answers about.
+const CALLS: u32 = 2;
 /// How long a connection that ended is remembered, for whoever did not hear
 /// that it did.
 const LINGER: Span = Span::from_ms(2000);
@@ -45,12 +47,15 @@ pub(crate) enum Service {
     Broker,
     /// Whoever is outside of the simulation.
     Outside,
+    /// The browser, which is the one that calls.
+    Browser,
 }
 state!(
     enum Service {
         Web,
         Broker,
         Outside,
+        Browser,
     }
 );
 
@@ -66,6 +71,8 @@ state!(value Ends { far, near });
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Stage {
+    /// This end asked for it, and the program has yet to answer.
+    Calling,
     /// Whoever is outside has yet to say whether it answers.
     Asked,
     /// It was answered, and the program has yet to hear it.
@@ -77,6 +84,7 @@ enum Stage {
 }
 state!(
     enum Stage {
+        Calling,
         Asked,
         Answered,
         Open,
@@ -87,6 +95,8 @@ state!(
 /// What this end of a connection is to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Act {
+    /// To ask for the connection.
+    Call,
     /// To take the connection.
     Accept,
     /// To send bytes.
@@ -98,6 +108,7 @@ pub(crate) enum Act {
 }
 state!(
     enum Act {
+        Call,
         Accept,
         Send,
         End,
@@ -117,7 +128,7 @@ state!(value Plan { at, act, bytes });
 /// What the program did with a connection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Did {
-    /// Asked for it.
+    /// Asked for it, or took the one it was asked for.
     Ask,
     /// Sent bytes.
     Send,
@@ -125,6 +136,10 @@ pub(crate) enum Did {
     End,
     /// Broke it off, or is there no more.
     Lose,
+    /// Did not take the one it was asked for.
+    Refuse,
+    /// Said nothing when it was asked for one.
+    Miss,
 }
 
 /// What a service is told of a connection.
@@ -330,11 +345,40 @@ fn refusal(at: Time, ends: Ends, to: &Segment<'_>) -> Sent {
 }
 
 impl Connection {
+    /// One of which nothing was heard yet.
+    fn new(id: u64, service: Service, ends: Ends, stage: Stage, start: u32) -> Self {
+        Self {
+            id,
+            service,
+            ends,
+            stage,
+            acknowledged: start,
+            next: start.wrapping_add(1),
+            top: start.wrapping_add(1),
+            window: 0,
+            segment: SHORT_SEGMENT,
+            out: VecDeque::new(),
+            ending: false,
+            ended: false,
+            heard: 0,
+            far_ended: false,
+            again: None,
+            tries: 0,
+            repeated: 0,
+            plans: VecDeque::new(),
+        }
+    }
+
     fn say(&self, at: Time, flags: u8, number: u32, data: &[u8], came: &mut Came) {
         let segment = Segment {
             number,
             acknowledges: self.heard,
-            flags: flags | ACK,
+            // Who calls has heard nothing yet.
+            flags: if self.stage == Stage::Calling {
+                flags
+            } else {
+                flags | ACK
+            },
             window: WINDOW,
             most: (flags & SYN != 0).then_some(SEGMENT),
             data,
@@ -437,6 +481,10 @@ impl Connection {
         // Where there is no room the program may take as long as it wants:
         // it is asked again and again whether there is.
         let asks = self.stage == Stage::Open && self.window == 0;
+        if self.stage == Stage::Calling && self.tries >= CALLS {
+            self.tell(Did::Miss, &[], came);
+            return false;
+        }
         if self.tries >= TRIES && !asks {
             self.say(at, RST, self.next, &[], came);
             self.tell(Did::Lose, &[], came);
@@ -444,7 +492,7 @@ impl Connection {
         }
         self.tries += 1;
         self.again = Some(self.wait(at));
-        if self.stage == Stage::Answered {
+        if matches!(self.stage, Stage::Calling | Stage::Answered) {
             self.say(at, SYN, self.acknowledged, &[], came);
             return true;
         }
@@ -496,9 +544,37 @@ impl Connection {
         self.again = None;
     }
 
+    /// The program sent a segment to who called it. Gives whether there is
+    /// still a connection.
+    fn answered(&mut self, at: Time, segment: &Segment<'_>, came: &mut Came) -> bool {
+        let next = self.acknowledged.wrapping_add(1);
+        if !segment.has(ACK) || segment.acknowledges != next {
+            return true;
+        }
+        if segment.has(RST) {
+            self.tell(Did::Refuse, &[], came);
+            return false;
+        }
+        if segment.has(SYN) {
+            self.stage = Stage::Open;
+            (self.acknowledged, self.next, self.top) = (next, next, next);
+            self.heard = segment.number.wrapping_add(1);
+            self.window = segment.window.into();
+            self.segment = segment.most.unwrap_or(SHORT_SEGMENT).clamp(1, SEGMENT);
+            self.again = None;
+            self.tries = 0;
+            self.acknowledge(at, came);
+            self.tell(Did::Ask, &[], came);
+        }
+        true
+    }
+
     /// The program sent a segment. Gives whether there is still a
     /// connection.
     fn take(&mut self, at: Time, segment: &Segment<'_>, came: &mut Came) -> bool {
+        if self.stage == Stage::Calling {
+            return self.answered(at, segment, came);
+        }
         let ahead = after(self.heard, segment.number);
         if segment.has(RST) {
             let near = after(segment.number, self.heard).is_some_and(|n| n < WINDOW.into());
@@ -509,7 +585,7 @@ impl Connection {
         }
         match self.stage {
             // Still to be answered: that it asks again changes nothing.
-            Stage::Asked => return true,
+            Stage::Calling | Stage::Asked => return true,
             Stage::Answered if segment.has(SYN) => {
                 self.say(at, SYN, self.acknowledged, &[], came);
                 return true;
@@ -578,6 +654,10 @@ impl Connection {
             return true;
         };
         match act {
+            Act::Call => {
+                self.say(at, SYN, self.acknowledged, &[], came);
+                self.again = Some(self.wait(at));
+            }
             Act::Accept if self.stage == Stage::Asked => {
                 self.stage = Stage::Answered;
                 self.say(at, SYN, self.acknowledged, &[], came);
@@ -665,6 +745,30 @@ impl Tcp {
         }
     }
 
+    /// Asks the program at `far` for a connection with the browser, at an
+    /// instant. `near` is the address of the browser. Gives its number.
+    pub(crate) fn call(&mut self, at: Time, near: Ip, far: (Ip, u16)) -> u64 {
+        // The ports nobody listens on, one after the other, as long as the
+        // last with the same number is over.
+        const FIRST: u16 = 49_152;
+        self.count += 1;
+        let port = FIRST + u16::try_from(self.count % u64::from(u16::MAX - FIRST)).unwrap_or(0);
+        let ends = Ends {
+            far,
+            near: (near, port),
+        };
+        self.connections.retain(|one| one.ends != ends);
+        let start = self.start();
+        let mut one = Connection::new(self.count, Service::Browser, ends, Stage::Calling, start);
+        one.plans.push_back(Plan {
+            at,
+            act: Act::Call,
+            bytes: Vec::new(),
+        });
+        self.connections.push(one);
+        self.count
+    }
+
     /// The number of the first byte of the next connection.
     fn start(&self) -> u32 {
         // The mixing of SplitMix64.
@@ -703,6 +807,7 @@ impl Tcp {
                 && match one.stage {
                     Stage::Asked | Stage::Answered => one.heard != segment.number.wrapping_add(1),
                     Stage::Open | Stage::Over => true,
+                    Stage::Calling => false,
                 };
             if !fresh {
                 if !one.take(at, &segment, &mut came) {
@@ -733,24 +838,10 @@ impl Tcp {
         self.count += 1;
         let start = self.start();
         let mut one = Connection {
-            id: self.count,
-            service,
-            ends,
-            stage: Stage::Asked,
-            acknowledged: start,
-            next: start.wrapping_add(1),
-            top: start.wrapping_add(1),
             window: segment.window.into(),
             segment: segment.most.unwrap_or(SHORT_SEGMENT).clamp(1, SEGMENT),
-            out: VecDeque::new(),
-            ending: false,
-            ended: false,
             heard: segment.number.wrapping_add(1),
-            far_ended: false,
-            again: None,
-            tries: 0,
-            repeated: 0,
-            plans: VecDeque::new(),
+            ..Connection::new(self.count, service, ends, Stage::Asked, start)
         };
         one.tell(Did::Ask, &[], &mut came);
         if service != Service::Outside {

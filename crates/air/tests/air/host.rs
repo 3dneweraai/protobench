@@ -358,6 +358,36 @@ impl<L: Link> Host<L> {
         socket
     }
 
+    /// Takes a connection somebody asks this program for, on a port.
+    pub(crate) fn taken(&mut self, port: u16) -> usize {
+        let heard = loop {
+            let heard = self.hear_segment(Span::from_ms(100)).expect("it calls");
+            if heard.flags == SYN {
+                break heard;
+            }
+            // The last words of the one before.
+            self.accept(&heard);
+        };
+        assert_eq!(heard.data, []);
+        self.sockets.push(Socket {
+            port,
+            to: heard.from,
+            next: 4_000_000_000,
+            heard: heard.number.wrapping_add(1),
+            window: 5760,
+            got: Vec::new(),
+            ended: false,
+            broken: false,
+        });
+        assert_eq!(heard.to, port);
+        let socket = self.sockets.len() - 1;
+        self.segment(socket, SYN | ACK, &[]);
+        self.sockets[socket].next += 1;
+        let heard = self.hear_segment(Span::from_ms(100)).unwrap();
+        assert_eq!((heard.flags, heard.data.len()), (ACK, 0));
+        socket
+    }
+
     /// Sends bytes, in pieces of 1000.
     pub(crate) fn say(&mut self, socket: usize, data: &[u8]) {
         for piece in data.chunks(1000) {

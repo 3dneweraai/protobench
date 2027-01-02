@@ -11,8 +11,8 @@ use std::iter;
 use protobench_contracts::{Span, Time};
 use protobench_core::{BenchError, ProbeId};
 use protobench_project::{
-    Along, Answer, Built, Did, Facts, Finding, Harm, Kind, Paths, Picture, Record, Severity, Shows,
-    Terminal, Wish, findings, why,
+    Along, Answer, Built, Did, Facts, Finding, Harm, Kind, OnAir, Paths, Picture, Record, Severity,
+    Shows, Terminal, Wish, findings, why,
 };
 use protobench_scenario::{Act, Play, Recorder, Stage, View};
 use protobench_view::{Dots, Glow, Scene};
@@ -301,6 +301,17 @@ impl Sim {
         {
             for n in tuned {
                 self.built.set_generator(n, &opened.project.generators[n]);
+            }
+            self.opened = opened;
+            return Ok(());
+        }
+        // So does the server of the network around it.
+        if opened != *was
+            && opened.program == was.program
+            && let Some(pages) = opened.project.served_anew(&was.project)
+        {
+            for page in pages {
+                self.on_air(OnAir::Serve(page));
             }
             self.opened = opened;
             return Ok(());
@@ -726,6 +737,14 @@ impl Sim {
         self.send_typed();
         self.heard.typed_at(self.built.bench.now().as_ps(), line);
         self.did_by_hand(|| Act::Type(line.to_owned()));
+    }
+
+    /// Does something on the network around the board. What is opened has a
+    /// number.
+    pub(crate) fn on_air(&mut self, what: OnAir) -> Option<u64> {
+        let number = self.built.set_on_air(what);
+        self.goes_on();
+        number
     }
 
     /// Sends what was typed, once the board listens.

@@ -1229,7 +1229,9 @@ mod window_tests {
     /// What a part that is new to the page is looked for by: its name, in
     /// small letters and without what only parts its words.
     fn words(name: &str) -> String {
-        let name = name.to_lowercase().replace([',', '(', ')'], " ");
+        // The comma of a number stays: 2,2 inches are not two of them.
+        let name = name.to_lowercase().replace(", ", " ");
+        let name = name.replace(['(', ')'], " ");
         let name = name.replace(" × ", "x").replace('²', "2");
         name.split_whitespace().collect::<Vec<_>>().join(" ")
     }
