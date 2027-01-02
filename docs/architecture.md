@@ -876,8 +876,10 @@ that finding, so that its fix is one click away here too.
 
 What each part is there to do and what it needs for that is in its folder, under
 `deeds`: a servo wants its legs joined, 4 V, a pin that sends it pulses of the
-right length, and to have moved. A folder that says nothing it is there to do is
-no part, so one that is added cannot be without it.
+right length, and to have moved. A module that says the same on two legs wants
+`{"either": ["DO", "AO"]}`: one of them, whichever, on a pin that the program
+looks at. A folder that says nothing it is there to do is no part, so one that is
+added cannot be without it.
 
 Where the current of a part comes from and where it goes is found in the wiring,
 through resistors, contacts, transistors and relays, and each of those that is on
