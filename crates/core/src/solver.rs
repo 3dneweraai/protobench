@@ -65,7 +65,7 @@ const NEARLY: f64 = 1e-3;
 const LITTLE: f64 = 1e-6;
 /// What a coil lets through beside what it holds, at an instant, in siemens:
 /// when nothing else takes its current, it is seen in volts.
-const LOOSE: f64 = 1e-7;
+const LOOSE: f64 = 1e-9;
 /// The least a step is, in seconds.
 const SHORTEST: f64 = 1e-9;
 /// One that moves slower than this, in volts a second, does not move.
@@ -75,8 +75,10 @@ const ARRIVED: f64 = 1e-3;
 /// The share of its way that one moves in a step, and the least, in volts.
 const STRIDE: f64 = 0.35;
 const LEAST: f64 = 2e-3;
-/// One that has nowhere to rest moves by this much, in volts.
+/// What has nowhere to rest moves by this much, in volts: a capacitor, and a
+/// leg, which goes in a straight line.
 const ASTRAY: f64 = 0.1;
+const FAR: f64 = 0.5;
 /// With less than this to go, in volts, it gets there in one step. And it only
 /// follows what goes no farther in a step, nor faster than this share of what it
 /// can.
@@ -86,6 +88,8 @@ const EASY: f64 = 0.1;
 const LEAVING: f64 = 1e-2;
 /// Rounds to find where they would rest, which there may be none of.
 const TRIES: usize = 60;
+/// From this round on, every other one goes straight to what is wanted of it.
+const OVER: usize = 20;
 /// Solutions kept of each piece.
 const KEPT: usize = 16;
 
@@ -131,6 +135,8 @@ struct Work {
     ties: Vec<(usize, usize, f64)>,
     /// The steered elements, and what the aim of each is by.
     laws: Vec<(usize, Leg, Law)>,
+    /// The pieces they were on, round after round.
+    seen: Vec<f64>,
     last: Vec<f64>,
     solution: Vec<f64>,
     /// How long the step being taken is.
@@ -402,12 +408,25 @@ impl Resistive {
         // Where there may be no rest at all, it is not looked for for long.
         let is_sought = aims == Aims::There && !piece.slow.is_empty();
         let rounds = if is_sought { TRIES } else { MAX_ITERATIONS };
+        // With nothing else that bends, a round goes by the pieces they are on
+        // and by nothing more: to be again where it was is to go around.
+        let is_straight = !work.laws.is_empty() && {
+            let mut all = piece.elements.iter().map(|e| &self.netlist.elements[*e]);
+            all.all(|e| !e.bends() || matches!(e, Element::Steered { .. }))
+        };
+        // Then they go over what is between where they are and where they want
+        // to be, once.
+        let mut is_over = false;
+        work.seen.clear();
+        for (element, ..) in &work.laws {
+            work.seen.push(self.junctions[*element][0]);
+        }
 
         let size = piece.nodes.len();
         let width = size + 1;
         work.last.clear();
         work.last.resize(size, f64::INFINITY);
-        for _ in 0..rounds {
+        for round in 0..rounds {
             #[cfg(test)]
             crate::math::ROUNDS.set(crate::math::ROUNDS.get() + 1);
             work.matrix.clear();
@@ -527,7 +546,12 @@ impl Resistive {
                 let [kept, last] = self.junctions[*element];
                 let on = On::of(kept);
                 moved |= found.on != on || (found.aim - last).abs() > TOLERANCE;
-                self.junctions[*element] = [leg.toward(on, found.on).kept(), found.aim];
+                let next = if is_over || round >= OVER && round % 2 == 1 {
+                    found.on
+                } else {
+                    leg.toward(on, found.on)
+                };
+                self.junctions[*element] = [next.kept(), found.aim];
             }
             // What moves as one takes nothing through what joins it.
             let is_little = |step: f64, conductance: f64| {
@@ -543,6 +567,23 @@ impl Resistive {
                 return Ok(true);
             }
             std::mem::swap(&mut work.last, &mut work.solution);
+            if is_straight {
+                let now = work.laws.iter().map(|(e, ..)| self.junctions[*e][0]);
+                let many = work.laws.len();
+                let mut before = work.seen.chunks_exact(many).rev();
+                let is_same = |was: &[f64]| now.clone().eq(was.iter().copied());
+                if before.next().is_some_and(is_same) {
+                    continue;
+                }
+                if before.any(is_same) {
+                    if is_over {
+                        break;
+                    }
+                    is_over = true;
+                    work.seen.clear();
+                }
+                work.seen.extend(now);
+            }
         }
         Err(EngineError::Failed("the circuit did not converge".into()))
     }
@@ -987,7 +1028,7 @@ impl Resistive {
                 on if on > 0.0 => (STRIDE * left.abs()).max(LEAST),
                 // Away from where it could rest, ever faster.
                 _ if left.abs() > ARRIVED / 1e3 => STRIDE * left.abs(),
-                _ => ASTRAY,
+                _ => FAR,
             } / speed;
             // What feeds itself is soon much faster, and at most this much.
             Some(match &self.netlist.elements[leg] {

@@ -870,6 +870,7 @@ fn lay(bench: &mut Bench, kind: Kind, legs: &[NetId]) -> Result<Vec<Option<PartI
                 b: NodeId(0),
                 capacitance: Farad(farads.with(&settings)),
             },
+<<<<<<< HEAD
             Is::Winds(ohms, henries) => Element::Coil {
                 a: NodeId(0),
                 b: NodeId(0),
@@ -879,10 +880,19 @@ fn lay(bench: &mut Bench, kind: Kind, legs: &[NetId]) -> Result<Vec<Option<PartI
             Is::Junction(junction) => match junction.of(chosen) {
                 Some(junction) => diode(modelled(junction)),
                 None => {
+||||||| ce9ac2b9
+            Is::Junction(junction) => match junction.of(chosen) {
+                Some(junction) => diode(modelled(junction)),
+                None => {
+=======
+            Is::Junction(junction) => {
+                let Some(junction) = junction.of(chosen) else {
+>>>>>>> claude/part-watts
                     all.push(None);
                     continue;
-                }
-            },
+                };
+                diode(modelled(junction))
+            }
             Is::Transistor(npn) => {
                 let base = ends[n + 1].0;
                 let model = TransistorModel {
