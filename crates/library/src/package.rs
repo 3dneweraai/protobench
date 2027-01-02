@@ -1017,8 +1017,8 @@ impl Package {
         let shown = written.code.as_ref().map_or(Ok(0), |code| code.lights());
         let shown = shown.map_err(|wrong| format!("`code`: {wrong}"))?;
         let read = if shown > 0 { shown } else { lights };
-        let mut of_digits = written.digits.iter().flat_map(Digit::lights);
-        if let Some(light) = of_digits.find(|light| *light >= read) {
+        let all = written.digits.iter().flat_map(Digit::lights).max();
+        if let Some(light) = all.filter(|light| *light >= read) {
             return Err(format!(
                 "`digits` has light {light}, and there are {read}, from 0"
             ));
