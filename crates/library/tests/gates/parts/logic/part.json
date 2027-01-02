@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "id": "logic",
+  "letter": "Q",
+  "shopping": {"name": ["Logic level", "Nível lógico"]},
+  "legs": [
+    {"name": "G"},
+    {"name": "D", "wants": "+"},
+    {"name": "S", "wants": "-"}
+  ],
+  "branches": [
+    {"between": ["D", "S"], "how": "channel", "transistor": {"threshold": 1.5, "ohms": 0.04, "at": 5}, "strong": true},
+    {"between": ["G", "S"], "how": "holds", "farads": 1e-9},
+    {"between": ["S", "D"], "how": "diode", "junction": {"saturation": 1e-12, "emission": 1, "ohms": 0.02}, "strong": true}
+  ],
+  "limits": {"amperes": 5},
+  "deeds": [
+    {"does": "lets-through", "needs": ["joined", "opens", {"current": {"least": 1e-05, "onwards": true}}]}
+  ],
+  "stands": {"holes": "row", "placed": 3, "front": true}
+}

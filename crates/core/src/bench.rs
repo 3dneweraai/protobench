@@ -3,9 +3,9 @@ mod rewind;
 use std::{any::Any, fmt};
 
 use protobench_contracts::{
-    Ampere, Change, Circuit, Coulomb, Drive, Element, ElementId, Engine, EngineError, Input, Joule,
-    Netlist, NodeId, Ohm, Output, PinId, PortId, Span, Stop, Time, TransistorModel, Unfit, Volt,
-    Watt,
+    Ampere, Change, Circuit, Coulomb, Drive, Element, ElementId, Engine, EngineError, FieldModel,
+    Input, Joule, Netlist, NodeId, Ohm, Output, PinId, PortId, Span, Stop, Time, TransistorModel,
+    Unfit, Volt, Watt,
 };
 
 use crate::{
@@ -373,6 +373,25 @@ impl Bench {
             model,
         };
         self.part(element, collector, emitter)
+    }
+
+    /// Puts a field-effect transistor between three nets: drain, gate and
+    /// source. Its current and voltage are those from drain to source.
+    pub fn field(
+        &mut self,
+        model: FieldModel,
+        [drain, gate, source]: [NetId; 3],
+    ) -> Result<PartId, BenchError> {
+        if gate.0 >= self.nets.len() {
+            return Err(BenchError::UnknownPin);
+        }
+        let element = Element::Field {
+            drain: NodeId(0),
+            gate: node(gate.0),
+            source: NodeId(0),
+            model,
+        };
+        self.part(element, drain, source)
     }
 
     /// Changes a resistor now: a finger on a button, a knob turned.
@@ -1025,6 +1044,12 @@ fn between(element: Element, from: NodeId, to: NodeId) -> Element {
             collector: from,
             base,
             emitter: to,
+            model,
+        },
+        Element::Field { gate, model, .. } => Element::Field {
+            drain: from,
+            gate,
+            source: to,
             model,
         },
         other => other,

@@ -7,8 +7,8 @@ pub use tape::{Act, Found, Look, Past, Search, Sought};
 use std::{collections::HashMap, fmt};
 
 use protobench_contracts::{
-    Ampere, DiodeModel, Element, Engine, EngineError, Farad, NodeId, Ohm, PinId, PinUse, Span,
-    Time, TransistorModel, Volt,
+    Ampere, DiodeModel, Element, Engine, EngineError, Farad, FieldModel, NodeId, Ohm, PinId,
+    PinUse, Span, Time, TransistorModel, Volt,
 };
 use protobench_core::{Bench, BenchError, EngineId, NetId, PartId, ProbeId};
 use protobench_engine_avr::{AnyAvr, FlashError};
@@ -858,6 +858,15 @@ fn lay(bench: &mut Bench, kind: Kind, legs: &[NetId]) -> Result<Vec<PartId>, Pro
                     reverse_gain: npn.reverse_gain,
                 };
                 all.push(bench.transistor(model, [legs[from], legs[base], legs[to]])?);
+                continue;
+            }
+            Is::Field(field) => {
+                let gate = package.ends[n + 1].0;
+                let model = FieldModel {
+                    threshold: Volt(field.threshold),
+                    steepness: field.steepness(),
+                };
+                all.push(bench.field(model, [legs[from], legs[gate], legs[to]])?);
                 continue;
             }
             Is::Base | Is::Pushes => continue,

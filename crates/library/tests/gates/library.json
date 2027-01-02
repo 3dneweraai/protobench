@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "name": [
+    "Gates",
+    "Portas"
+  ],
+  "what": [
+    "Transistors that open by a voltage, for the tests.",
+    "Transistores que abrem por uma tensão, para os testes."
+  ],
+  "license": "MIT OR Apache-2.0",
+  "parts": [
+    "logic",
+    "power"
+  ]
+}

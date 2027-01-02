@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "id": "power",
+  "letter": "Q",
+  "shopping": {"name": ["Wants ten volts", "Quer dez volts"]},
+  "legs": [
+    {"name": "G"},
+    {"name": "D", "wants": "+"},
+    {"name": "S", "wants": "-"}
+  ],
+  "branches": [
+    {"between": ["D", "S"], "how": "channel", "transistor": {"threshold": 5.5, "ohms": 0.05, "at": 10}, "strong": true},
+    {"between": ["G", "S"], "how": "holds"}
+  ],
+  "limits": {"amperes": 5},
+  "deeds": [
+    {"does": "lets-through", "needs": ["joined", "opens", {"current": {"least": 1e-05, "onwards": true}}]}
+  ],
+  "stands": {"holes": "row", "placed": 3, "front": true}
+}
