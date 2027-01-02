@@ -111,6 +111,17 @@ impl Comparator {
         Some(raw)
     }
 
+    /// The cycle its flag next goes up in, as things are, if it is down.
+    pub(crate) fn rises(&self) -> Option<u64> {
+        let strikes = !self.flagged && self.out != self.raw && self.strikes(self.raw);
+        strikes.then_some(self.due)
+    }
+
+    /// Whether its flag is up at the cycle `when`.
+    pub(crate) fn is_up(&self, when: u64) -> bool {
+        self.read(when) & ACI != 0
+    }
+
     /// `ACSR` at the cycle `when`.
     pub(crate) fn read(&self, when: u64) -> u8 {
         let mut ahead = *self;
@@ -141,10 +152,8 @@ impl Comparator {
             u64::MAX
         } else if self.flagged {
             self.since
-        } else if self.out != self.raw && self.strikes(self.raw) {
-            self.due
         } else {
-            u64::MAX
+            self.rises().unwrap_or(u64::MAX)
         }
     }
 

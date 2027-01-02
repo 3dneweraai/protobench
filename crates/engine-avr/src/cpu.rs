@@ -840,6 +840,8 @@ impl<C: Chip> Cpu<C> {
     fn is_triggered(&self) -> bool {
         match self.converter.source() {
             Some(Source::Timer(n, flag)) => self.timers[n].is_up(flag, self.when),
+            Some(Source::Comparator) => self.comparator.is_up(self.when),
+            Some(Source::Outside) => self.outside & 1 != 0,
             Some(Source::Free) => self.converter.is_flagged(),
             None => false,
         }
@@ -859,6 +861,7 @@ impl<C: Chip> Cpu<C> {
         // Its output may be what catches the count of timer 1.
         let captures = self.comparator.captures();
         if captures && let Some(count) = self.timers[1].caught(rising, cycle) {
+            self.capture(1, cycle);
             self.timers[1].catch(count);
         }
         // Most of the time nothing listens to it.
@@ -867,6 +870,21 @@ impl<C: Chip> Cpu<C> {
         }
         self.stale = true;
         true
+    }
+
+    /// A timer catches its count at `cycle`, which may start the converter.
+    fn capture(&mut self, n: usize, cycle: u64) {
+        if self.converter.source() == Some(Source::Timer(n, ICF))
+            && !self.timers[n].is_up(ICF, cycle)
+        {
+            self.trip(cycle);
+        }
+    }
+
+    /// The flag that starts the converter went up at `cycle`, by a pin.
+    fn trip(&mut self, cycle: u64) {
+        self.converter.run_to(cycle, &self.analog);
+        self.converter.start(cycle);
     }
 
     /// The voltage on a pin changed, at `cycle`: only on one the converter or
@@ -959,6 +977,16 @@ impl<C: Chip> Cpu<C> {
         self.data[usize::from(EICR) + n / 4] >> (2 * (n % 4)) & 3
     }
 
+    /// Whether an external interrupt asks when its pin goes up, or down.
+    fn hears(&self, n: usize, rising: bool) -> bool {
+        match self.sense(n) {
+            0 => false,
+            1 => true,
+            2 => !rising,
+            _ => rising,
+        }
+    }
+
     /// Whether an external interrupt asks at the level of its pin, and does.
     fn is_low(&self, n: usize) -> bool {
         let (port, bit) = C::OUTSIDE[n];
@@ -1015,8 +1043,8 @@ impl<C: Chip> Cpu<C> {
     /// the watchdog resets the chip.
     pub(crate) fn refresh(&mut self) {
         self.stale = false;
-        if let Some(Source::Timer(n, flag)) = self.converter.source() {
-            self.expect(n, flag);
+        if let Some(source) = self.converter.source() {
+            self.expect(source);
         }
         self.bite = self.watchdog.bites();
         let asks = if self.depth == IDLE {
@@ -1072,10 +1100,18 @@ impl<C: Chip> Cpu<C> {
 
     /// Tells the converter when the flag that starts it next goes up.
     #[cold]
-    fn expect(&mut self, n: usize, flag: u8) {
+    fn expect(&mut self, source: Source) {
         self.converter.run_to(self.cycles, &self.analog);
-        let rises = self.timers[n].rises(flag).unwrap_or(u64::MAX);
-        self.converter.expect(rises);
+        let rises = match source {
+            Source::Timer(n, flag) => self.timers[n].rises(flag),
+            Source::Comparator => {
+                self.comparator.run_to(self.cycles);
+                self.comparator.rises()
+            }
+            // By itself, or by a pin, which no one knows when moves.
+            Source::Free | Source::Outside => return,
+        };
+        self.converter.expect(rises.unwrap_or(u64::MAX));
     }
 
     /// Whether the next thing it does is to go into an interrupt.
@@ -1262,6 +1298,14 @@ impl<C: Chip> Cpu<C> {
                 self.stale = true;
             }
         }
+        if self.converter.source() == Some(Source::Outside)
+            && C::OUTSIDE[0] == (port, bit)
+            && !deep
+            && self.outside & 1 == 0
+            && self.hears(0, rising)
+        {
+            self.trip(cycle);
+        }
         for (n, reach) in C::TIMERS.all().iter().enumerate() {
             // A timer catches its count here, unless the comparator took
             // that place, as it may of timer 1.
@@ -1270,6 +1314,7 @@ impl<C: Chip> Cpu<C> {
                 && !(n == 1 && self.comparator.captures())
                 && let Some(count) = self.timers[n].caught(rising, cycle)
             {
+                self.capture(n, cycle);
                 self.caught[n] = Some(count);
             }
             // Or counts the edges, when told to.
@@ -1363,12 +1408,7 @@ impl<C: Chip> Cpu<C> {
                 }
                 let moved = |pins: &C::Ports<u8>| pins[port] >> bit & 1 == 1;
                 let (rose, fell) = (moved(&self.rose), moved(&self.fell));
-                let asks = match self.sense(n) {
-                    0 => false,
-                    1 => rose || fell,
-                    2 => fell,
-                    _ => rose,
-                };
+                let asks = rose && self.hears(n, true) || fell && self.hears(n, false);
                 self.outside |= u8::from(asks) << n;
             }
         }
