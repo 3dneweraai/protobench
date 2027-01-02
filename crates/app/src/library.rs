@@ -446,13 +446,53 @@ pub(crate) fn nearest(query: &str) -> Vec<Entry> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use protobench_project::LedColor;
 
     use super::*;
 
     fn found(query: &str) -> Vec<Kind> {
         find(query).into_iter().map(|e| e.kind).collect()
+    }
+
+    /// Where the guide of the parts is.
+    pub(crate) const GUIDE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/parts.md");
+
+    /// The guide of the parts, with every part there is in its list.
+    pub(crate) fn listed(text: &str) -> String {
+        const BEGIN: &str = "update.sh`. -->\n";
+        let titles = [
+            "Basics",
+            "Inputs and sensors",
+            "Light and sound",
+            "Movement and power",
+            "Chips",
+        ];
+        let lines = Group::ALL.into_iter().zip(titles).map(|(own, title)| {
+            let mut names: Vec<String> = Vec::new();
+            for kind in ALL.iter().filter(|kind| group(**kind) == own) {
+                let package = kind.package();
+                let name = match &package.guide.title {
+                    Some(title) => title[0].clone(),
+                    None => kind.named(&package.shopping)[0].clone(),
+                };
+                if !names.contains(&name) {
+                    names.push(name);
+                }
+            }
+            format!("- **{title}**: {}.", names.join("; "))
+        });
+        let list = lines.collect::<Vec<_>>().join("\n");
+        let from = text.find(BEGIN).unwrap() + BEGIN.len();
+        let to = text.find("<!-- And this is its end").unwrap();
+        format!("{}\n{list}\n\n{}", &text[..from], &text[to..])
+    }
+
+    #[test]
+    fn the_guide_lists_every_part() {
+        let text = std::fs::read_to_string(GUIDE).unwrap();
+        // `library/update.sh` writes it.
+        assert_eq!(listed(&text), text);
     }
 
     #[test]

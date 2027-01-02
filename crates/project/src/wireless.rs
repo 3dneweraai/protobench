@@ -102,7 +102,7 @@ impl Served {
             Page::text(&self.content)
         };
         if content.starts_with('<') {
-            page.kind = "text/html".to_owned();
+            "text/html".clone_into(&mut page.kind);
         }
         page.status = self.status;
         page

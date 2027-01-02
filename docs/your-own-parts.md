@@ -23,6 +23,9 @@ The first makes a library that works, with the touch sensor in it. The second
 opens the window with the sensor on a breadboard. Press the sensor, put the
 finger on it in the panel, and the light of the board comes on.
 
+The first time, the window asks for your GitHub, as it does to build anything.
+The project of a trial stays on your computer: nothing of it is published.
+
 What is in the folder:
 
 | | |
@@ -67,9 +70,13 @@ Every text a person reads is in English and in Portuguese, always as a pair.
 | --- | --- |
 | `part.json` | Legs, what is between them, how much it takes, how it stands |
 | `drawing.json` | How it looks, in millimeters, from the middle of its legs |
-| `symbol.json` | How it is drawn in a schematic, and what it is in KiCad |
+| `symbol.json` | How it is drawn in a schematic, and what it is in KiCad: where nothing there is right, name it anything after `Protobench:`, and its symbol and footprint are made for it |
 | `guide.json` | What is told of it: what it does, how, what it needs, how it is wired |
 | `practice.ino` | The first sketch to try with it |
+
+A footprint that is made has the two rows of a chip 7.62 mm apart, as they are
+over the gap of a breadboard. Where the real part is wider, say how many holes:
+`"stands": {"holes": "chip", "rows": 6, "placed": 0}`.
 
 The quickest way to a new one is to copy the folder of a part that is like it:
 [all of ours](https://github.com/3dneweraai/protobench-parts/tree/main/parts) are
