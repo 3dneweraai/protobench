@@ -1,7 +1,7 @@
 use alloc::{string::String, vec::Vec};
 use core::{any::Any, fmt};
 
-use crate::{Drive, Time, Volt};
+use crate::{Drive, Ohm, Time, Volt};
 
 /// A pin of one engine: its index in [`Descriptor::pins`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -124,6 +124,14 @@ pub enum Output {
         pin: PinId,
         /// How it drives from now on.
         drive: Drive,
+    },
+    /// A part that it opens and closes by itself, and that no pin is, resists
+    /// something else from now on.
+    Resists {
+        /// Which, by the number it was lent with.
+        branch: u16,
+        /// How much.
+        resistance: Ohm,
     },
 }
 

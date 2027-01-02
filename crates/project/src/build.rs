@@ -22,7 +22,7 @@ pub use protobench_parts::Moves;
 
 use crate::{
     Board, Chip, Kind, LedColor, Part, Project, Terminal, chip, findings::given, harm::Harms,
-    heed::Heeds,
+    heed::Heeds, marks,
 };
 
 /// A project ready to run.
@@ -459,6 +459,14 @@ impl Built {
         self.works(part)?.pixels()
     }
 
+    /// What is read on the digits of a part, by the lights its code shows.
+    pub fn written(&self, part: usize) -> Option<String> {
+        let digits = &self.parts.get(part)?.kind.package().digits;
+        let colors = self.pixels(part).filter(|_| !digits.is_empty())?.colors();
+        let is_lit = |light: usize| colors.get(light).is_some_and(|color| *color != [0; 3]);
+        Some(marks::text(digits, is_lit))
+    }
+
     /// The note a passive buzzer is given: how the voltage across it goes up
     /// and down.
     pub fn tone(&self, part: usize) -> Option<&Tone> {
@@ -890,6 +898,16 @@ fn make(bench: &mut Bench, part: &Part, legs: &[NetId]) -> Result<Made, Problem>
     if let Some(engine) = engine {
         for (leg, net) in legs.iter().enumerate() {
             bench.connect(*net, engine, pin_of(leg))?;
+        }
+        let code = kind.package().code.as_ref();
+        for branch in code.map_or(&[][..], |code| &code.at_once) {
+            // Some of those before it are nothing on the bench.
+            let before = kind.package().branches.iter().take(*branch);
+            let laid = before.filter(|branch| !matches!(branch.is, Is::Base | Is::Pushes));
+            let part = branches.get(laid.count());
+            if let (Some(part), Ok(number)) = (part, u16::try_from(*branch)) {
+                bench.lend(engine, number, *part)?;
+            }
         }
     }
     Ok(Made {

@@ -61,7 +61,9 @@ Only `interface` has to be there.
   of wiring them make the same address, or if one makes an address outside of
   0x08 to 0x77.
 - `passes`: it does something as time goes by, once a millisecond. What its
-  branches resist changes only there.
+  branches resist changes only there, but for a contact of a chip: a branch whose
+  `how` is `contact` and that says `"at_once": true` changes at the moment any
+  call says so. A relay takes milliseconds and needs none of that.
 - `after`: how many seconds after something changes its legs move, as a chip
   takes from a clock to its output.
 - `hair`: by how little, in volts, what a leg is pulled to may move and the leg
@@ -70,6 +72,13 @@ Only `interface` has to be there.
 - `told_as`: what a run that it stops calls it, where that is not its `id`.
 - `shows`: what it has to be looked at or listened to: `characters`, `dots`,
   `lights`, `tone`, `asked`, `knob`, `steps` or `hours`.
+- `lights`: how many there are, in one that `shows` its `lights`: up to 256, and
+  8 when it is not told. In `drawing.json` a paint with `"shine": {"light": 0}`
+  is lit by the first of them. In an `each` that is at the first place, and at
+  each place after it, it is by the light after: a row of 64 is one shape. A
+  `lamp` that is `"of": [0, 64]` throws on what is around it what those give
+  together. There is room for 64 lamps on a whole bench, so a part has one or
+  two of these and not one to a light.
 
 ## What it exports
 
@@ -133,12 +142,28 @@ stops.
 | --- | --- |
 | `characters` | 40 `u32`, a bit for each of 80 by 16 dots; 32 bytes, the character in each place; a byte, whether the light behind it is on |
 | `dots` | 256 `u32`, a bit for each of 128 by 64 dots; a `u32`, how bright, up to 256, or 0 for off |
-| `lights` | 8 `u32`, `0xRRGGBB`; three `u32`, how many times they were shown, how many pulses were no bit, and how long the last of those was, in nanoseconds |
+| `lights` | A `u32` for each, `0xRRGGBB`, 8 when `lights` does not say how many; three `u32`, how many times they were shown, how many pulses were no bit, and how long the last of those was, in nanoseconds |
 | `tone` | Three `u64`, how many times the voltage went up, when it last did and how long after the time before; a `u32`, by how many millivolts |
 | `asked` | Three `u32`: how many times it answered, was asked too shortly, and too soon |
 | `knob` | Two `i64`, where it is in quarters of a click and the click it is turned to; a `u64`, for how long it waited |
 | `steps` | An `f64`, how many steps a motor was told to take and did not, less than none when it was to go backwards; a `u32`, whether coils of it that undo each other are on together |
 | `hours` | An `f64`, the time a clock shows, in seconds since 2000, or below 0 while it stands still; then the three `u32` of `asked` |
+
+### Digits that are read
+
+What is on digits of seven bars is read as one text when `part.json` says which
+light is which bar, from the left:
+
+```json
+"shows": ["text"],
+"digits": [[0, 1, 2, 3, 4, 5, 6, null], [8, 9, 10, 11, 12, 13, 14, 15], 32]
+```
+
+A digit is its lights from A to G and then its point, with `null` for what it has
+not, and a number alone is a colon. Lights are counted from 0: they are those the
+code shows, or the branches that shine of a part with no such code. A scenario
+says `shows: "12:34"`, and the assistant is told the same. The letters that seven
+bars can draw are read as capitals, and what is no mark is a `?`.
 
 ## How far it goes
 

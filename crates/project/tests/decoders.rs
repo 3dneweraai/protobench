@@ -282,7 +282,8 @@ fn a_strip_of_lights_is_read_as_the_colors_it_shows() {
         .position(|p| p.kind == Kind::ours("ws2812"));
     let shown = built.pixels(strip.unwrap()).unwrap().colors();
     let sent: Vec<What> = items[items.len() - 8..].iter().map(|i| i.what).collect();
-    assert_eq!(sent, shown.map(What::Color));
+    let shown: Vec<What> = shown.into_iter().map(What::Color).collect();
+    assert_eq!(sent, shown);
 }
 
 #[test]

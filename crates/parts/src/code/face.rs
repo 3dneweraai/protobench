@@ -19,11 +19,12 @@ pub(super) enum Shown {
 }
 
 impl Shown {
-    pub(super) fn new(face: Face) -> Self {
+    /// This many lights, where it is lights that it shows.
+    pub(super) fn new(face: Face, lights: usize) -> Self {
         match face {
             Face::Characters => Self::Characters(Screen::new()),
             Face::Dots => Self::Dots(Panel::new()),
-            Face::Lights => Self::Lights(Pixels::new()),
+            Face::Lights => Self::Lights(Pixels::new(lights)),
             Face::Tone => Self::Tone(Tone::new()),
             Face::Asked => Self::Asked(Asked::default()),
             Face::Knob => Self::Knob(Knob::new(0)),
@@ -37,7 +38,7 @@ impl Shown {
     /// - `characters`: 40 `u32` of dots, 32 bytes of characters, and a byte
     ///   for the light behind it;
     /// - `dots`: 256 `u32` of dots, and a `u32` of how bright, up to 256;
-    /// - `lights`: a `u32` for each of 8, `0xRRGGBB`, and three more: how many
+    /// - `lights`: a `u32` for each, `0xRRGGBB`, and three more: how many
     ///   times they were shown, the pulses that were neither bit, and how long
     ///   the last of those was, in nanoseconds;
     /// - `tone`: three `u64`, how many times it went up, when it last did and
@@ -55,7 +56,7 @@ impl Shown {
         match self {
             Self::Characters(_) => (Screen::WORDS + 8) * 4 + 1,
             Self::Dots(_) => (Panel::WORDS + 1) * 4,
-            Self::Lights(_) => (Pixels::COUNT + 3) * 4,
+            Self::Lights(pixels) => (pixels.count() + 3) * 4,
             Self::Tone(_) => 28,
             Self::Asked(_) | Self::Steps(_) => 12,
             Self::Knob(_) => 24,
@@ -85,9 +86,9 @@ impl Shown {
     }
 
     /// Goes back to what it is before anything is shown.
-    pub(super) fn clear(&mut self, face: Face) -> Result<(), Unfit> {
+    pub(super) fn clear(&mut self, face: Face, lights: usize) -> Result<(), Unfit> {
         let mut blank = Vec::new();
-        match Self::new(face) {
+        match Self::new(face, lights) {
             Self::Characters(screen) => screen.save(&mut blank),
             Self::Dots(panel) => panel.save(&mut blank),
             Self::Lights(pixels) => pixels.save(&mut blank),

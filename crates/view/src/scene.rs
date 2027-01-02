@@ -29,6 +29,9 @@ pub struct Lamp {
     pub color: Vec3,
     /// How far its glow reaches, in millimeters.
     pub reach: f32,
+    /// The lights it is all of, where its light is theirs: the first, of
+    /// those of the scene, and how many.
+    pub of: Option<[usize; 2]>,
 }
 
 /// Anything on the desk that can be pointed at.
@@ -136,8 +139,13 @@ pub struct Scene {
     pub(crate) mesh: Mesh,
     /// The board's own LED, on pin 13, then the LEDs of the project in order.
     pub lamps: Vec<Lamp>,
-    /// Which lamps each part of the project has, in the order of its branches.
+    /// Which lamps each part of the project has, in the order of its branches,
+    /// but for those that are of lights its code shows.
     pub lamp_of: Vec<Vec<usize>>,
+    /// How many lights the codes of its parts show.
+    pub lights: usize,
+    /// The first of those that each part of the project has, if it has any.
+    pub light_of: Vec<Option<usize>>,
     /// What turns, and around where.
     pub(crate) spinners: Vec<Vec3>,
     /// Which of them each part of the project has, if any.
@@ -393,6 +401,8 @@ impl Scene {
             mesh: Mesh::default(),
             lamps: Vec::new(),
             lamp_of: Vec::new(),
+            lights: 0,
+            light_of: Vec::new(),
             spinners: Vec::new(),
             spin_of: Vec::new(),
             key_bodies: Vec::new(),
@@ -904,7 +914,11 @@ impl Scene {
             vec![from, up(from, height), up(to, height), to]
         };
         self.through.push(kind.branches().iter().map(way).collect());
-        self.lamp_of.push((lamps..self.lamps.len()).collect());
+        let of_branches = (lamps..self.lamps.len()).filter(|lamp| self.lamps[*lamp].of.is_none());
+        self.lamp_of.push(of_branches.collect());
+        let shown = kind.package().code.as_ref().map_or(0, |code| code.lights);
+        self.light_of.push((shown > 0).then_some(self.lights));
+        self.lights += shown;
         self.spin_of
             .push((spinners < self.spinners.len()).then_some(spinners));
         self.keys_of

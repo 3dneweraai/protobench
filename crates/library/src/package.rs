@@ -147,6 +147,9 @@ pub struct Package {
     pub words: Words,
     /// What a scenario can see of it.
     pub shows: Vec<Shows>,
+    /// The digits that are read on it, from the left, by its lights, counted
+    /// from 0: those its code shows, or else its branches that shine.
+    pub digits: Vec<Digit>,
     /// What is told to whoever puts it in its place.
     pub assembly: Vec<Note>,
     /// What it is called in a shop.
@@ -326,6 +329,28 @@ pub enum Shows {
     Note,
     /// What comes out of it.
     Outputs,
+}
+
+/// A digit of seven bars, or what is between two of them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(untagged)]
+pub enum Digit {
+    /// The lights that are its bars, from A to G, and then its point. One it
+    /// has not is a `null`.
+    Bars([Option<usize>; 8]),
+    /// The light of a colon.
+    Colon(usize),
+}
+
+impl Digit {
+    /// Its lights.
+    fn lights(&self) -> impl Iterator<Item = usize> {
+        let (bars, colon) = match self {
+            Self::Bars(bars) => (*bars, None),
+            Self::Colon(light) => ([None; 8], Some(*light)),
+        };
+        bars.into_iter().flatten().chain(colon)
+    }
 }
 
 /// A text in English and in Portuguese.
@@ -779,6 +804,8 @@ struct Written {
     #[serde(default)]
     shows: Vec<Shows>,
     #[serde(default)]
+    digits: Vec<Digit>,
+    #[serde(default)]
     bits: Vec<Which>,
     #[serde(default)]
     words: Words,
@@ -808,6 +835,8 @@ struct WrittenBranch {
     closed: Formula,
     #[serde(default)]
     strong: Formula,
+    #[serde(default)]
+    at_once: bool,
 }
 
 #[derive(Deserialize)]
@@ -1037,11 +1066,24 @@ impl Package {
             let choice = choices.iter().find(|choice| choice.name == name)?;
             Some(choice.of.iter().map(|one| one.is.clone()).collect())
         };
+        let shown = written.code.as_ref().map_or(Ok(0), code::Written::lights);
+        let shown = shown.map_err(|wrong| format!("`code`: {wrong}"))?;
+        let read = if shown > 0 { shown } else { lights };
+        let all = written.digits.iter().flat_map(Digit::lights).max();
+        if let Some(light) = all.filter(|light| *light >= read) {
+            return Err(format!(
+                "`digits` has light {light}, and there are {read}, from 0"
+            ));
+        }
+        if !written.digits.is_empty() && !written.shows.contains(&Shows::Text) {
+            return Err("what has `digits` has `text` in `shows`".into());
+        }
         let known = Known {
             legs: legs.len(),
             is_apart: written.stands.apart,
             is_number: &|name| settings.iter().any(|range| range.name == name),
             choice: &choice,
+            lights: shown,
             seen: std::cell::RefCell::default(),
         };
         let drawing = Drawing::read(files.drawing, &known)
@@ -1083,7 +1125,7 @@ impl Package {
         let i2c = written.i2c.map(|bus| bus.read(&legs)).transpose()?;
         let code = written.code;
         let code = code.map(|code| code.read(files.code, &legs, i2c.as_ref()));
-        let code = code
+        let mut code = code
             .transpose()
             .map_err(|wrong| format!("`code`: {wrong}"))?;
         let mut branches: Vec<Branch> = Vec::new();
@@ -1098,6 +1140,16 @@ impl Package {
             };
             let is = told.read(branch.how, before, &is_number, &choice);
             let is = is.map_err(|what| format!("branch {}: {what}", branches.len() + 1))?;
+            if branch.at_once {
+                let code = code.as_mut().filter(|_| branch.how == How::Contact);
+                let code = code.ok_or_else(|| {
+                    format!(
+                        "branch {}: `at_once` is of a `contact` that the code of the part closes",
+                        branches.len() + 1
+                    )
+                })?;
+                code.at_once.push(branches.len());
+            }
             branches.push(Branch {
                 how: branch.how,
                 is,
@@ -1150,6 +1202,7 @@ impl Package {
             presses: written.presses.map(|branch| branch - 1),
             keys: written.keys,
             shows: written.shows,
+            digits: written.digits,
             bits,
             words: written.words,
             shopping: written.shopping,
@@ -1440,6 +1493,46 @@ mod tests {
     }
 
     #[test]
+    fn a_contact_that_its_code_closes_says_whether_it_is_at_once() {
+        let chip = |how: &str, has_code: bool| {
+            let code = "\"code\": {\"interface\": 1, \"passes\": true}, \"stands\"";
+            let part = GOOD.replacen("\"metal\"", how, 1);
+            let part = if has_code {
+                part.replacen("\"stands\"", code, 1)
+            } else {
+                part
+            };
+            Package::read(&Files {
+                part: &part,
+                symbol: SYMBOL,
+                drawing: DRAWING,
+                guide: GUIDE,
+                practice: "void setup() {}",
+                code: has_code.then_some(&b"code"[..]),
+            })
+        };
+        let closes = |how, has_code| {
+            let chip = chip(how, has_code)?;
+            Ok::<_, String>(chip.code.map(|code| code.at_once))
+        };
+        assert_eq!(closes("\"contact\"", true), Ok(Some(vec![])));
+        assert_eq!(
+            closes("\"contact\", \"at_once\": true", true),
+            Ok(Some(vec![1]))
+        );
+        for (how, has_code) in [
+            ("\"contact\", \"at_once\": true", false),
+            ("\"metal\", \"at_once\": true", true),
+        ] {
+            let wrong = closes(how, has_code).unwrap_err();
+            assert!(
+                wrong.contains("branch 2: `at_once` is of a `contact`"),
+                "{wrong}"
+            );
+        }
+    }
+
+    #[test]
     fn a_transistor_has_its_base_or_its_gate_right_after_it() {
         let ways = |first: &str, second: &str| {
             let all = format!(
@@ -1517,6 +1610,16 @@ mod tests {
                 "right after",
             ),
             ("\"stands\"", "\"takes_by\": 3, \"stands\"", "`takes_by`"),
+            (
+                "\"stands\"",
+                "\"digits\": [[0, 1, null, null, null, null, null, null]], \"stands\"",
+                "light 1, and there are 1",
+            ),
+            (
+                "\"stands\"",
+                "\"digits\": [0], \"stands\"",
+                "`text` in `shows`",
+            ),
             ("\"Lamp\"", "\"{ohms} lamp\"", "ohms"),
             ("\"stands\"", "\"presses\": 3, \"stands\"", "`presses`"),
             ("\"row\"", "\"row\", \"rows\": 6", "`rows`"),

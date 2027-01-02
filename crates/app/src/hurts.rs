@@ -303,6 +303,7 @@ mod tests {
             spins: &[],
             screens: &[],
             panels: &[],
+            lights: &[],
             focus: &[],
             hidden: &[],
         };

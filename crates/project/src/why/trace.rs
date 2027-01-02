@@ -1220,6 +1220,11 @@ impl<'a> Trace<'a> {
                 let has_dots = screen.is_some_and(|s| s.dots().iter().any(|dots| *dots != 0));
                 (line.is_some() || has_dots, line.map(Proof::Text))
             }
+            Some(Shows::Text) if self.built.written(part).is_some() => {
+                let text = self.built.written(part).unwrap_or_default();
+                let text = text.trim();
+                (!text.is_empty(), Some(Proof::Text(text.to_owned())))
+            }
             Some(Shows::Dots) => {
                 let panel = self.built.panel(part);
                 let lit = panel.filter(|panel| panel.is_on()).map_or(0, Panel::count);
