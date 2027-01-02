@@ -1844,11 +1844,6 @@ impl<C: Chip> Cpu<C> {
         }
     }
 
-    /// Whether part of the flash is shut, because of a page that was written.
-    pub(crate) fn is_closed(&self) -> bool {
-        self.burner.is_closed()
-    }
-
     /// Whether an LPM that begins at the cycle `when` may read anything but
     /// what is in the flash.
     pub(crate) fn is_apart(&self, when: u64) -> bool {
