@@ -100,7 +100,8 @@ fn a_contact_closes_when_its_code_says_and_goes_back_in_time() {
     let body = "(func (export \"heard\") (param i64 i64)
         (i64.store (i32.const 1472) (i64.const 2))
         (f64.store (i32.const 2448)
-          (select (f64.const 1e9) (f64.const 100) (i64.eqz (i64.load (i32.const 1424))))))";
+          (select (f64.const 1e9) (f64.const 100) (i64.eqz (i64.load (i32.const 1424))))))
+      (func (export \"pass\") (param i64 f64))";
     let chip = |at_once| {
         let mut chip = code(body, vec![LEVEL], true).clone();
         chip.at_once = at_once;
