@@ -26,6 +26,8 @@ goes: in the history, in a link, to GitHub.
 
 - A file is called by a plain name that ends in `.h`, `.hpp`, `.c`, `.cpp` or
   `.ino`. A `.ino` goes on where the sketch ends, as another tab does.
+- A library that is not among those of the bench goes the same way, as its `.h` and
+  its `.cpp`: the program finds it with `#include <Dial.h>` as it is, or with quotes.
 - An error is told by its line of the whole text, and the program stops at lines
   of any of the files.
 - A program in plain C may have them too: headers, and other `.c`.
