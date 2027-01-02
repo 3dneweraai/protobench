@@ -28,7 +28,7 @@ use protobench_project::Board;
 
 use crate::{
     firmware::{
-        self, Written,
+        self, Kit, Written,
         files::{self, File},
     },
     libraries,
@@ -220,8 +220,7 @@ type Told = (Ended, Vec<u8>, Vec<u8>);
 /// One compile in a container of its own.
 fn container(board: Board, all: &[File], written: Written) -> Result<Told, String> {
     let name = next();
-    let image =
-        std::env::var("PROTOBENCH_AVR_IMAGE").unwrap_or_else(|_| firmware::IMAGE.to_owned());
+    let image = Kit::Avr.image();
     let mut docker = Command::new("docker");
     docker.args(asked(&name, &image, board, written, all));
     within(docker, &files::whole(all), Rest::Container(&name), PATIENCE)
@@ -236,6 +235,7 @@ pub(super) fn compile(how: Shut, board: Board, code: &str) -> Result<(String, St
             code.len()
         ));
     }
+    firmware::avr_only(board, Language::English)?;
     let written = Written::of(code);
     let all = files::all(code);
     if all.len() > FILES {
@@ -277,7 +277,7 @@ pub(super) fn compile(how: Shut, board: Board, code: &str) -> Result<(String, St
             &said,
             work,
             Language::English,
-            libraries::in_the_container,
+            || libraries::in_the_container(Kit::Avr),
         )),
     }
 }

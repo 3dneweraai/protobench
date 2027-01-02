@@ -1,0 +1,19 @@
+# The sketch beside it, compiled for an ESP32-C3 by the image of the folder
+# above, does on the bench what it says.
+name: A sketch for an ESP32-C3 blinks, sees its button and answers
+steps:
+  - expect:
+      serial: { prints: hello }
+    within: 1 s
+  - expect:
+      D1: { blinks: about 1 Hz }
+    within: 3 s
+  - press: S1
+    for: 100 ms
+  - expect:
+      serial: { prints: pressed }
+    within: 200 ms
+  - type: bench
+  - expect:
+      serial: { prints: you said bench }
+    within: 2 s

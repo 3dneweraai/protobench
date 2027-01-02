@@ -11,7 +11,7 @@ use protobench_publish::write_hex;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 use web_sys::js_sys::{Array, Function, Promise, Uint8Array};
 
-use super::{Written, brief, files, plain, refused, remember};
+use super::{Kit, Written, avr_only, brief, files, plain, refused, remember};
 use crate::{
     debug::program,
     libraries,
@@ -74,6 +74,11 @@ impl Page {
         answer: Sender<Result<(String, String), String>>,
         wake: impl Fn() + 'static,
     ) {
+        if let Err(why) = avr_only(board, language()) {
+            // Who asked may have gone.
+            let _ = answer.send(Err(why));
+            return wake();
+        }
         let wake = Rc::new(wake);
         let (coming, seen) = (self.coming.clone(), wake.clone());
         let tell = Closure::<dyn Fn(f64, f64)>::new(move |got: f64, all: f64| {
@@ -136,7 +141,7 @@ fn read(board: Board, code: &str, made: &Made) -> Result<(String, String), Strin
     }
     let written = Written::of(code);
     let Some(elf) = made.elf().map(|elf| elf.to_vec()) else {
-        let there = libraries::in_the_container;
+        let there = || libraries::in_the_container(Kit::Avr);
         return Err(refused(
             board,
             written,
