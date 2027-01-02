@@ -4,9 +4,7 @@
 use protobench_contracts::Span;
 use protobench_engine_avr::parse_hex;
 use protobench_library::{pack_folder, shelve};
-use protobench_project::{
-    Built, Check, Deed, Project, Proof, Record, Terminal, Wish, build, why,
-};
+use protobench_project::{Built, Check, Deed, Project, Proof, Record, Terminal, Wish, build, why};
 
 /// A load from the 5V to the drain of one of them, and a wire to its gate.
 fn project(kind: &str, load: &str, gate: &str) -> Project {
