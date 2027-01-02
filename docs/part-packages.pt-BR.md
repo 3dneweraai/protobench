@@ -77,6 +77,20 @@ e descida de um pino é resolvida em algumas dezenas de passos, e uma porta que
 ninguém segura fica um tempo como estava. O diodo que todo MOSFET de potência tem por
 dentro é um ramo à parte. Ainda não há o de canal P.
 
+### Uma bobina
+
+Um fio enrolado resiste, e o que passa por ele não muda de uma vez:
+
+```json
+{"between": [1, 2], "how": "resists", "ohms": 20, "henries": 0.01}
+```
+
+`ohms` é a resistência do fio, e em repouso ela é só isso. A corrente cresce e cai
+como nos livros, pelos `henries` sobre todos os ohms em volta. Cortada de uma vez,
+ela empurra quantos volts precisar para continuar: é para isso o diodo ao lado de
+um relé. Uma de verdade também deixa passar um pouco de uma volta do fio à outra,
+e um ramo ao lado dela, de algumas dezenas de kΩ, diz isso.
+
 Código é para o que tem memória ou relógio: um display, um servo, um sensor que
 responde a uma pergunta. O código é um módulo WebAssembly, rodado por um
 interpretador escrito em Rust, o [wasmi](https://github.com/wasmi-labs/wasmi),

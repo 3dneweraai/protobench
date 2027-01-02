@@ -12,7 +12,9 @@
 use alloc::{boxed::Box, collections::VecDeque, string::String, vec::Vec};
 use core::fmt;
 
-use crate::{Ampere, Coulomb, Drive, EngineError, Farad, Joule, Ohm, Span, Time, Volt, Watt};
+use crate::{
+    Ampere, Coulomb, Drive, EngineError, Farad, Henry, Joule, Ohm, Span, Time, Volt, Watt,
+};
 
 /// Bytes that are not the state of what was to be put back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -236,7 +238,7 @@ macro_rules! units {
     };
 }
 
-units!(Volt, Ampere, Ohm, Watt, Joule, Coulomb, Farad);
+units!(Volt, Ampere, Ohm, Watt, Joule, Coulomb, Farad, Henry);
 
 impl Value for usize {
     fn to_state(&self, to: &mut Vec<u8>) {
@@ -435,7 +437,7 @@ mod tests {
         goes_around(&(usize::MAX, true, false));
         goes_around(&(Time::from_ps(7), Span::from_ms(9)));
         goes_around(&(Volt(5.0), Ampere(-1e-9), Ohm(220.0), Watt(0.5)));
-        goes_around(&(Joule(1.0), Coulomb(2.0), Farad(1e-7)));
+        goes_around(&(Joule(1.0), Coulomb(2.0), Farad(1e-7), Henry(1e-2)));
         goes_around(&[Drive::HighZ, drive()]);
         goes_around(&vec![Some(3_u16), None]);
         goes_around(&VecDeque::from([(Time::ZERO, true)]));

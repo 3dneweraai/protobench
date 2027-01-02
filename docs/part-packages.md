@@ -77,6 +77,20 @@ be left out: with it each edge of a pin is solved in some tens of steps, and a
 gate that nothing holds stays for a while where it was. The diode every power MOSFET has
 inside is a branch of its own. There is none of the P kind yet.
 
+### A coil
+
+A wire that is wound resists, and what goes through it does not change at once:
+
+```json
+{"between": [1, 2], "how": "resists", "ohms": 20, "henries": 0.01}
+```
+
+`ohms` is that of its wire, and at rest it is nothing else. Its current grows and
+falls as in textbooks, by its `henries` over all the ohms around it. Cut all at
+once, it pushes as many volts as it takes to go on: that is what the diode beside
+a relay is for. A real one also lets a little through from turn to turn, and a
+branch beside it of some tens of kΩ says so.
+
 Code is for what has a memory or a clock: a display, a servo, a sensor that
 answers a question. The code is one WebAssembly module, run by an interpreter
 written in Rust, [wasmi](https://github.com/wasmi-labs/wasmi), which is the same

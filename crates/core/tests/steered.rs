@@ -378,7 +378,8 @@ fn a_relaxation_oscillator_has_the_period_of_the_textbook() {
         // Besides, it takes 32 us to go from end to end, in which the capacitor
         // goes on: 50 us in all, by the same circuit in steps of 20 ns.
         near(each, paper + 50e-6, 5e-3 * paper + 5e-6);
-        assert!(run.events - before < 3_000, "{} steps", run.events - before);
+        // Some four hundred each time around, with the turns of its output.
+        assert!(run.events - before < 4_500, "{} steps", run.events - before);
     }
 }
 
@@ -688,7 +689,7 @@ fn what_feeds_itself_is_at_one_side_or_the_other_and_never_between() {
     // An open collector held up by 10 kOhm, and 100 kOhm from there to its
     // input +, which two of 10 kOhm hold at the half.
     let mut drawn = Drawn::new();
-    drawn.feed(1, 5.0);
+    let supply = drawn.feed(1, 5.0);
     let signal = drawn.feed(2, 2.5);
     drawn.put(taker(3, [4, 2], 0.0, 1e5, 0.0, 0.016));
     drawn.resistor(1, 3, 10e3);
@@ -715,6 +716,12 @@ fn what_feeds_itself_is_at_one_side_or_the_other_and_never_between() {
     let last = &turned[turned.len() - 2..];
     near(last[0], (0.5 + 5.0 / 110.0) / (0.2 + 1.0 / 110.0), 0.011);
     near(last[1], 0.5 / 0.21, 0.011);
+    // With nothing fed, all of it is on a corner.
+    for volts in [0.0, 5.0, 0.0] {
+        run.set(signal, 0.0);
+        run.set(supply, volts);
+        near(run.volts(3), volts * (1.0 - 5.0 / 115.0), 1e-3);
+    }
 }
 
 #[test]

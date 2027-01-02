@@ -56,6 +56,10 @@ unit!(
     /// Capacitance.
     Farad
 );
+unit!(
+    /// Inductance.
+    Henry
+);
 
 /// A clock frequency, in whole hertz. An integer, so cycle counts convert to
 /// time without rounding drift.

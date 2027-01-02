@@ -17,7 +17,7 @@ use protobench_accuracy::{Case, Measure, Reference, Unit};
 use protobench_circuit_ngspice::Ngspice;
 use protobench_contracts::{
     Ampere, Change, Circuit, DiodeModel, Drive, Element, ElementId, EngineError, Farad, FieldModel,
-    Netlist, NodeId, Ohm, PortId, Span, Time, TransistorModel, Volt,
+    Henry, Netlist, NodeId, Ohm, PortId, Span, Time, TransistorModel, Volt,
 };
 use protobench_core::{Bench, Resistive};
 use protobench_engine_avr::parse_hex;
@@ -112,7 +112,7 @@ fn held(netlist: &Netlist, drives: &[Drive], solved: &dyn Circuit) -> Vec<bool> 
         let (a, b) = element.nodes();
         let is_tied = match element {
             Element::Resistor { resistance, .. } => resistance.0 <= REACHES.0,
-            Element::Capacitor { .. } => true,
+            Element::Capacitor { .. } | Element::Coil { .. } => true,
             _ => solved.current(n).0.abs() >= HOLDS.0,
         };
         if is_tied {
@@ -403,6 +403,44 @@ fn the_circuits_of_a_textbook_are_as_in_ngspice() {
         }
     }
     cases.extend(charge.cases());
+
+    // The same with a current in place of a voltage, and then one against the
+    // other, which goes around.
+    let mut wound = Compared::new("a coil, alone and with a capacitor");
+    for henries in [1e-3, 1e-2, 1e-1] {
+        for (ohms, farads) in [
+            (10.0, None),
+            (100.0, None),
+            (10.0, Some(1e-6)),
+            (100.0, Some(1e-7)),
+        ] {
+            let node = if farads.is_some() { 3 } else { 1 };
+            let mut elements = vec![
+                resistor(0, 2, ohms),
+                Element::Coil {
+                    a: NodeId(2),
+                    b: NodeId(node),
+                    inductance: Henry(henries),
+                    series: Ohm(20.0),
+                },
+            ];
+            elements.extend(farads.map(|farads| Element::Capacitor {
+                a: NodeId(3),
+                b: NodeId(1),
+                capacitance: Farad(farads),
+            }));
+            let netlist = Netlist {
+                nodes: if farads.is_some() { 4 } else { 3 },
+                elements,
+                ports: ends.clone(),
+            };
+            let own = farads.map_or(henries / (ohms + 45.0), |f: f64| (henries * f).sqrt());
+            let instants = [0.1, 0.5, 1.0, 2.0, 3.0, 5.0].map(|n| n * own);
+            let what = format!("{ohms} Ω, {henries} H, {farads:?} F");
+            wound.at(&mut theirs, (&netlist, &pin), &instants, &what);
+        }
+    }
+    cases.extend(wound.cases());
     keep("circuits", cases, &[]);
 }
 

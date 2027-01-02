@@ -1,9 +1,13 @@
 //! The solver the bench uses unless told otherwise: resistors, contacts,
-//! diodes, transistors and capacitors. It solves by nodal analysis, one
+//! diodes, transistors, capacitors and coils. It solves by nodal analysis, one
 //! connected piece of the circuit at a time, and only the pieces that changed.
 //!
 //! A capacitor moves by the trapezoidal rule, in steps as long as it takes it to
-//! go a fiftieth of its way: many right after a change, and none at rest.
+//! go a fiftieth of its way: many right after a change, and none at rest. So
+//! does the current of a coil. Where there is one, what it holds goes back and
+//! forth to the capacitors, each passing by where it would rest with all speed:
+//! there a step is a share of how long all that is held takes to go where it
+//! rests, by its energy.
 //!
 //! A pin that goes up and down takes its piece back and forth between a few
 //! states. Each is solved once and then known again, when all that the solution
@@ -52,6 +56,18 @@ const REST: f64 = 2e-3;
 /// its time constant.
 const STEP: f64 = 0.02;
 const SHARE: f64 = 0.02;
+/// The same share where there is a coil, by the energy of all: sixty steps or
+/// so each time it goes around.
+const TURN: f64 = 0.1;
+/// The current of a coil is at rest when it is this close, by its share and in
+/// amperes, and no more than `REST` is across it.
+const NEARLY: f64 = 1e-3;
+const LITTLE: f64 = 1e-6;
+/// What a coil lets through beside what it holds, at an instant, in siemens:
+/// when nothing else takes its current, it is seen in volts.
+const LOOSE: f64 = 1e-9;
+/// The least a step is, in seconds.
+const SHORTEST: f64 = 1e-9;
 /// One that moves slower than this, in volts a second, does not move.
 const SLOW: f64 = 1e-3;
 /// A steered leg this close to where it aims, in volts, is there.
@@ -94,7 +110,8 @@ pub struct Resistive {
     junctions: Vec<[f64; 2]>,
     currents: Vec<Ampere>,
     bases: Vec<Ampere>,
-    /// The voltage each capacitor holds, and where it is going. Of a steered
+    /// The voltage each capacitor holds, or the current each coil does, and
+    /// where it is going. Of a steered
     /// leg, how far above what it is told from it is brought.
     held: Vec<f64>,
     goals: Vec<f64>,
@@ -142,7 +159,10 @@ struct Piece {
     nodes: Vec<usize>,
     elements: Vec<usize>,
     ports: Vec<usize>,
+    /// What holds something: coils too.
     capacitors: Vec<usize>,
+    /// How many of those are coils.
+    coils: usize,
     /// The steered legs in it, and those of them that take a while.
     steered: Vec<usize>,
     slow: Vec<usize>,
@@ -175,7 +195,7 @@ state!(value Way { speed, quickens, past, closing });
 
 // What is known is only there to be fast, and nothing is dirty once settled.
 state!(struct Piece { next } leaves {
-    nodes, elements, ports, capacitors, steered, slow, is_going, bends, dirty, known, oldest,
+    nodes, elements, ports, capacitors, coils, steered, slow, is_going, bends, dirty, known, oldest,
 });
 
 impl State for Resistive {
@@ -262,10 +282,10 @@ impl State for Resistive {
     }
 }
 
-/// What capacitors are while the rest is solved.
+/// What capacitors, and coils, are while the rest is solved.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Capacitors {
-    /// At rest nothing goes through them.
+    /// At rest nothing goes through them, and a coil is its wire.
     Open,
     /// At an instant they are what they hold.
     Held,
@@ -604,6 +624,28 @@ impl Resistive {
                     )
                 }
             },
+            Element::Coil {
+                inductance, series, ..
+            } => match capacitors {
+                Capacitors::Open => (1.0 / series.0, 0.0),
+                Capacitors::Held => (LOOSE, self.held[element]),
+                Capacitors::After(seconds) => {
+                    let (held, before) = (self.held[element], self.junctions[element][0]);
+                    let push = before - series.0 * held;
+                    // What ends within the shortest step would go around what
+                    // it ends at, from one side to the other: it is taken there.
+                    let goes = (push / inductance.0 * seconds).abs();
+                    let is_sudden =
+                        seconds < 1.5 * SHORTEST && goes > (self.goals[element] - held).abs();
+                    let (by, push) = if is_sudden {
+                        (seconds / inductance.0, 0.0)
+                    } else {
+                        (seconds / inductance.0 / 2.0, push)
+                    };
+                    let scale = 1.0 / (1.0 + by * series.0);
+                    (by * scale, (held + by * push) * scale)
+                }
+            },
             Element::Diode { model, .. } => {
                 let junction = self.junctions[element][0];
                 let width = model.emission * THERMAL;
@@ -659,6 +701,12 @@ impl Resistive {
                     && !self.open[element]
                 {
                     self.held[element] = across;
+                }
+                if matches!(what, Element::Coil { .. }) && !self.open[element] {
+                    if capacitors != Capacitors::Held {
+                        self.held[element] = self.currents[element].0;
+                    }
+                    self.junctions[element][0] = across;
                 }
             }
         }
@@ -793,8 +841,12 @@ impl Resistive {
         };
         for &capacitor in &self.pieces[index].capacitors {
             let (a, b) = self.netlist.elements[capacitor].nodes();
+            let series = match &self.netlist.elements[capacitor] {
+                Element::Coil { series, .. } => series.0,
+                _ => 1.0,
+            };
             self.goals[capacitor] = match rest {
-                Some(_) => volts(a) - volts(b),
+                Some(_) => (volts(a) - volts(b)) / series,
                 None => f64::INFINITY,
             };
         }
@@ -878,7 +930,42 @@ impl Resistive {
 
     fn is_at_rest(&self, index: usize) -> bool {
         let mut capacitors = self.pieces[index].capacitors.iter();
-        capacitors.all(|&c| self.open[c] || (self.goals[c] - self.held[c]).abs() < REST)
+        capacitors.all(|&c| {
+            let left = (self.goals[c] - self.held[c]).abs();
+            let Element::Coil { series, .. } = &self.netlist.elements[c] else {
+                return self.open[c] || left < REST;
+            };
+            let across = self.junctions[c][0] - series.0 * self.held[c];
+            let near = (NEARLY * self.goals[c].abs()).max(LITTLE);
+            self.open[c] || across.abs() < REST && left < near
+        })
+    }
+
+    /// How long a step of a piece with a coil is: what all it holds is away
+    /// from where it rests, by how fast it all goes, both by the energy in it.
+    fn turn(&self, index: usize) -> Option<f64> {
+        let (mut away, mut speed) = (0.0, 0.0);
+        for &c in &self.pieces[index].capacitors {
+            let (each, moves) = match &self.netlist.elements[c] {
+                _ if self.open[c] => continue,
+                Element::Capacitor { capacitance, .. } => {
+                    (capacitance.0, self.currents[c].0 / capacitance.0)
+                }
+                Element::Coil {
+                    inductance, series, ..
+                } => {
+                    let across = self.junctions[c][0] - series.0 * self.held[c];
+                    (inductance.0, across / inductance.0)
+                }
+                _ => continue,
+            };
+            // With nowhere to rest, it is counted from nothing.
+            let goal = self.goals[c];
+            let left = if goal.is_finite() { goal } else { 0.0 } - self.held[c];
+            away += each * left * left;
+            speed += each * moves * moves;
+        }
+        (speed > 0.0).then(|| TURN * (away / speed).sqrt())
     }
 
     /// Finds when the first capacitor will have moved a step, or the first leg
@@ -937,12 +1024,16 @@ impl Resistive {
             let Way { past, closing, .. } = self.ways[leg];
             (past > 0.0 && closing > 0.0).then_some(past / closing)
         });
-        let first = steps.min_by(f64::total_cmp);
+        let first = if self.pieces[index].coils > 0 {
+            self.turn(index)
+        } else {
+            steps.min_by(f64::total_cmp)
+        };
         let first = strides.chain(first).min_by(f64::total_cmp);
         let first = first.map(|first| meets.fold(first, f64::min));
         // A nanosecond at least, and an hour at most.
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        let span = |seconds: f64| Span::from_ps((seconds.clamp(1e-9, 3_600.0) * 1e12) as u64);
+        let span = |seconds: f64| Span::from_ps((seconds.clamp(SHORTEST, 3_600.0) * 1e12) as u64);
         self.pieces[index].next = first.map(|seconds| self.now + span(seconds));
     }
 }
@@ -1158,6 +1249,7 @@ impl Circuit for Resistive {
                 | Element::Transistor { .. }
                 | Element::Field { .. }
                 | Element::Capacitor { .. }
+                | Element::Coil { .. }
                 | Element::Steered { .. }
                 | Element::Sunk { .. } => {}
                 other => return Err(EngineError::Unsupported(format!("{other:?}"))),
@@ -1196,9 +1288,10 @@ impl Circuit for Resistive {
             let piece = self.piece_of[element.nodes().0.0 as usize];
             self.pieces[piece].elements.push(index);
             self.pieces[piece].bends |= element.bends();
-            if matches!(element, Element::Capacitor { .. }) {
+            if matches!(element, Element::Capacitor { .. } | Element::Coil { .. }) {
                 self.pieces[piece].capacitors.push(index);
             }
+            self.pieces[piece].coils += usize::from(matches!(element, Element::Coil { .. }));
             if let Element::Steered { steering, .. } = element {
                 self.pieces[piece].steered.push(index);
                 if steering.hertz.is_finite() {
@@ -1366,7 +1459,7 @@ impl Circuit for Resistive {
 
 #[cfg(test)]
 mod tests {
-    use protobench_contracts::{DiodeModel, Farad, Ohm};
+    use protobench_contracts::{DiodeModel, Farad, Henry, Ohm};
 
     use super::*;
 
@@ -1540,6 +1633,153 @@ mod tests {
         let later = circuit.now() + Span::from_ms(100);
         circuit.advance(later).unwrap();
         assert!((circuit.voltage(NodeId(1)).unwrap().0 - 5.0).abs() < 0.01);
+    }
+
+    fn coil(a: u32, b: u32, henries: f64, ohms: f64) -> Element {
+        Element::Coil {
+            a: NodeId(a),
+            b: NodeId(b),
+            inductance: Henry(henries),
+            series: Ohm(ohms),
+        }
+    }
+
+    /// Goes on for so many seconds from where it is, and tells how many steps
+    /// it took. `see` is told when each is, from then.
+    fn goes(circuit: &mut Resistive, seconds: f64, mut see: impl FnMut(f64, &Resistive)) -> u32 {
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let span = Span::from_ps((seconds * 1e12).round() as u64);
+        let (from, mut steps) = (circuit.now(), 0);
+        while let Some(at) = circuit.next_event().filter(|at| *at < from + span) {
+            circuit.advance(at).unwrap();
+            steps += 1;
+            see((at - from).as_secs_f64(), circuit);
+        }
+        circuit.advance(from + span).unwrap();
+        see(seconds, circuit);
+        steps
+    }
+
+    fn drives(circuit: &mut Resistive, port: u32, drive: Drive) {
+        let port = PortId(port);
+        circuit.change(Change::Drive { port, drive }).unwrap();
+        circuit.settle().unwrap();
+    }
+
+    #[test]
+    fn the_current_of_a_coil_grows_as_on_paper_and_rests() {
+        // 10 mH and 100 Ω in all: a tenth of a millisecond, and 50 mA.
+        let elements = vec![resistor(0, 1, 75.0), coil(1, 2, 1e-2, 20.0)];
+        let ends = [(0, source(5.0, 4.99)), (2, source(0.0, 0.01))];
+        let mut circuit = solved(3, elements, &ends);
+        let amps = |c: &Resistive| c.current(ElementId(1)).0;
+        assert!(amps(&circuit).abs() < 1e-5, "{}", amps(&circuit));
+        // All the voltage is across it at first.
+        assert!((circuit.voltage(NodeId(1)).unwrap().0 - 5.0).abs() < 1e-3);
+        let steps = goes(&mut circuit, 2e-3, |at, c| {
+            let paper = 0.05 * (1.0 - libm::exp(-at / 1e-4));
+            assert!((amps(c) - paper).abs() < 5e-5, "{at} s: {}", amps(c));
+        });
+        assert!(steps < 120, "{steps} steps");
+        assert!((amps(&circuit) - 0.05).abs() < 1e-7);
+        assert_eq!(circuit.next_event(), None);
+    }
+
+    #[test]
+    fn a_coil_and_a_capacitor_ring_at_their_hertz_and_die_out() {
+        // 10 mH and 1 µF: 1.59 kHz, and half of it gone every 1.39 ms by 10 Ω.
+        let (henries, farads, ohms) = (1e-2, 1e-6, 10.0);
+        let elements = vec![coil(0, 1, henries, ohms - 0.02), capacitor(1, 2, farads)];
+        let ends = [(0, source(5.0, 0.01)), (2, source(0.0, 0.01))];
+        let mut circuit = solved(3, elements, &ends);
+        let dies = ohms / (2.0 * henries);
+        let turns = (1.0 / (henries * farads) - dies * dies).sqrt();
+        let steps = goes(&mut circuit, 30e-3, |at, c| {
+            let (sin, cos) = (libm::sin(turns * at), libm::cos(turns * at));
+            let paper = 5.0 * (1.0 - libm::exp(-dies * at) * (cos + dies / turns * sin));
+            let is = c.voltage(NodeId(1)).unwrap().0;
+            assert!((is - paper).abs() < 0.06, "{at} s: {is}, on paper {paper}");
+        });
+        assert_eq!(circuit.next_event(), None, "after {steps} steps");
+        assert!(steps < 3_000, "{steps} steps");
+    }
+
+    #[test]
+    fn a_coil_let_go_goes_on_through_its_diode_or_pushes_as_high_as_it_has_to() {
+        for has_diode in [true, false] {
+            // 50 mA out of a pin, that lets go; and 47 kΩ of its own beside it.
+            let mut elements = vec![coil(0, 1, 1e-2, 75.0), resistor(0, 1, 47e3)];
+            if has_diode {
+                elements.push(led(1, 0));
+            }
+            let ends = [(0, source(5.0, 25.0)), (1, source(0.0, 0.01))];
+            let mut circuit = solved(2, elements, &ends);
+            goes(&mut circuit, 5e-3, |_, _| ());
+            let amps = |c: &Resistive| c.current(ElementId(0)).0;
+            let from = amps(&circuit);
+            assert!((from - 0.05).abs() < 1e-3, "{from}");
+            drives(&mut circuit, 0, Drive::HighZ);
+            // What goes through it does not change at once.
+            assert!((amps(&circuit) / from - 1.0).abs() < 1e-3);
+            let under = -circuit.voltage(NodeId(0)).unwrap().0;
+            if has_diode {
+                assert!((1.0..3.0).contains(&under), "{under} V");
+            } else {
+                assert!((under / (from * 47e3) - 1.0).abs() < 0.01, "{under} V");
+            }
+            let mut last = from;
+            let steps = goes(&mut circuit, 5e-3, |at, c| {
+                assert!(
+                    (-1e-6..=last + 1e-9).contains(&amps(c)),
+                    "{at} s: {}",
+                    amps(c)
+                );
+                last = amps(c);
+            });
+            assert!(last.abs() < 2e-6, "{last}");
+            assert!(steps < 400, "{steps} steps");
+        }
+    }
+
+    #[test]
+    fn a_coil_cut_by_a_switch_ends_and_does_not_go_back_and_forth() {
+        // It ends in 10 ps, which is no step: a contact that opens.
+        let elements = vec![resistor(0, 1, 100.0), coil(1, 2, 1e-2, 20.0)];
+        let ends = [(0, source(5.0, 0.01)), (2, source(0.0, 0.01))];
+        let mut circuit = solved(3, elements, &ends);
+        goes(&mut circuit, 5e-3, |_, _| ());
+        let amps = |c: &Resistive| c.current(ElementId(1)).0;
+        let element = ElementId(0);
+        let resistance = Ohm(1e9);
+        circuit
+            .change(Change::Resistance {
+                element,
+                resistance,
+            })
+            .unwrap();
+        circuit.settle().unwrap();
+        let steps = goes(&mut circuit, 1e-3, |at, c| {
+            assert!((-1e-6..0.05).contains(&amps(c)), "{at} s: {}", amps(c));
+        });
+        assert!(steps < 50, "{steps} steps");
+        assert!(amps(&circuit).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_coil_goes_back_in_time_to_the_last_bit() {
+        let elements = vec![coil(0, 1, 1e-2, 10.0), capacitor(1, 2, 1e-6)];
+        let ends = [(0, source(5.0, 0.01)), (2, source(0.0, 0.01))];
+        let mut circuit = solved(3, elements, &ends);
+        goes(&mut circuit, 1e-3, |_, _| ());
+        let mut kept = Vec::new();
+        circuit.snapshot(&mut kept).unwrap();
+        let after = |c: &mut Resistive| {
+            goes(c, 1e-3, |_, _| ());
+            (c.current(ElementId(0)).0.to_bits(), c.next_event())
+        };
+        let first = after(&mut circuit);
+        circuit.rewind(&mut &kept[..]).unwrap();
+        assert_eq!(after(&mut circuit), first);
     }
 
     fn opened(circuit: &mut Resistive, element: u32, is_open: bool) {

@@ -25,7 +25,7 @@ pub use engine::{
 pub use kept::{State, Unfit, Value};
 pub use signal::{Drive, Level, Thresholds};
 pub use time::{Clock, Span, Time};
-pub use units::{Ampere, Coulomb, Farad, Hertz, Joule, Ohm, Volt, Watt};
+pub use units::{Ampere, Coulomb, Farad, Henry, Hertz, Joule, Ohm, Volt, Watt};
 pub use uses::{PinUse, Reads};
 
 /// Version of these contracts, `(major, minor)`. While major is 0 they may

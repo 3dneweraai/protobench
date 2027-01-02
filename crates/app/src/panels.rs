@@ -820,6 +820,7 @@ fn values(ui: &mut Ui, all: &[f64], chosen: f64, name: impl Fn(f64) -> String) -
 fn measured(range: &Range, at: f64) -> String {
     match range.unit {
         Some(Unit::Farad) => capacitance(at),
+        Some(Unit::Henry) => nominal(at, "H"),
         Some(Unit::Ohm) => nominal(at, "Ω"),
         Some(Unit::Volt) => nominal(at, "V"),
         Some(Unit::Ampere) => nominal(at, "A"),

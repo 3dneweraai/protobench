@@ -243,18 +243,22 @@ impl Leg {
                 takes: 0.0,
             };
         }
-        // Past an end it takes nothing from a leg that is held farther out.
+        // Past an end it takes nothing from a leg that is held farther out. On
+        // a corner, which is where all is with nothing fed, it stays on the
+        // side it was: rounding chooses none.
+        let edge = |is: bool| if is { -EDGE } else { EDGE };
         let (mut aim, mut end) = (free, 0);
-        if let Some(top) = top.filter(|top| free > top.max(out)) {
+        if let Some(top) = top.filter(|top| free - top.max(out) > edge(was.end > 0)) {
             aim = top.max(out);
-            end = if out > top + EDGE { 2 } else { 1 };
+            end = if out - top > edge(was.end == 2) { 2 } else { 1 };
         }
-        if let Some(bottom) = bottom.filter(|bottom| free < bottom.min(out)) {
+        if let Some(bottom) = bottom.filter(|low| low.min(out) - free > edge(was.end < 0)) {
             aim = bottom.min(out);
-            end = if out < bottom - EDGE { -2 } else { -1 };
-        }
-        if (free - aim).abs() <= EDGE {
-            end = 0;
+            end = if bottom - out > edge(was.end == -2) {
+                -2
+            } else {
+                -1
+            };
         }
         let gives = (aim - out) / self.steering.series.0;
         let most = |side: Option<Side>| side.map_or(0.0, |side| side.most.0);

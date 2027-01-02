@@ -7,7 +7,7 @@ pub use tape::{Act, Found, Look, Past, Search, Sought};
 use std::{collections::HashMap, fmt};
 
 use protobench_contracts::{
-    Ampere, DiodeModel, Element, Engine, EngineError, Farad, FieldModel, NodeId, Ohm, PinId,
+    Ampere, DiodeModel, Element, Engine, EngineError, Farad, FieldModel, Henry, NodeId, Ohm, PinId,
     PinUse, Side, Span, Steering, Time, TransistorModel, Volt,
 };
 use protobench_core::{Bench, BenchError, EngineId, NetId, PartId, ProbeId};
@@ -876,6 +876,12 @@ fn lay(bench: &mut Bench, kind: Kind, legs: &[NetId]) -> Result<Vec<Option<PartI
                 a: NodeId(0),
                 b: NodeId(0),
                 capacitance: Farad(farads.with(&settings)),
+            },
+            Is::Winds(ohms, henries) => Element::Coil {
+                a: NodeId(0),
+                b: NodeId(0),
+                inductance: Henry(henries.with(&settings)),
+                series: Ohm(ohms.with(&settings)),
             },
             Is::Junction(junction) => {
                 let Some(junction) = junction.of(chosen) else {

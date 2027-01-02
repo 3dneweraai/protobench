@@ -69,6 +69,16 @@ pub(crate) fn farads(farads: f64) -> String {
     format!("{} {unit}", plain(value))
 }
 
+/// An inductance as people write it.
+pub(crate) fn henries(henries: f64) -> String {
+    let (value, unit) = match henries {
+        h if h < 0.999e-3 => (h * 1e6, "µH"),
+        h if h < 0.999 => (h * 1e3, "mH"),
+        h => (h, "H"),
+    };
+    format!("{} {unit}", plain(value))
+}
+
 /// A number with two decimals at most, and none that say nothing.
 fn plain(value: f64) -> String {
     let text = format!("{value:.2}");
