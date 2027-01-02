@@ -252,7 +252,7 @@ fn a_large_step_goes_as_fast_as_it_can_and_a_small_one_by_its_hertz() {
     let (mut run, signal) = inverting(10.0);
     run.run(1e-4);
     run.set(signal, 1.74);
-    let paper = |after: f64| 0.1 * (1.0 - (-after * std::f64::consts::TAU * 1e6 / 11.0).exp());
+    let paper = |after: f64| 0.1 * (1.0 - libm::exp(-after * std::f64::consts::TAU * 1e6 / 11.0));
     let steps = run.events;
     for n in 1..=30 {
         run.run(1e-6);
@@ -299,7 +299,7 @@ fn gain_goes_as_hertz_allow() {
         let steps = 64;
         for n in 0..steps * 12 {
             let turn = std::f64::consts::TAU * f64::from(n) / f64::from(steps);
-            run.set(signal, 1.75 + 0.005 * turn.sin());
+            run.set(signal, 1.75 + 0.005 * libm::sin(turn));
             run.run_and(1.0 / hertz / f64::from(steps), |_, run| {
                 if n > steps * 8 {
                     (high, low) = (high.max(run.volts(3)), low.min(run.volts(3)));
@@ -362,7 +362,7 @@ fn a_relaxation_oscillator_has_the_period_of_the_textbook() {
         drawn.resistor(3, 5, ohms);
         drawn.capacitor(5, 0, farads);
         let mut run = drawn.done();
-        let paper = 2.0 * ohms * farads * 3_f64.ln();
+        let paper = 2.0 * ohms * farads * libm::log(3.0);
         let (mut was, mut ups) = (0.0, Vec::new());
         let before = run.events;
         run.run_and(paper * 10.0, |at, run| {
@@ -373,7 +373,8 @@ fn a_relaxation_oscillator_has_the_period_of_the_textbook() {
             was = is;
         });
         assert!(ups.len() >= 8, "{} turns", ups.len());
-        let each = (ups[ups.len() - 1] - ups[1]) / (ups.len() - 2) as f64;
+        let turns = u32::try_from(ups.len() - 2).unwrap();
+        let each = (ups[ups.len() - 1] - ups[1]) / f64::from(turns);
         // Besides, it takes 32 us to go from end to end, in which the capacitor
         // goes on: 50 us in all, by the same circuit in steps of 20 ns.
         near(each, paper + 50e-6, 5e-3 * paper + 5e-6);
@@ -621,7 +622,7 @@ fn what_follows_something_slow_costs_what_it_always_did() {
     let steps = 256;
     for n in 0..steps * 20 {
         let turn = std::f64::consts::TAU * f64::from(n) / f64::from(steps);
-        run.set(signal, 1.75 + 0.1 * turn.sin());
+        run.set(signal, 1.75 + 0.1 * libm::sin(turn));
         run.run(1e-3 / f64::from(steps));
     }
     // Besides one for each of the 5120 times that the signal moved.
