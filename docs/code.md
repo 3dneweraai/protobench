@@ -27,8 +27,10 @@ libraries most of them include. Servo, Wire, SPI, EEPROM, SoftwareSerial,
 LiquidCrystal and LiquidCrystal I2C, Adafruit NeoPixel, FastLED, the DHT
 sensor library, Adafruit SSD1306 with GFX, U8g2, Keypad, Encoder, NewPing,
 Stepper, AccelStepper, RTClib, SD, Adafruit ST7735 and ILI9341, two for the
-MPU6050 and IRremote come in the container `protobench doctor --fix --docker`
+MPU6050, IRremote and those of some thirty sensors, expanders and drivers more
+come in the container `protobench doctor --fix --docker`
 makes, each at a fixed version, and compiling reaches no network.
 `examples/sketches` has one for each part, and `protobench doctor` tells which
-are there. The page has the same ones, each at the same version.
+are there. The page has the same ones, each at the same version, and a new one
+from the next build of its compiler on.
 [What a sketch has](mcp.md#what-a-sketch-has) has the rest.
