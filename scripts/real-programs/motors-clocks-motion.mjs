@@ -60,7 +60,8 @@ rtc.not("customWire_DS3231onSAMD21", "is for another chip, the SAMD21", "é para
 rtc("datecalc", nothing, [says(["dt0 2000/1/1 0:0:0 = 946684800s / 10957d since 1970", "dt7.5 2009/12/27 1:0:0 = 1261875600s / 14605d since 1970", "dt6-dt5 303 days 0 hours 0 minutes 0 seconds (26179200 total seconds)", "dt10-dt6 0 days 0 hours 42 minutes 42 seconds (2562 total seconds)"])]);
 rtc("ds1307", old, [says(today), says("2027/1/1 (Friday) 8:30:<3 to 5>", "4 s")]);
 rtc("ds1307nvram", old, [says(["Current NVRAM values:", "Address 0x5 = 0x*", "Writing NVRAM values.", "Reading NVRAM values:", "FE", "ED", "BE", "EF", "1", "2"])]);
-rtc("ds1307SqwPin", old, [says(["Sqw Pin Mode: OFF", "Sqw Pin Mode: OFF"]), says(["Sqw Pin Mode: ON", "Sqw Pin Mode: 1Hz", "Sqw Pin Mode: 4.096kHz", "Sqw Pin Mode: 8.192kHz", "Sqw Pin Mode: 32.768kHz"], "26 s")]);
+// Turned on for the first time, its two bits of the rate are set: a mode the library has no name for.
+rtc("ds1307SqwPin", old, [says(["Sqw Pin Mode: UNKNOWN", "Sqw Pin Mode: OFF"]), says(["Sqw Pin Mode: ON", "Sqw Pin Mode: 1Hz", "Sqw Pin Mode: 4.096kHz", "Sqw Pin Mode: 8.192kHz", "Sqw Pin Mode: 32.768kHz"], "26 s")]);
 rtc("DS3231_alarm", ticks(good, "D2"), [says(["Alarm will happen in 10 seconds!", "08:30:0* [Alarm1: 01 08:30:10, Mode: Second] SQW: 1 Fired: 0"]),
   says(["Alarm occured!", "SQW: 0 Fired: 1 - Alarm cleared", "SQW: 1 Fired: 0"], "15 s")]);
 rtc("ds3231", good, [says([...today, "Temperature: 25.00 C"]), { set: "U1", celsius: 31 }, wait("64 s"), says("Temperature: 31.00 C", "5 s")]);
