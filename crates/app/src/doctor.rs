@@ -7,13 +7,13 @@ use protobench_project::Board;
 use protobench_view::Gpu;
 
 use crate::{
-    firmware::{self, Compiler},
+    firmware::{self, Compiler, Kit},
     libraries::{self, Library, There},
     toolchain::{self, Package},
 };
 
 const HELP: &str = "\
-protobench doctor [--fix] [--docker]
+protobench doctor [--fix] [--docker | --esp32]
     Tells whether what an assistant needs is on this computer: a compiler for
     firmware, something to draw the window with, and the GitHub account that
     is connected. It ends in failure when firmware cannot be compiled.
@@ -21,6 +21,8 @@ protobench doctor [--fix] [--docker]
     --fix       With no compiler here, gets one: avr-gcc as Arduino builds it,
                 into a folder of yours. It asks for no password.
     --docker    With --fix, makes the container that has a compiler instead.
+    --esp32     With --fix, makes the container that compiles for an ESP32. It
+                fetches about 1 GB.
 ";
 
 /// The smallest program that needs all of a compiler: its own headers, and
@@ -39,6 +41,8 @@ struct Facts {
     /// The arduino-cli that compiles sketches and the libraries it has, or
     /// what it said when asked. Nothing when there is none.
     sketches: Option<(Compiler, Result<Vec<There>, String>)>,
+    /// What compiles sketches for an ESP32, when something does.
+    espressif: Option<Compiler>,
     /// The compiler `--fix` would get for this computer, if there is one.
     package: Option<Package>,
     /// Where it would be kept.
@@ -63,11 +67,12 @@ enum Trouble {
 /// Runs the command, tells what it found, and answers whether firmware can
 /// be compiled here.
 pub fn doctor(args: impl Iterator<Item = String>) -> Result<bool, String> {
-    let (mut fix, mut docker) = (false, false);
+    let (mut fix, mut container) = (false, None);
     for arg in args {
         match arg.as_str() {
             "--fix" => fix = true,
-            "--docker" => docker = true,
+            "--docker" => container = Some(Kit::Avr),
+            "--esp32" => container = Some(Kit::Espressif),
             "--help" | "-h" => {
                 print!("{HELP}");
                 return Ok(true);
@@ -75,10 +80,10 @@ pub fn doctor(args: impl Iterator<Item = String>) -> Result<bool, String> {
             _ => return Err(format!("doctor has no option called {arg}")),
         }
     }
-    if docker && !fix {
-        return Err("--docker goes with --fix".to_owned());
+    if container.is_some() && !fix {
+        return Err("--docker and --esp32 go with --fix".to_owned());
     }
-    if fix && let Err(error) = mend(docker) {
+    if fix && let Err(error) = mend(container) {
         println!("No compiler was got: {error}\n");
     }
     let facts = look();
@@ -87,11 +92,11 @@ pub fn doctor(args: impl Iterator<Item = String>) -> Result<bool, String> {
 }
 
 /// Gets a compiler, when there is none that works, and says what it does.
-fn mend(docker: bool) -> Result<(), String> {
-    if docker {
-        let image = firmware::image();
+fn mend(container: Option<Kit>) -> Result<(), String> {
+    if let Some(kit) = container {
+        let image = kit.image();
         println!("Making the image {image} with Docker. This takes minutes.");
-        toolchain::build_image(&image)?;
+        toolchain::build_image(kit, &image)?;
         println!("Made.\n");
         return Ok(());
     }
@@ -118,7 +123,7 @@ fn mend(docker: bool) -> Result<(), String> {
 
 /// Looks at this computer.
 fn look() -> Facts {
-    let firmware = match firmware::compiler("avr-gcc") {
+    let firmware = match firmware::compiler("avr-gcc", Kit::Avr) {
         Err(_) => Err(Trouble::Missing),
         Ok(compiler) => match firmware::compile(Board::default(), PROGRAM) {
             Ok(_) => Ok(compiler),
@@ -127,9 +132,12 @@ fn look() -> Facts {
     };
     Facts {
         firmware,
-        sketches: firmware::compiler("arduino-cli")
+        sketches: firmware::compiler("arduino-cli", Kit::Avr)
             .ok()
-            .map(|cli| (cli, firmware::libraries())),
+            .map(|cli| (cli, firmware::libraries(Kit::Avr))),
+        espressif: firmware::compiler("arduino-cli", Kit::Espressif)
+            .ok()
+            .filter(|cli| !matches!(cli, Compiler::Named(_))),
         package: toolchain::package(),
         folder: toolchain::folder().map(|folder| folder.display().to_string()),
         docker: firmware::works("docker", &["version"]),
@@ -196,7 +204,7 @@ fn sketches(facts: &Facts) -> String {
             headers.join(", ")
         )
     };
-    let lacking = libraries::lacking(there);
+    let lacking = libraries::lacking(there, Kit::Avr);
     if !lacking.is_empty() {
         let names: Vec<&str> = lacking.iter().map(Library::name).collect();
         let how = if is_docker {
@@ -272,6 +280,13 @@ fn report(facts: &Facts) -> String {
         }
     }
     text += &sketches(facts);
+    if let Some(cli) = &facts.espressif {
+        let cli = match cli {
+            Compiler::Docker(image) => format!("a container of the image {image}"),
+            _ => "arduino-cli, on the path".to_owned(),
+        };
+        let _ = writeln!(text, "Sketches for an ESP32: ready, by {cli}.");
+    }
     match &facts.gpu {
         Ok(gpu) if gpu.software => {
             let _ = writeln!(
@@ -332,7 +347,8 @@ mod tests {
     fn whole() -> Facts {
         Facts {
             firmware: Ok(Compiler::OnPath),
-            sketches: Some((Compiler::OnPath, Ok(libraries::in_the_container()))),
+            sketches: Some((Compiler::OnPath, Ok(libraries::in_the_container(Kit::Avr)))),
+            espressif: None,
             package: toolchain::package(),
             folder: Some("/home/ada/.local/share/protobench".to_owned()),
             docker: true,
@@ -395,7 +411,7 @@ mod tests {
 
     #[test]
     fn the_libraries_that_are_not_there_are_told_with_how_to_get_them() {
-        let mut there = libraries::in_the_container();
+        let mut there = libraries::in_the_container(Kit::Avr);
         assert!(!sketches(&whole()).contains("Not there"));
         there.retain(|one| !["DHT.h", "Keypad.h"].contains(&one.header.as_str()));
         let image = Compiler::Docker("protobench-avr-tools".to_owned());
