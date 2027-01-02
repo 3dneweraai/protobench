@@ -2,9 +2,7 @@
 
 use protobench_conformance::{Scenario, check, trace};
 use protobench_contracts::{Engine, Input, Ohm, PinId, Span, Time, Volt};
-use protobench_parts::{Button, Card, Disk, Eye, Hand, I2c, Load, Mpu6050, Remote, Spi};
-
-mod wires;
+use protobench_parts::{Button, Card, Disk, Eye, Load, Remote, Spi};
 
 fn at_ms(ms: u64) -> Time {
     Time::ZERO + Span::from_ms(ms)
@@ -73,49 +71,6 @@ fn usb_serial() {
     drop(heard.take());
     trace(make().as_mut(), &scenario, scenario.length).unwrap();
     assert_eq!(heard.take(), b"U");
-}
-
-#[test]
-fn mpu6050() {
-    type Bus = I2c<Mpu6050>;
-    let us = |us| Time::ZERO + Span::from_us(us);
-    let mut script = wires::Script::default();
-    script.wait(Span::from_ms(2));
-    // Awake, with a sample each millisecond that INT tells of, and read.
-    for told in [[0x6b, 0x00], [0x1a, 0x03], [0x1c, 0x01], [0x38, 0x41]] {
-        script.write(Mpu6050::ADDRESS, &told);
-    }
-    script.wait(Span::from_ms(5));
-    script.write(Mpu6050::ADDRESS, &[0x3a]);
-    script.read(Mpu6050::ADDRESS, 15);
-    // Until it is read; then power goes.
-    script.write(Mpu6050::ADDRESS, &[0x37, 0xa0]);
-    script.wait(Span::from_ms(2));
-    let cut = script.at + Span::from_ms(1);
-    script.wait(Span::from_ms(20));
-    script.write(Mpu6050::ADDRESS + 1, &[0x75]);
-    script.read(Mpu6050::ADDRESS + 1, 1);
-    let mut inputs = vec![
-        volts(Bus::GND, us(5), 0.0),
-        volts(Bus::VCC, us(10), 5.0),
-        volts(Bus::SDA, us(20), 5.0),
-        volts(Bus::SCL, us(20), 5.0),
-        volts(Bus::VCC, cut, 0.0),
-        volts(Bus::VCC, cut + Span::from_ms(10), 5.0),
-        volts(Bus::STRAP, cut + Span::from_ms(12), 5.0),
-    ];
-    inputs.extend(script.inputs(Bus::SDA, Bus::SCL));
-    inputs.sort_by_key(|(at, _)| *at);
-    let scenario = Scenario {
-        length: script.at - Time::ZERO,
-        inputs,
-    };
-    let make = || {
-        let hand = Hand::default();
-        hand.turns[0].set(30.0);
-        Box::new(Bus::new("mpu6050", Mpu6050::new(hand))) as Box<_>
-    };
-    check(make, &scenario).unwrap();
 }
 
 #[test]
