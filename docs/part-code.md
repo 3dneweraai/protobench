@@ -94,6 +94,8 @@ Only `interface` has to be there.
 - `shows`: what it has to be looked at or listened to: `characters`, `dots`,
   `lights`, `tone`, `asked`, `knob`, `steps` or `hours`, or a glass in colours as
   `{"picture": {"across": 128, "down": 160}}`, up to 320 dots a side.
+- `slot`: `true` for one with a slot for a memory card, which the bench keeps:
+  "The card in its slot", further on.
 
 A part with many keys, such as a remote control, says them in the `keys` of
 `part.json`, beside `code`:
@@ -122,6 +124,7 @@ what `code` says it hears.
 | Export | When it is called |
 | --- | --- |
 | `protobench_1() -> i32` | Once, first: where its block is |
+| `slot() -> i32` | Once, right after, when `code` has a `slot`: where that is in its memory |
 | `set()` | Next, and each time a hand sets it to something else |
 | `fed(at: i64, is_fed: i32)` | Its power came or went |
 | `heard(at: i64, changed: i64)` | Legs it hears the `level` of changed: a mask of which |
@@ -194,6 +197,34 @@ of each colour; 4 for red and blue in each other's place; 8 for all or nothing o
 each of the three. It is read when somebody looks, and not when the code says it
 shows something new: once it said so the first time, it only keeps its memory
 right, and a byte that arrives costs no copy.
+
+## The card in its slot
+
+A card has 32 MB, which no part has room for: the bench keeps it, and the part
+asks for a block of 512 bytes at a time. Its `slot` is 528 bytes, in this order:
+
+| Bytes | What is there |
+| --- | --- |
+| `u32` | How often the card was taken out and put in, which the bench writes before each call: with an odd number there is none |
+| `u32` | What the part asks for: 1 to have a block read, 2 to have one written, 3 to have some made zeros of |
+| `u32` | Which block, from 0 to 65,535 |
+| `u32` | For 3, the last of them |
+| 512 | The bytes of the block that was read, or is to be written |
+
+It asks for one thing in each call, and it is done as the call ends: what was
+read is there in the next one. A block past the last stops the run. How long a
+card takes is for the part to say.
+
+The card is formatted as a computer does it, FAT16, and the files on it are of
+the project, in the `card` of the part:
+
+```json
+{"id": "SD1", "kind": "sd_card", "legs": ["..."], "card": {"LOGS/DAY1.TXT": "21.5\n"}}
+```
+
+A name has up to eight letters, a dot and up to three more, which is what the
+`SD` library of Arduino knows of. What the program writes is part of the run: it
+goes back in time with it, and is gone when the board is turned on again.
 
 ## How far it goes
 

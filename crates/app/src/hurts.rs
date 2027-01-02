@@ -272,6 +272,7 @@ mod tests {
             name: None,
             locked: false,
             notes: Vec::new(),
+            card: std::collections::BTreeMap::new(),
         });
         project.check().unwrap();
         Scene::new(&project)

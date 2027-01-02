@@ -97,6 +97,8 @@ Só `interface` é obrigatório.
 - `shows`: o que ela tem para se ver ou ouvir: `characters`, `dots`, `lights`,
   `tone`, `asked`, `knob`, `steps` ou `hours`, ou uma tela colorida, como
   `{"picture": {"across": 128, "down": 160}}`, com até 320 pontos de lado.
+- `slot`: `true` para uma com encaixe de cartão de memória, que a bancada guarda:
+  "O cartão no encaixe", mais adiante.
 
 Uma peça com muitas teclas, como um controle remoto, diz quais são no `keys` do
 `part.json`, ao lado de `code`:
@@ -125,6 +127,7 @@ para outra diz isso antes de rodar. O resto pode ficar de fora, menos o que
 | Exportação | Quando é chamada |
 | --- | --- |
 | `protobench_1() -> i32` | Uma vez, a primeira: onde está o bloco dele |
+| `slot() -> i32` | Uma vez, logo depois, quando `code` tem um `slot`: onde ele está na memória dela |
 | `set()` | Em seguida, e cada vez que uma mão muda um ajuste |
 | `fed(at: i64, is_fed: i32)` | A energia chegou ou foi embora |
 | `heard(at: i64, changed: i64)` | Mudaram pernas de que ele ouve o `level`: uma máscara de quais |
@@ -197,6 +200,34 @@ toda branca; 2 para o oposto de cada cor; 4 para vermelho e azul trocados; 8
 para tudo ou nada de cada uma das três. Ela é lida quando alguém olha, e não quando o código diz que mostra algo novo: depois de
 dizer isso a primeira vez, ele só mantém a memória certa, e um byte que chega não
 custa cópia nenhuma.
+
+## O cartão no encaixe
+
+Um cartão tem 32 MB, o que não cabe em peça nenhuma: a bancada o guarda, e a peça
+pede um bloco de 512 bytes por vez. O `slot` dela são 528 bytes, nesta ordem:
+
+| Bytes | O que há ali |
+| --- | --- |
+| `u32` | Quantas vezes o cartão foi tirado e posto, que a bancada escreve antes de cada chamada: com um número ímpar não há cartão |
+| `u32` | O que a peça pede: 1 para ler um bloco, 2 para escrever um, 3 para encher alguns de zeros |
+| `u32` | Qual bloco, de 0 a 65.535 |
+| `u32` | No 3, o último deles |
+| 512 | Os bytes do bloco que foi lido, ou que vai ser escrito |
+
+Ela pede uma coisa em cada chamada, feita quando a chamada termina: o que foi lido
+está lá na seguinte. Um bloco depois do último para a simulação. Quanto tempo um
+cartão demora é a peça que diz.
+
+O cartão vem formatado como um computador formata, em FAT16, e os arquivos nele são
+do projeto, no `card` da peça:
+
+```json
+{"id": "SD1", "kind": "sd_card", "legs": ["..."], "card": {"LOGS/DAY1.TXT": "21.5\n"}}
+```
+
+Um nome tem até oito letras, um ponto e até mais três, que é o que a biblioteca
+`SD` do Arduino conhece. O que o programa escreve é da simulação: volta no tempo com
+ela, e some quando a placa é ligada de novo.
 
 ## Até onde ele vai
 

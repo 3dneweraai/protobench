@@ -1,0 +1,63 @@
+{
+  "format": 1,
+  "id": "reader",
+  "letter": "U",
+  "shopping": {
+    "name": [
+      "Card reader",
+      "Leitor de cartão"
+    ]
+  },
+  "legs": [
+    {
+      "name": "VCC"
+    },
+    {
+      "name": "OUT",
+      "pushes": true
+    },
+    {
+      "name": "GND"
+    }
+  ],
+  "code": {
+    "interface": 1,
+    "fed": {
+      "by": "VCC",
+      "against": "GND",
+      "volts": 4
+    },
+    "slot": true
+  },
+  "branches": [
+    {
+      "between": [
+        "VCC",
+        "GND"
+      ],
+      "how": "supply",
+      "ohms": 1000
+    }
+  ],
+  "deeds": [
+    {
+      "does": "is-heard",
+      "needs": [
+        "joined",
+        {
+          "power": 4
+        },
+        {
+          "pin": "OUT"
+        },
+        {
+          "read": "OUT"
+        }
+      ]
+    }
+  ],
+  "stands": {
+    "holes": "row",
+    "placed": 5
+  }
+}

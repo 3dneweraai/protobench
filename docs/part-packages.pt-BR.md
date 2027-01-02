@@ -185,7 +185,7 @@ uma soma.
 | Uma tela colorida, de 240 por 320, desenhada depressa | Uma imagem na memória da própria peça, 150 KiB do 1 MiB, dois bytes por ponto. O bloco diz onde ela está e quantas vezes mudou, e a janela a lê uma vez por imagem que desenha, nunca a cada byte. |
 | O que dura sem energia, como a hora de um relógio | Feito: a memória de uma peça não se apaga quando a energia vai embora, e a peça apaga em `fed` o que ela esquece. Faz parte da execução e volta no tempo com ela. |
 | A data | Feito: um ajuste da peça com `"unit": "date"`, guardado no projeto, em segundos inteiros desde 2000 pra quem o lê numa fórmula ou no código. O relógio do computador nunca entra, ou a execução não seria a mesma duas vezes. |
-| Um cartão de memória | A imagem dele é um arquivo do projeto. A peça pede ao bloco um setor pelo número e é chamada quando ele está lá; o que ela grava fica com a execução, e só vira arquivo quando alguém pede. |
+| Um cartão de memória | Feito: a bancada o guarda, com os arquivos que o projeto põe nele no `card` da peça, e o código pede ao `slot` um bloco pelo número. O que um programa escreve é da simulação. Não feito: tirá-lo com a placa ligada, e ver os arquivos dele na janela. |
 
 ### A mesma execução toda vez
 

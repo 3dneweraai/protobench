@@ -31,6 +31,7 @@ pub(crate) fn table(parts: &[(&str, Kind)], wires: &[[&str; 2]]) -> Project {
             name: None,
             locked: false,
             notes: Vec::new(),
+            card: std::collections::BTreeMap::new(),
         });
     }
     for ends in wires {

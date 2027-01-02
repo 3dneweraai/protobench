@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "name": [
+    "Cards",
+    "Cartões"
+  ],
+  "what": [
+    "A part with a slot for a memory card, for the tests.",
+    "Uma peça com encaixe de cartão de memória, para os testes."
+  ],
+  "license": "MIT OR Apache-2.0",
+  "parts": [
+    "reader"
+  ]
+}

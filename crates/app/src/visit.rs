@@ -1023,6 +1023,7 @@ mod tests {
             name: None,
             locked: false,
             notes: Vec::new(),
+            card: std::collections::BTreeMap::new(),
         });
         let with_switch = played.clone();
         played.parts.last_mut().unwrap().kind = Kind::ours("switch").with("closed", 1.0);

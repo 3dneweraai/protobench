@@ -1,0 +1,59 @@
+{
+  "name": {
+    "name": [
+      "Card reader",
+      "Leitor de cartão"
+    ]
+  },
+  "short": "SD",
+  "search": "card cartao",
+  "shelf": "chips",
+  "hint": [
+    "Holds a memory card",
+    "Segura um cartão de memória"
+  ],
+  "what": [
+    "A slot with a card in it, and nothing else.",
+    "Um encaixe com um cartão dentro, e mais nada."
+  ],
+  "how": [
+    "It asks for the first block of the card as it is fed.",
+    "Ele pede o primeiro bloco do cartão quando recebe energia."
+  ],
+  "note": "OUT says nothing",
+  "facts": [
+    "5 V"
+  ],
+  "needs": [
+    [
+      "5 V on VCC, and GND",
+      "5 V no VCC, e GND"
+    ]
+  ],
+  "practice": [
+    "The board lights up with it.",
+    "A placa acende junto com ele."
+  ],
+  "wiring": {
+    "rows": [
+      {
+        "pin": "5V",
+        "legs": [
+          "VCC"
+        ]
+      },
+      {
+        "pin": "2",
+        "legs": [
+          "OUT"
+        ]
+      },
+      {
+        "pin": "GND",
+        "legs": [
+          "GND"
+        ]
+      }
+    ]
+  }
+}

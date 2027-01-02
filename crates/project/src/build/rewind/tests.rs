@@ -150,6 +150,7 @@ fn alone(kind: Kind) -> Project {
             name: None,
             locked: false,
             notes: Vec::new(),
+            card: std::collections::BTreeMap::new(),
         }],
         wires,
         libraries: Vec::new(),

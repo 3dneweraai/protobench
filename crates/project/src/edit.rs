@@ -194,6 +194,7 @@ impl Project {
             name: None,
             locked: false,
             notes: Vec::new(),
+            card: std::collections::BTreeMap::new(),
         });
         self.parts.len() - 1
     }

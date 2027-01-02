@@ -15,8 +15,8 @@ use protobench_engine_avr::{AnyAvr, FlashError};
 use protobench_engine_esp::ChipError;
 use protobench_library::{Element as Is, How, OPEN};
 use protobench_parts::{
-    Asked, Hours, Keys, Knob, Line, Load, Panel, Picture, Pixels, Screen, Steps, Tone, UsbSerial,
-    Works,
+    Asked, Disk, Hours, Keys, Knob, Line, Load, Panel, Picture, Pixels, Screen, Steps, Tone,
+    UsbSerial, Works,
 };
 
 pub use protobench_parts::Moves;
@@ -467,6 +467,11 @@ impl Built {
         self.works(part)?.picture()
     }
 
+    /// The memory card of a part with a slot, whether it is in it or not.
+    pub fn disk(&self, part: usize) -> Option<&Disk> {
+        self.works(part)?.disk()
+    }
+
     /// The lights of a strip: what each shows now.
     pub fn pixels(&self, part: usize) -> Option<&Pixels> {
         self.works(part)?.pixels()
@@ -887,6 +892,10 @@ fn make(bench: &mut Bench, part: &Part, legs: &[NetId]) -> Result<Made, Problem>
     let works = protobench_parts::works(kind.package(), &kind.for_code());
     let works =
         works.map_err(|wrong| Problem::Unsound(format!("{}: {wrong}", kind.package().id)))?;
+    if let Some(disk) = works.as_ref().and_then(|works| works.disk()) {
+        let made = disk.make(part.files());
+        made.map_err(|wrong| Problem::Unsound(format!("{}: {wrong}", part.id)))?;
+    }
     let engine = works.as_ref().and_then(|works| works.engine());
     let engine = engine.map(|engine| bench.add_boxed(engine));
     if let Some(engine) = engine {

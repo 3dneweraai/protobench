@@ -122,16 +122,26 @@ impl Disk {
     pub fn new<'a>(
         files: impl IntoIterator<Item = (&'a str, &'a [u8])>,
     ) -> Result<Self, DiskError> {
-        let mut blocks = Blocks::default();
-        format(&mut blocks);
-        for (path, bytes) in files {
-            Files(&mut blocks).put(path, bytes)?;
-        }
-        blocks.made = std::mem::take(&mut blocks.written);
         Ok(Self(Arc::new(Shared {
             turns: AtomicU64::new(0),
-            blocks: Mutex::new(blocks),
+            blocks: Mutex::new(Blocks::of(files)?),
         })))
+    }
+
+    /// Makes it again, with these files and nothing else. It is the same card
+    /// for whoever holds it.
+    ///
+    /// # Errors
+    ///
+    /// When a file has a name a card does not take, or they are too much: it is
+    /// left as it was.
+    pub fn make<'a>(
+        &self,
+        files: impl IntoIterator<Item = (&'a str, &'a [u8])>,
+    ) -> Result<(), DiskError> {
+        let blocks = Blocks::of(files)?;
+        *self.lock() = blocks;
+        Ok(())
     }
 
     /// Whether it is in its slot.
@@ -235,6 +245,17 @@ impl Disk {
 }
 
 impl Blocks {
+    /// Those of a card that was just formatted and given these files.
+    fn of<'a>(files: impl IntoIterator<Item = (&'a str, &'a [u8])>) -> Result<Self, DiskError> {
+        let mut blocks = Self::default();
+        format(&mut blocks);
+        for (path, bytes) in files {
+            Files(&mut blocks).put(path, bytes)?;
+        }
+        blocks.made = std::mem::take(&mut blocks.written);
+        Ok(blocks)
+    }
+
     fn read(&self, n: u32) -> Block {
         let block = self.written.get(&n).or_else(|| self.made.get(&n));
         block.map_or([0; BLOCK], |block| **block)

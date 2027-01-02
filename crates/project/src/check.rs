@@ -3,6 +3,7 @@
 //! put on the bench.
 
 use protobench_library::Range;
+use protobench_parts::Disk;
 
 use crate::{Kind, NAME_LIMIT, Part, Project, Terminal};
 
@@ -48,6 +49,26 @@ impl Part {
         }
         Ok(())
     }
+
+    /// Whether the files of its card are ones a card takes, and it has a slot
+    /// for one.
+    fn check_card(&self) -> Result<(), String> {
+        let id = &self.id;
+        if self.card.is_empty() {
+            return Ok(());
+        }
+        let code = self.kind.package().code.as_ref();
+        if !code.is_some_and(|code| code.slot) {
+            return Err(format!("{id} has no slot for a memory card"));
+        }
+        // One at a time, to name the one that is wrong.
+        let card = Disk::new([]).map_err(|wrong| format!("{id}: {wrong}"))?;
+        for (path, bytes) in self.files() {
+            let put = card.put(path, bytes);
+            put.map_err(|wrong| format!("{id}: {path:?} on its `card`: {wrong}"))?;
+        }
+        Ok(())
+    }
 }
 
 impl Project {
@@ -80,6 +101,7 @@ impl Project {
             }
             part.kind.check().map_err(|e| format!("{id}: {e}"))?;
             part.check_name()?;
+            part.check_card()?;
             for leg in part.holes() {
                 self.check_place(leg).map_err(|e| format!("{id}: {e}"))?;
             }

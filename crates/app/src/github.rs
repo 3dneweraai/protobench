@@ -1359,6 +1359,7 @@ mod tests {
                 name: None,
                 locked: false,
                 notes: Vec::new(),
+                card: std::collections::BTreeMap::new(),
             });
         }
 
@@ -1495,6 +1496,7 @@ mod tests {
             name: None,
             locked: false,
             notes: Vec::new(),
+            card: std::collections::BTreeMap::new(),
         });
         world.pass(600.0);
         let n = world.bench.project.parts.len() - 1;
@@ -2398,6 +2400,7 @@ mod tests {
             name: None,
             locked: false,
             notes: Vec::new(),
+            card: std::collections::BTreeMap::new(),
         });
         world.pass(QUIET + 10.0);
         assert_eq!(

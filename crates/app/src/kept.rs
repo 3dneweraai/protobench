@@ -728,6 +728,7 @@ pub(crate) mod tests {
             name: None,
             locked: false,
             notes: Vec::new(),
+            card: std::collections::BTreeMap::new(),
         });
         harness.state_mut().turn_to(project);
         harness.run_steps(3);

@@ -185,7 +185,7 @@ each is an addition.
 | A color screen, 240 by 320, drawn fast | A picture in the part's own memory, 150 KiB of the 1 MiB, two bytes a dot. The block says where it is and how many times it changed, and the window reads it once for each picture it draws, never for each byte. |
 | What lasts with no power, such as the time of a clock | Built: the memory of a part is not wiped when power goes, and the part wipes in `fed` what it forgets. It is part of the run and goes back in time with it. |
 | The date | Built: a setting of the part with `"unit": "date"`, kept in the project, whole seconds since 2000 for who reads it in a formula or in code. The clock of the computer never enters, or a run would not be the same twice. |
-| A memory card | Its image is a file of the project. The part asks the block for a sector by its number and is called when it is there; what it writes is kept by the run, and becomes a file only when somebody asks for it. |
+| A memory card | Built: the bench keeps it, with the files the project puts on it in the `card` of the part, and the code asks its `slot` for a block by its number. What a program writes is of the run. Not built: taking it out with the board on, and seeing its files in the window. |
 
 ### The same run every time
 

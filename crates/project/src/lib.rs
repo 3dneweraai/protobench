@@ -36,6 +36,7 @@ mod together;
 mod twins;
 mod why;
 
+use std::collections::BTreeMap;
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
@@ -67,7 +68,7 @@ pub use protobench_library::{
     Unit, date, guide,
 };
 pub use protobench_parts::{
-    Asked, Framing, Hours, Keys, Knob, Line, Panel, Picture, Pixels, Screen, Steps, Tone,
+    Asked, Disk, Framing, Hours, Keys, Knob, Line, Panel, Picture, Pixels, Screen, Steps, Tone,
 };
 pub use record::{Facts, Record};
 pub use recording::Recording;
@@ -223,6 +224,11 @@ pub struct Part {
     /// What was written on it. It goes where the part goes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<Note>,
+    /// The files on the memory card in its slot, by where they are on it, such
+    /// as `LOGS/DAY1.TXT`, and their text. What a program writes on the card is
+    /// of the run, and not of the project.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub card: BTreeMap<String, String>,
 }
 
 /// How long the name a person gives a part is at most, in letters.
@@ -238,6 +244,12 @@ impl Part {
     /// Whether it lies on the desk, its legs plugged in nothing.
     pub fn is_loose(&self) -> bool {
         matches!(self.legs.first(), Some(Terminal::Loose(_)))
+    }
+
+    /// The files of its card, as a card takes them.
+    pub(crate) fn files(&self) -> impl Iterator<Item = (&str, &[u8])> {
+        let file = |(path, text): (&'_ String, &'_ String)| (path.as_str(), text.as_bytes());
+        self.card.iter().map(file)
     }
 
     /// A name as it is kept, from what was typed: in one line, with nothing
