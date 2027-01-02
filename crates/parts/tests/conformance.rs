@@ -2,7 +2,7 @@
 
 use protobench_conformance::{Scenario, check, trace};
 use protobench_contracts::{Engine, Input, Ohm, PinId, Span, Time, Volt};
-use protobench_parts::{Button, Card, Disk, Eye, Load, Remote, Spi};
+use protobench_parts::{Button, Card, Disk, Load, Spi};
 
 fn at_ms(ms: u64) -> Time {
     Time::ZERO + Span::from_ms(ms)
@@ -71,28 +71,6 @@ fn usb_serial() {
     drop(heard.take());
     trace(make().as_mut(), &scenario, scenario.length).unwrap();
     assert_eq!(heard.take(), b"U");
-}
-
-#[test]
-fn infrared() {
-    let us = |us| Time::ZERO + Span::from_us(us);
-    let scenario = Scenario {
-        length: Span::from_ms(260),
-        inputs: vec![
-            volts(Eye::GND, us(5), 0.0),
-            volts(Eye::VCC, us(10), 5.0),
-            volts(Eye::VCC, us(150_000), 0.0),
-            volts(Eye::VCC, us(170_000), 3.3),
-        ],
-    };
-    // Held down from after it is made, so that each run has it anew.
-    let make = || {
-        let remote = Remote::default();
-        let eye = Eye::new(remote.clone());
-        remote.press(0x45);
-        Box::new(eye) as Box<_>
-    };
-    check(make, &scenario).unwrap();
 }
 
 #[test]

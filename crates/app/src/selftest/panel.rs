@@ -312,7 +312,8 @@ impl Job {
     /// Makes ready to ask this of the board on a port. What cannot be is told
     /// before the port is touched.
     fn new(asked: Asked, project: &Project, program: &[u16], port: &str) -> Result<Self, Halt> {
-        let own = Image::from_words(way_to(project.board), program).map_err(unsent)?;
+        let way = way_to(project.board).ok_or(Halt::Refused(Refusal::Chip))?;
+        let own = Image::from_words(way, program).map_err(unsent)?;
         let (does, errand) = match asked {
             Asked::Wiring => {
                 let plan = Plan::new(project).map_err(Halt::Refused)?;

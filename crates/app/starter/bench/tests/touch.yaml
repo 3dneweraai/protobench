@@ -1,0 +1,14 @@
+name: The light comes on with a finger, and goes off without it
+steps:
+  - expect: { L: dark, pin 2: low }
+    within: 100 ms
+  - set: U1
+    touched: yes
+  - expect: { L: dark }
+    for: 20 ms
+  - expect: { L: lit, pin 2: high }
+    within: 100 ms
+  - set: U1
+    touched: no
+  - expect: { L: dark, pin 2: low }
+    within: 200 ms

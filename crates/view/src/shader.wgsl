@@ -263,14 +263,14 @@ fn glow(uv: vec2<f32>, wide: vec2<f32>) -> f32 {
 /// edge of a thing a point may be a little outside of it, and so a little below
 /// 0. The glass of a display has no print.
 fn printed(uv: vec2<f32>) -> vec4<f32> {
-    let right = dpdx(uv);
-    let down = dpdy(uv);
     let is_other = uv.x < -0.5;
     let is_ours = !is_other && uv.x < 2.0;
     let ours = textureSample(decals, smooth_sampler, select(vec2(0.999), uv, is_ours));
     let sheet = floor(uv.x);
     let at = vec2(uv.x - sheet, uv.y);
-    let other = textureSampleGrad(sheets, smooth_sampler, at, i32(max(-2.0 - sheet, 0.0)), right, down);
+    // Read as ours is: told how far it is between two points, some drivers blur
+    // what they would not by themselves. A label is never on two sheets.
+    let other = textureSample(sheets, smooth_sampler, at, i32(max(-2.0 - sheet, 0.0)));
     return select(ours, other, is_other);
 }
 
@@ -278,8 +278,10 @@ fn printed(uv: vec2<f32>) -> vec4<f32> {
 /// close each dot is a square; from far what a pixel takes of them is one
 /// color.
 fn colored(uv: vec2<f32>, wide: vec2<f32>) -> vec3<f32> {
-    let picture = u32((uv.x - 30.0) / 2.0);
-    if picture >= 4u {
+    // Rounded down by itself: some drivers pick the layer of a texture before
+    // the rest of an integer is cut, and half the glass would be of the next.
+    let picture = i32(floor((uv.x - 30.0) / 2.0));
+    if picture >= 4 {
         return vec3(0.0);
     }
     let size = g.pictures[picture].xy;
@@ -288,17 +290,17 @@ fn colored(uv: vec2<f32>, wide: vec2<f32>) -> vec3<f32> {
         return vec3(0.0);
     }
     let at = vec2(uv.x - 30.5 - f32(picture) * 2.0, uv.y) * size;
-    let step = wide * size;
-    let blend = clamp(step, vec2(0.001), vec2(1.0));
+    let span = wide * size;
+    let blend = clamp(span, vec2(0.001), vec2(1.0));
     let whole = vec2<f32>(textureDimensions(pictures));
     var sum = vec3(0.0);
     for (var n = 0; n < 9; n++) {
-        let here = at + vec2(f32(n % 3) - 1.0, f32(n / 3) - 1.0) / 3.0 * step;
+        let here = at + vec2(f32(n % 3) - 1.0, f32(n / 3) - 1.0) / 3.0 * span;
         // Between the middles of two dots, and sharp at the edge of them.
-        let from = floor(here - 0.5);
-        let part = clamp((here - 0.5 - from - 0.5) / blend + 0.5, vec2(0.0), vec2(1.0));
-        let dot = clamp(from + 0.5 + part, vec2(0.5), size - 0.5);
-        sum += textureSampleLevel(pictures, smooth_sampler, dot / whole, picture, 0.0).rgb;
+        let first = floor(here - 0.5);
+        let part = clamp((here - 0.5 - first - 0.5) / blend + 0.5, vec2(0.0), vec2(1.0));
+        let middle = clamp(first + 0.5 + part, vec2(0.5), size - 0.5);
+        sum += textureSampleLevel(pictures, smooth_sampler, middle / whole, picture, 0.0).rgb;
     }
     return sum / 9.0 * level * 1.5;
 }

@@ -7,7 +7,34 @@ Espressif publishes it, and the ROM starts the rest.
 
 The ESP32 is the one with two Xtensa LX6 processors, at revision 3, with 4 MB of
 flash, as in the modules sold as ESP32-WROOM-32E. The ESP32-C3 has one RISC-V
-processor. Nothing in the window offers either yet.
+processor. A project can be on a board with an ESP32-C3, which the window and
+the page open and run, and offer to nobody yet.
+
+## On the bench
+
+`library/boards/esp32c3_supermini` is the ESP32-C3 SuperMini, the small board
+sold by many makers. A project on it says `"board": "esp32c3_supermini"`. What
+is of the real one and not of an Uno:
+
+- Its pins are at 3.3 V, and its light, blue, is lit while pin 8 is **low**.
+- The USB goes to the chip itself. What a program prints with `Serial` goes by
+  the cable and is on no pin: 20 and 21 are `Serial0`, which is free.
+- A pin is called by its number: `D8` is GPIO8. Pins 0 to 4 measure a voltage.
+  12 to 17 are the flash's, 18 and 19 are the USB's, and none is on the board.
+- The I²C is on 8 and 9 and the SPI on 4 to 7, where the core of the Arduino has
+  them for this board. A program may put them on other pins.
+
+The board has a resistor of 10 kΩ to 3.3 V on each of the pins 2, 8 and 9, which
+is not on the bench. The BOOT button does nothing there. Nothing of this was
+tried against a real board.
+
+The program of such a project is the whole flash, as one file: what starts the
+others, the table of what is where, and the program. The Arduino IDE leaves it
+with the name ending in `.merged.bin`, and that is what is dropped on the window.
+Beside a project it is kept as Intel HEX, as every program is, and a file with
+the program alone is refused. What only looks inside an AVR is not there on this
+board: the debugger, its steps and its marks, and what talks to a real board by
+the bootloader of an Arduino. Nothing is compiled for it here yet.
 
 ## Running a program by hand
 

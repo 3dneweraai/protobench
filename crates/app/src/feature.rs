@@ -323,6 +323,9 @@ pub(crate) struct Action {
     /// Whether a report says that its key was pressed.
     told: bool,
     pub(crate) heard: Heard,
+    /// Whether there is such a thing with the bench as it is. When there is
+    /// not, it is on no bar, the palette has it not, and its key does nothing.
+    pub(crate) there: fn(&App) -> bool,
     /// Whether its key means something now.
     pub(crate) when: fn(&App, &Context) -> bool,
     /// Why it cannot be done now, when it cannot.
@@ -355,6 +358,7 @@ impl Action {
             only_on_desk: false,
             told: true,
             heard: Heard::Bench,
+            there: |_| true,
             when: |_, _| true,
             stop: |_| None,
             on: |_| false,
@@ -390,6 +394,14 @@ impl Action {
     /// Where its key is heard, when it is not only on the bench.
     pub(crate) const fn heard(mut self, heard: Heard) -> Self {
         self.heard = heard;
+        self
+    }
+
+    /// It is there only on a bench of which this is so: the inside of a chip,
+    /// for one that can be looked into. What is always there and cannot be
+    /// done now says why instead, by [`Action::unless`].
+    pub(crate) const fn only(mut self, there: fn(&App) -> bool) -> Self {
+        self.there = there;
         self
     }
 
@@ -474,7 +486,8 @@ pub(crate) fn actions() -> &'static [&'static Action] {
     &ACTIONS
 }
 
-/// The ones the palette has.
+/// The ones the palette has, on one bench or another: each says by its `there`
+/// whether it has it on this one.
 pub(crate) fn listed() -> impl Iterator<Item = &'static Action> {
     actions().iter().copied().filter(|action| action.listed)
 }

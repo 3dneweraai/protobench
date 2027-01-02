@@ -2,7 +2,7 @@
 
 use protobench_contracts::{Span, Time};
 use protobench_engine_avr::{AnyAvr, parse_hex, pb, pc, pd};
-use protobench_project::{Pick, Project, Reads, build};
+use protobench_project::{Chip, Pick, Project, Reads, build};
 
 use crate::{
     OURS,
@@ -135,7 +135,7 @@ pub fn shadow(project: &Project, program: &[u16]) -> Result<Shadow, NoShadow> {
     }
     let mut built = build(project, program).map_err(|_| NoShadow::Odd)?;
     // What a program says is heard of any chip.
-    let is_ours = project.board.chip() == OURS;
+    let is_ours = project.board.chip() == Chip::Avr(OURS);
     let mut is_free = [true; TIMERS.len()];
     for ms in 1..=1_000 {
         let until = Time::ZERO + Span::from_ms(ms);
