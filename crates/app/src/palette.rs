@@ -686,7 +686,7 @@ impl App {
     /// What there is before anything is typed: what was used last, what is
     /// likely to be wanted now, and then every action, with its key.
     fn lines_of_all(&self) -> Vec<Line> {
-        let can = |choice: &Choice| choice.stop(self).is_none();
+        let can = |choice: &Choice| is_there(self, choice) && choice.stop(self).is_none();
         let project = &self.sim.opened.project;
         let used = self.palette.used.iter();
         // A part of a library is known where the project names that library.
@@ -717,6 +717,7 @@ impl App {
         }
         for section in Section::ALL {
             let of = feature::listed().filter(|action| action.section == section);
+            let of = of.filter(|action| (action.there)(self));
             let of = of.filter(|action| !told.iter().any(|id| id == action.id));
             let mut of = of.peekable();
             if of.peek().is_some() {
@@ -731,6 +732,7 @@ impl App {
     /// something like it.
     fn lines_found(&self, query: &str, wanted: &Wanted) -> Vec<Line> {
         let mut found = actions_found(wanted);
+        found.retain(|(_, item)| is_there(self, &item.choice));
         found.extend(parts_found(query, wanted));
         found.extend(places::bench_found(self, query, wanted));
         found.extend(places::examples_found(wanted));
@@ -1008,6 +1010,14 @@ fn ranked(mut found: Vec<(i32, Item)>) -> Vec<Item> {
     found.sort_by_key(|(score, item)| (-score, item.name.chars().count()));
     found.truncate(MOST);
     found.into_iter().map(|(_, item)| item).collect()
+}
+
+/// Whether there is such a thing with the bench as it is.
+fn is_there(app: &App, choice: &Choice) -> bool {
+    match choice {
+        Choice::Act(action) => (action.there)(app),
+        _ => true,
+    }
 }
 
 /// The actions that were typed, and how near each one is.

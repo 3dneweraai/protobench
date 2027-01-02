@@ -7,7 +7,7 @@ mod bare;
 
 use super::*;
 
-const EXAMPLES: [(&str, &str); 21] = [
+const EXAMPLES: [(&str, &str); 22] = [
     ("alarm", include_str!("../../../examples/alarm/alarm.json")),
     ("blink", include_str!("../../../examples/blink/blink.json")),
     (
@@ -31,6 +31,7 @@ const EXAMPLES: [(&str, &str); 21] = [
         "filter",
         include_str!("../../../examples/filter/filter.json"),
     ),
+    ("level", include_str!("../../../examples/level/level.json")),
     ("loose", include_str!("../../../examples/loose/loose.json")),
     (
         "melody",

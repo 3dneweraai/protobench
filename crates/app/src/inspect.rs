@@ -33,7 +33,13 @@ pub(crate) const FEATURE: Feature = Feature::new("inspect")
         .lit(|app| app.is_in_column(&COLUMN))]);
 
 /// The chip, where the inspector is.
-pub(crate) const COLUMN: Column = Column::new("inside", App::inside).share(0.46);
+pub(crate) const COLUMN: Column = Column::new("inside", App::inside).share(0.46).only(is_open);
+
+/// Whether the chip on the bench can be looked into, and gone through step by
+/// step: one that is no AVR cannot yet.
+pub(crate) fn is_open(app: &App) -> bool {
+    app.sim.opened.project.board.chip().avr().is_some()
+}
 
 const ACTIONS: &[Action] = &[
     Action::new(
@@ -51,6 +57,7 @@ const ACTIONS: &[Action] = &[
     )
     .key(Modifiers::NONE, Key::I)
     .on(|app| app.is_in_column(&COLUMN) && !app.is_behind())
+    .only(is_open)
     .at(70),
     Action::new(
         "step over",
@@ -64,6 +71,7 @@ const ACTIONS: &[Action] = &[
     .unless(no_step)
     .at(90)
     .heard(Heard::Typing)
+    .only(is_open)
     .when(|app, _| app.is_still()),
     Action::new(
         "step into",
@@ -77,6 +85,7 @@ const ACTIONS: &[Action] = &[
     .unless(no_step)
     .at(100)
     .heard(Heard::Typing)
+    .only(is_open)
     .when(|app, _| app.is_still()),
     Action::new(
         "step out",
@@ -98,6 +107,7 @@ const ACTIONS: &[Action] = &[
     })
     .at(110)
     .heard(Heard::Typing)
+    .only(is_open)
     .when(|app, _| app.is_still()),
     Action::new(
         "step instruction",
@@ -111,6 +121,7 @@ const ACTIONS: &[Action] = &[
     .unless(no_step)
     .at(120)
     .heard(Heard::Typing)
+    .only(is_open)
     .when(|app, _| app.is_still()),
 ];
 

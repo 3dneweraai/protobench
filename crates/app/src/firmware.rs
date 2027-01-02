@@ -76,6 +76,24 @@ const NO_CORE: [&str; 2] = [
     arduino:avr`.\n",
 ];
 
+const NOT_COMPILED: [&str; 2] = [
+    "Nothing is compiled here for an {chip} yet. Compile it in the Arduino IDE, with Sketch > \
+    Export Compiled Binary, and drop the .merged.bin it leaves on the window.",
+    "Aqui ainda não se compila para um {chip}. Compile na IDE do Arduino, em Sketch > Exportar \
+    Binário Compilado, e solte na janela o .merged.bin que ela deixa.",
+];
+
+/// Whether a source can be compiled here for a board, or why not.
+pub(crate) fn compiles(board: Board, language: Language) -> Result<(), String> {
+    let chip = board.chip();
+    if chip.avr().is_some() {
+        return Ok(());
+    }
+    Err(language
+        .pick(NOT_COMPILED[0], NOT_COMPILED[1])
+        .replace("{chip}", chip.called()))
+}
+
 /// How firmware is written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Written {
