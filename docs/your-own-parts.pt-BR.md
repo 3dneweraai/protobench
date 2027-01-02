@@ -23,6 +23,9 @@ O primeiro faz uma biblioteca que funciona, com o sensor de toque dentro. O
 segundo abre a janela com o sensor numa protoboard. Clique no sensor, ponha o
 dedo nele pelo painel, e a luz da placa acende.
 
+Na primeira vez, a janela pede o seu GitHub, como faz para montar qualquer coisa. O
+projeto de teste fica no seu computador: nada dele é publicado.
+
 O que há na pasta:
 
 | | |
@@ -67,9 +70,13 @@ Todo texto que uma pessoa lê está em inglês e em português, sempre aos pares
 | --- | --- |
 | `part.json` | As pernas, o que há entre elas, quanto a peça aguenta, como ela fica |
 | `drawing.json` | Como ela é, em milímetros, a partir do meio das pernas |
-| `symbol.json` | Como é desenhada num esquema, e o que ela é no KiCad |
+| `symbol.json` | Como é desenhada num esquema, e o que ela é no KiCad: se nada de lá servir, dê qualquer nome depois de `Protobench:`, e o símbolo e a pegada dela são feitos sozinhos |
 | `guide.json` | O que se conta dela: o que faz, como, do que precisa, como se liga |
 | `practice.ino` | O primeiro sketch para testar com ela |
+
+Uma pegada feita assim tem as duas fileiras de um chip a 7,62 mm uma da outra,
+como elas ficam por cima do vão da protoboard. Se a peça de verdade é mais larga,
+diga quantos furos: `"stands": {"holes": "chip", "rows": 6, "placed": 0}`.
 
 O jeito mais rápido de fazer outra é copiar a pasta de uma peça parecida: [todas as
 nossas](https://github.com/3dneweraai/protobench-parts/tree/main/parts) são assim.

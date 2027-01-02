@@ -123,11 +123,13 @@ fn a_page_of_the_program_is_opened() {
         );
         host.say(socket, answer.as_bytes());
         host.hang_up(socket);
-        while let Some(heard) = host.hear_segment(Span::from_ms(100)) {
+        // No further: where the page sends it, it goes at once.
+        while !host.sockets[socket].ended {
+            let heard = host.hear_segment(Span::from_ms(100)).unwrap();
             host.accept(&heard);
         }
-        assert!(host.sockets[socket].ended);
     }
+    host.listen(Span::from_ms(100));
     let opened = host.link.network().opened();
     assert_eq!((opened.len(), opened[0].status), (2, 303));
     assert_eq!((opened[1].went, opened[1].after), (Went::Answered, Some(1)));
