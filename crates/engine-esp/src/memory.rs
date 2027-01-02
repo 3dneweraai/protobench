@@ -235,9 +235,10 @@ impl Memory {
         self.was_run
     }
 
-    /// As when power comes, but for the flash.
-    pub(crate) fn clear(&mut self) {
-        let written = self.written.clone();
+    /// As when power comes, but for the flash and for the last `kept` bytes of
+    /// what can be written.
+    pub(crate) fn clear(&mut self, kept: usize) {
+        let written = self.written.start..self.written.end - kept;
         self.bytes[written].fill(0);
         self.was_run = true;
     }

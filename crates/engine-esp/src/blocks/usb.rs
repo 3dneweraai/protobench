@@ -15,6 +15,8 @@ const FRAME: u64 = TICKS / 1_000;
 const START: u32 = 1 << 1;
 const ARRIVED: u32 = 1 << 2;
 const TAKEN: u32 = 1 << 3;
+/// The computer asked whether there is something to take.
+const ASKED: u32 = 1 << 8;
 
 /// The most bytes that wait for who reads what the computer got.
 pub(crate) const MOST: usize = 1 << 16;
@@ -122,12 +124,14 @@ impl Usb {
         }
     }
 
-    /// The computer marks every millisecond.
+    /// The computer marks every millisecond. Who reads what it gets has the
+    /// port open, and so it asks for more all the time: here that is told once
+    /// in each.
     const fn mark(&mut self, now: u64) {
         let frame = self.frames(now);
         if frame != self.frame {
             self.frame = frame;
-            self.flags.raw |= START;
+            self.flags.raw |= START | ASKED;
         }
     }
 }
@@ -180,7 +184,7 @@ impl Block for Usb {
     }
 
     fn next(&self) -> u64 {
-        if self.is_there && self.flags.let_through & !self.flags.raw & START != 0 {
+        if self.is_there && self.flags.let_through & !self.flags.raw & (START | ASKED) != 0 {
             self.taken.min(self.since + (self.frame + 1) * FRAME)
         } else {
             self.taken

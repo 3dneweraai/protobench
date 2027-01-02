@@ -10,6 +10,7 @@ are the same but for the pins they use.
 | `blink` | starts, blinks and talks on the serial port |
 | `first` | the same by the USB of an ESP32-C3 SuperMini, with a button: what a project on that board is tested with |
 | `parts` | PWM, converter, interrupt of a pin, I²C, SPI and a strip of lights, one at a time |
+| `sleeping` | sleeps deeply, woken by the time and by a button: for an ESP32-C3 |
 | `connected` | joins a Wi-Fi network with a password, fetches a page over HTTP, and talks to a broker over MQTT |
 
 ## To make them again

@@ -556,3 +556,51 @@ fn it_joins_a_network_and_talks_to_a_page_and_to_a_broker<C: Board>() {
     assert_eq!(told[0], ("board/state", &b"here"[..]));
     assert!(told.contains(&("board/button", &b"down"[..])), "{told:?}");
 }
+
+/// The light, lit before the first sleep and held, and the button.
+#[test]
+fn it_sleeps_and_starts_anew_when_it_is_woken() {
+    const SLEEPING: &[u8] = include_bytes!("../programs/sleeping.bin");
+    let mut rig = Rig::<Esp32c3>::new(SLEEPING);
+    let press = ms(1_500);
+    let button = rig.bench.add(Button::new(vec![press]));
+    rig.join("button", 1, button, Button::PIN);
+    let light = rig.wire("light", 3);
+    let light = rig.bench.watch_net(light).unwrap();
+
+    rig.run(ms(400));
+    let text = std::mem::take(&mut rig.said);
+    assert!(text.contains("rst:0x1 (POWERON)"), "{text}");
+    assert!(
+        text.ends_with("start 1 1, woken by 0\r\ngood night\r\n"),
+        "{text}"
+    );
+    let lit = rig.edges(light);
+    assert_eq!(lit.len(), 1, "{lit:?}");
+    assert!(lit[0].1);
+
+    rig.run(ms(1_499));
+    let text = std::mem::take(&mut rig.said);
+    assert!(text.contains("rst:0x5 (DSLEEP)"), "{text}");
+    // What is always on was kept, and nothing else.
+    assert!(
+        text.ends_with("start 2 1, woken by 4\r\ngood night\r\n"),
+        "{text}"
+    );
+    // It stayed lit, asleep and through the start, until it was let go.
+    let dark = rig.edges(light);
+    assert_eq!(dark.len(), 1, "{dark:?}");
+    let slept = dark[0].0 - lit[0].0;
+    assert!(
+        (0.55..0.65).contains(&slept.as_secs_f64()),
+        "{slept:?}, with the start"
+    );
+
+    rig.run(ms(2_000));
+    assert!(rig.said.contains("rst:0x5 (DSLEEP)"), "{}", rig.said);
+    assert!(
+        rig.said.ends_with("start 3 1, woken by 7\r\npins 2\r\n"),
+        "{}",
+        rig.said
+    );
+}

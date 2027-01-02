@@ -38,11 +38,17 @@ pub(crate) struct Pins {
     straps: u32,
     /// Settings that do nothing here.
     rest: [u32; 4],
+    /// Those that stay as they were when they were told to, and how that is.
+    held: u32,
+    holds: [Drive; 32],
+    /// The chip sleeps, and what is not held is let go.
+    pub(crate) is_off: bool,
     pub(crate) uses: Uses,
 }
 
 state!(struct Pins {
-    out, enable, level, status, conf, mux, leads_in, leads_out, straps, rest, uses,
+    out, enable, level, status, conf, mux, leads_in, leads_out, straps, rest, held, holds, is_off,
+    uses,
 } leaves { map, supply });
 
 /// The strongest and the weakest of the four strengths a pin is set to: what
@@ -70,6 +76,9 @@ impl Pins {
             leads_out: [0x80; 32],
             straps,
             rest: [0; 4],
+            held: 0,
+            holds: [Drive::HighZ; 32],
+            is_off: false,
             uses: Uses::default(),
         };
         pins.reset();
@@ -89,6 +98,8 @@ impl Pins {
     pub(crate) fn power(&mut self) {
         self.level = 0;
         self.rest = [0; 4];
+        self.held = 0;
+        self.is_off = false;
         self.uses = Uses::default();
         self.reset();
     }
@@ -102,10 +113,29 @@ impl Pins {
             Some(voltage) if voltage.0 <= 0.25 * self.supply => false,
             Some(_) => bit(was, pin as u32),
             // Nothing holds it but what is inside.
+            None if bit(self.held, pin as u32) => {
+                matches!(self.holds[pin], Drive::Source { voltage, .. } if voltage.0 > 0.0)
+            }
             None => bit(self.mux[pin], UP),
         };
         self.level = was & !(1 << pin) | u32::from(up) << pin;
         self.watch(was);
+    }
+
+    /// These stay as they are now, whatever is written, and the others do not.
+    /// Whether that is news.
+    pub(crate) fn hold(&mut self, which: u32, signals: &Signals) -> bool {
+        for pin in 0..self.map.count {
+            if bit(which & !self.held, pin as u32) {
+                self.holds[pin] = self.drive(pin, signals);
+            }
+        }
+        std::mem::replace(&mut self.held, which) != which
+    }
+
+    /// The levels outside, whether the program can read them or not.
+    pub(crate) const fn outside(&self) -> u32 {
+        self.level
     }
 
     /// What the program reads: the pins whose input is on.
@@ -185,6 +215,12 @@ impl Pins {
     /// How a pin drives, given what the peripherals do.
     pub(crate) fn drive(&self, pin: usize, signals: &Signals) -> Drive {
         if bit(self.map.taken, pin as u32) {
+            return Drive::HighZ;
+        }
+        if bit(self.held, pin as u32) {
+            return self.holds[pin];
+        }
+        if self.is_off {
             return Drive::HighZ;
         }
         let mux = self.mux[pin];

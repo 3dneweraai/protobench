@@ -301,7 +301,7 @@ impl Soc {
 
     /// As when power comes, at the first tick.
     fn power(&mut self) {
-        self.memory.clear();
+        self.memory.clear(0);
         self.memory.first_flash();
         self.pace = Pace::new(CRYSTAL);
         self.rtc = Rtc::new();

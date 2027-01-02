@@ -34,7 +34,10 @@ const ROM: rom::Layout = rom::Layout {
 
 /// Bytes of memory: 400 KB, of which the first 16 are of the cache.
 const MEMORY: usize = 0x6_4000;
-/// With the 8 KB that are always on, in whole pages.
+/// The 8 KB that are always on, and where they are; and all that is written,
+/// in whole pages.
+const LASTING: u32 = 0x2000;
+const LASTS: u32 = 0x5000_0000;
 const WRITTEN: usize = MEMORY + 0x4000;
 
 /// Settings of a pin: its input is on, it is pulled up.
@@ -251,6 +254,9 @@ state!(struct Soc {
 /// Where the flash is told to do something.
 const FLASH_COMMAND: u32 = 0x6000_2000;
 
+/// Where the chip is told to sleep.
+const TO_SLEEP: u32 = 0x6000_8018;
+
 /// Any but 0.
 const SEED: u64 = 0x9e37_79b9_7f4a_7c15;
 
@@ -265,7 +271,7 @@ impl Soc {
         memory.map(ROM.data, ROM.len - ROM.apart, ROM.apart as usize);
         memory.map(0x4037_c000, MEMORY as u32, written);
         memory.map(0x3fc8_0000, MEMORY as u32 - 0x4000, written + 0x4000);
-        memory.map(0x5000_0000, 0x4000, written + MEMORY);
+        memory.map(LASTS, 0x4000, written + MEMORY);
         let mut soc = Self {
             memory,
             pace: Pace::new(2 * CRYSTAL),
@@ -354,7 +360,7 @@ impl Soc {
 
     /// As when power comes, at the first tick.
     fn power(&mut self) {
-        self.memory.clear();
+        self.memory.clear(0);
         self.memory.first_flash();
         self.pace = Pace::new(2 * CRYSTAL);
         self.rtc = Rtc::new();
@@ -415,7 +421,9 @@ impl Soc {
 
     /// One of [`Soc::when`] does something by itself at another tick now.
     fn wake(&mut self, who: usize, at: u64) {
-        self.when[who] = at;
+        // While the chip sleeps only what is always on does.
+        let is_off = self.rtc.sleeps() && who != Who::Rtc as usize;
+        self.when[who] = if is_off { NEVER } else { at };
         let first = self.when.iter().copied().min().unwrap_or(NEVER);
         self.is_turned |= first < self.event;
         self.event = first;
@@ -545,6 +553,10 @@ impl Soc {
     /// The level outside of a pin is another.
     fn hear(&mut self, pin: usize, voltage: Option<Volt>, now: u64) {
         self.pins.hear(pin, voltage);
+        if self.rtc.sleeps() {
+            self.rtc.hears(self.pins.outside());
+            self.look_at(Who::Rtc, now);
+        }
         if let Some(channel) = self.adc.millivolts.get_mut(pin) {
             *channel = voltage.map_or(0.0, |voltage| voltage.0 * 1e3);
         }
@@ -639,6 +651,39 @@ impl Soc {
         self.memory.show(0x4200_0000 + at, 0x1_0000, from);
     }
 
+    /// The pins that are told to stay as they are do.
+    fn hold(&mut self) {
+        let held = self.rtc.holds();
+        if self.pins.hold(held, &self.signals) {
+            self.is_moved = true;
+            self.is_turned = true;
+        }
+    }
+
+    /// Asks for the sum of what is in the memory that is always on, by which
+    /// the ROM knows on waking that it is as it was left. How the chip
+    /// reckons it is written nowhere; nobody but it does, so that it is
+    /// another number is never seen.
+    fn sum(&mut self, asked: u32) -> Option<()> {
+        const START: u32 = 1 << 8;
+        const DONE: u32 = 1 << 31;
+        if asked & START == 0 {
+            self.system.set(0x48, asked & !DONE);
+            return Some(());
+        }
+        let (from, count) = (asked >> 9 & 0x7ff, (asked >> 20 & 0x7ff) + 1);
+        let mut sum = !0u32;
+        for word in from..from + count {
+            let word: [u8; 4] = self.memory.near(LASTS + word * 4 % LASTING)?;
+            sum = (0..32).fold(sum ^ u32::from_le_bytes(word), |sum, _| {
+                sum >> 1 ^ if sum & 1 == 0 { 0 } else { 0xedb8_8320 }
+            });
+        }
+        self.system.set(0x4c, !sum);
+        self.system.set(0x48, asked | DONE);
+        Some(())
+    }
+
     /// The next random number.
     const fn random(&mut self) -> u32 {
         self.random ^= self.random << 13;
@@ -720,7 +765,12 @@ impl Soc {
                 Some(())
             }
             0x05 | 0x06 => self.fronts[block as usize - 5].write(at, value, now),
-            0x08 if at < 0x800 => self.touch(Who::Rtc, now, |rtc| rtc.write(at, value, now)),
+            0x08 if at < 0x800 => {
+                self.rtc.hears(self.pins.outside());
+                self.touch(Who::Rtc, now, |rtc| rtc.write(at, value, now))?;
+                self.hold();
+                Some(())
+            }
             0x08 => self.efuse.write(at - 0x800, value, now),
             0x0e => self.analog.write(at, value, now),
             0x11 => self.blue.write(at, value, now),
@@ -737,6 +787,9 @@ impl Soc {
                 if at == 0x18 && self.system.get(at) & !value & 1 << 2 != 0 {
                     self.wifi.restart();
                     self.radio.restart();
+                }
+                if at == 0x48 {
+                    return self.sum(value);
                 }
                 self.system.write(at, value, now)
             }
@@ -928,6 +981,9 @@ impl Bus for Soc {
             if at == FLASH_COMMAND {
                 return Refused::Unsupported(self.flash.about(value));
             }
+            if at == TO_SLEEP {
+                return Refused::Unsupported("a light sleep".into());
+            }
             Refused::Unsupported(format!(
                 "writing 0x{value:x} at 0x{at:08x}, of {}",
                 name(at)
@@ -1087,6 +1143,7 @@ impl Esp32c3 {
             self.soc.rtc = Rtc::new();
         }
         self.soc.rtc.start(cause, now);
+        self.soc.hold();
         if bite != Bite::Processor {
             self.soc.reset(self.cpu.cycles);
         }
@@ -1096,7 +1153,21 @@ impl Esp32c3 {
     /// Whether something asked for a new start, and does it.
     fn starts_again(&mut self) {
         let now = self.soc.pace.tick(self.cpu.cycles);
-        if let Some(bite) = self.soc.rtc.again() {
+        if let Some(is_asleep) = self.soc.rtc.turns() {
+            self.soc.hold();
+            self.soc.pins.is_off = is_asleep;
+            if is_asleep {
+                self.cpu.restart(ROM.code);
+                self.cpu.waits = true;
+                self.soc.reset(self.cpu.cycles);
+            } else {
+                // All that was written is gone but for what is always on, and
+                // so is what the computer sent to a port that was not there.
+                self.soc.memory.clear(WRITTEN - MEMORY);
+                self.soc.usb.forget();
+                self.start_for(Bite::System, Cause::Sleep, now);
+            }
+        } else if let Some(bite) = self.soc.rtc.again() {
             self.start(bite);
         } else if let Some(bite) = self.soc.timers.iter_mut().find_map(Timers::bite) {
             let cause = match bite {
@@ -1219,6 +1290,9 @@ impl Engine for Esp32c3 {
             Input::Pin { pin, voltage } if usize::from(pin.0) < PINS => {
                 let now = pace::clock().cycles_at(at);
                 self.soc.hear(pin.0.into(), voltage, now);
+                if self.soc.rtc.is_bitten() {
+                    self.starts_again();
+                }
                 Ok(())
             }
             _ => Err(EngineError::Unsupported(format!("the input {input:?}"))),
