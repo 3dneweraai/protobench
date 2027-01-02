@@ -876,13 +876,13 @@ fn lay(bench: &mut Bench, kind: Kind, legs: &[NetId]) -> Result<Vec<Option<PartI
                 inductance: Henry(henries.with(&settings)),
                 series: Ohm(ohms.with(&settings)),
             },
-            Is::Junction(junction) => match junction.of(chosen) {
-                Some(junction) => diode(modelled(junction)),
-                None => {
+            Is::Junction(junction) => {
+                let Some(junction) = junction.of(chosen) else {
                     all.push(None);
                     continue;
-                }
-            },
+                };
+                diode(modelled(junction))
+            }
             Is::Transistor(npn) => {
                 let base = ends[n + 1].0;
                 let model = TransistorModel {
