@@ -204,6 +204,8 @@ fn a_program_finds_the_network_of_the_project_and_is_heard_on_it() {
     assert_eq!(network.web().requests()[0].path, "/level");
     let middle = built.bench.now();
     let go_on = |built: &mut Built| {
+        // What is done at an instant is part of it for who goes back there.
+        wait(built, 1);
         built.set_on_air(told("home/level", "200"));
         built.set_on_air(OnAir::open("/on"));
         wait(built, 500);
