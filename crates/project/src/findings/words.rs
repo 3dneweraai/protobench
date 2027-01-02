@@ -4,7 +4,7 @@
 use protobench_library::{Both, Words as Own};
 
 use super::{Finding, Trouble};
-use crate::{CHIP_LIMIT, Kind, PIN_LIMIT, Part, Project, SUPPLY_LIMIT, Terminal};
+use crate::{Chip, Kind, PIN_LIMIT, Part, Project, SUPPLY_LIMIT, Terminal};
 
 /// Picks the words in the language being spoken, of the English and the
 /// Portuguese.
@@ -80,6 +80,9 @@ pub(crate) fn listed(names: &[String], pick: Pick) -> String {
     }
 }
 
+/// What works at 5 V stands at least that.
+const FIVE: f64 = 5.0;
+
 /// At most this many parts are named, and the rest are counted.
 const NAMED: usize = 4;
 
@@ -103,6 +106,7 @@ impl Finding {
             is_one: pins.len() == 1,
             parts: listed(&names, pick),
             pins: listed(&pins, pick),
+            chip: project.board.chip(),
             bus: project.board.two_wire().map(|at| at.to_string()),
             fighting: self.fighting(names, pins),
             generators: self.generators(project),
@@ -181,6 +185,7 @@ struct About {
     is_one: bool,
     parts: String,
     pins: String,
+    chip: Chip,
     /// Where the board has its I²C.
     bus: [String; 2],
     fighting: Vec<String>,
@@ -284,7 +289,7 @@ impl About {
                 "The pins gave {most} all together, and the chip gives {limit} at most.",
                 "Os pinos deram {most} somados, e o chip dá no máximo {limit}.",
                 most,
-                CHIP_LIMIT,
+                self.chip.gives(),
             ),
             Trouble::PartOver {
                 most,
@@ -558,6 +563,11 @@ impl About {
                 "Cada pino está dentro do próprio limite, mas essa corrente toda entra no chip \
                  pela mesma perna, e ele esquenta até queimar.",
             ),
+            Trouble::TooManyVolts { limit, .. } if limit < FIVE => (
+                "It works at 3.3 V and stands little more than that: 5 V burns it, and does it at \
+                 once.",
+                "Isso trabalha em 3,3 V e aguenta pouco mais: 5 V queimam, e na hora.",
+            ),
             Trouble::TooManyVolts { .. } => (
                 "What works at 5 V burns with more than that, and does it at once: there is no \
                  time to pull the wire out.",
@@ -725,6 +735,18 @@ impl About {
                 "Turn fewer things on at once, use larger resistors, or let transistors feed them.",
                 "Ligue menos coisas ao mesmo tempo, use resistores maiores, ou alimente por \
                  transistores.",
+            ),
+            Trouble::TooManyVolts { limit, .. } if limit < FIVE && self.pins.is_empty() => self
+                .say(
+                    "Feed it from the 3V3 of the board.",
+                    "Alimente isso pelo 3V3 da placa.",
+                ),
+            Trouble::TooManyVolts { limit, .. } if limit < FIVE => self.say(
+                "Feed what is on that pin from 3V3, if it works with that. If it does not, put \
+                 1 kΩ between it and the pin, and 2 kΩ from the pin to GND: of 5 V, 3.3 V are \
+                 left.",
+                "Alimente o que está nesse pino pelo 3V3, se ele trabalhar com isso. Se não, ponha \
+                 1 kΩ entre ele e o pino, e 2 kΩ do pino pro GND: dos 5 V sobram 3,3 V.",
             ),
             Trouble::TooManyVolts { .. } => self.say(
                 "Take the + of the supply away from there: it goes only to what takes that \
@@ -905,6 +927,10 @@ mod tests {
             Trouble::TooManyVolts {
                 most: 12.0,
                 limit: 5.5,
+            },
+            Trouble::TooManyVolts {
+                most: 5.0,
+                limit: 3.6,
             },
             Trouble::NoCommonGround,
             Trouble::CrossedCoils,

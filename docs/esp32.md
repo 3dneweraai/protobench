@@ -17,6 +17,8 @@ sold by many makers. A project on it says `"board": "esp32c3_supermini"`. What
 is of the real one and not of an Uno:
 
 - Its pins are at 3.3 V, and its light, blue, is lit while pin 8 is **low**.
+- A pin of it stands 3.6 V, by the data sheet. One that gets the 5 V of a part is
+  told as what burns it, with what to put between them.
 - The USB goes to the chip itself. What a program prints with `Serial` goes by
   the cable and is on no pin: 20 and 21 are `Serial0`, which is free.
 - A pin is called by its number: `D8` is GPIO8. Pins 0 to 4 measure a voltage.
