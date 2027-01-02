@@ -46,6 +46,20 @@ Only `interface` has to be there.
 
   The last is the way out for what the others cannot say: with it a part follows
   any wire edge by edge. It is dear, above all in a page.
+
+  Who it is on the bus is the `i2c` of `part.json`, beside `code`:
+
+  ```json
+  "i2c": {"address": "0x68", "sda": "SDA", "scl": "SCL", "adds": {"AD0": 1}}
+  ```
+
+  `adds` is for a part with legs that change its address: what each adds to it
+  while it is above half the supply as the bus starts, at the START. One that
+  nothing holds is where the circuit of the part leaves it, so a board that
+  pulls it to ground says so in `branches`. The bench does the sum, and the code
+  is called for its own address only. Up to 6 legs; a part is refused if two ways
+  of wiring them make the same address, or if one makes an address outside of
+  0x08 to 0x77.
 - `passes`: it does something as time goes by, once a millisecond. What its
   branches resist changes only there, but for a contact of a chip: a branch whose
   `how` is `contact` and that says `"at_once": true` changes at the moment any
