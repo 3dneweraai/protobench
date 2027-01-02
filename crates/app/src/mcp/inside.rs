@@ -71,6 +71,20 @@ pub(super) struct Source {
     why: Option<String>,
 }
 
+/// Why the chip of a project cannot be looked into, if it cannot.
+fn is_shut(opened: &Opened) -> Result<(), String> {
+    let chip = opened.project.board.chip();
+    if chip.avr().is_some() {
+        return Ok(());
+    }
+    Err(format!(
+        "the inside of an {} is not shown yet: no variables, no registers, and no going line by \
+         line. What its pins do, what its parts show and what it prints are, and printing a \
+         variable with Serial tells what it holds",
+        chip.called()
+    ))
+}
+
 /// Finds the way back from a program to its source, for the steps that need
 /// it: known of what was built here, and of anything else the source is
 /// compiled again, and is believed when it makes the same program.
@@ -79,6 +93,10 @@ pub(super) fn source(
     opened: &Opened,
     code: Option<String>,
 ) -> (Source, Option<Arc<Map>>) {
+    if let Err(why) = is_shut(opened) {
+        let (text, why) = (code.unwrap_or_default(), Some(why));
+        return (Source { text, why }, None);
+    }
     let Some(text) = code else {
         let why = "the source of this firmware is not beside it, so it goes by addresses and \
                    instructions: `build` it with its `code` to go by lines, functions and \
@@ -168,6 +186,7 @@ pub(super) fn step(
     told: &serde_json::Map<String, Value>,
     left: &mut u64,
 ) -> Result<Look, String> {
+    is_shut(&sim.opened)?;
     let whole = |key: &str, usual: u64| match told.get(key) {
         None => Ok(usual),
         Some(value) => {
@@ -287,6 +306,7 @@ fn until(sim: &Sim, source: &Source, told: &Value) -> Result<Until, String> {
 
 /// What `read` names, each found to be something.
 pub(super) fn names(sim: &Sim, source: &Source, told: &Value) -> Result<Vec<String>, String> {
+    is_shut(&sim.opened)?;
     let named: Option<Vec<String>> = match told {
         Value::String(name) => Some(vec![name.trim().to_owned()]),
         Value::Array(names) => {
