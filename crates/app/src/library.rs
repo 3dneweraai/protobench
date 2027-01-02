@@ -447,6 +447,8 @@ pub(crate) fn nearest(query: &str) -> Vec<Entry> {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use std::collections::BTreeSet;
+
     use protobench_project::LedColor;
 
     use super::*;
@@ -498,7 +500,10 @@ pub(crate) mod tests {
     #[test]
     fn everything_is_in_one_group_and_shown_by_its_picture() {
         let all: Vec<Entry> = all().into_iter().flat_map(|(_, all)| all).collect();
-        assert_eq!(all.len(), kinds().len() - 4);
+        // One that is chosen, such as an LED by its color, has a picture for
+        // each thing it can be, and is there once.
+        let parts: BTreeSet<_> = kinds().iter().map(|kind| &kind.package().id).collect();
+        assert_eq!(all.len(), parts.len());
         assert_eq!(found("").len(), all.len());
         for entry in all {
             assert_eq!(kinds()[entry.picture], entry.kind);
@@ -580,7 +585,16 @@ pub(crate) mod tests {
             assert_eq!(ohms(bad), None, "{bad}");
         }
         // What else comes in that value is there too, after it.
-        assert_eq!(found("10k").len(), 3);
+        let in_it = kinds().into_iter().filter(|kind| {
+            let guide = &kind.package().guide;
+            guide
+                .comes_in_ohms
+                .is_some_and(|ohms| (ohms - 10e3).abs() < 1.0)
+        });
+        let in_it: Vec<Kind> = in_it.collect();
+        assert!(in_it.len() >= 2);
+        assert_eq!(found("10k").len(), 1 + in_it.len());
+        assert!(in_it.iter().all(|kind| found("10k").contains(kind)));
         assert_eq!(found("4k7").len(), 1);
         // A number that is a name is looked for as one first.
         assert_eq!(found("595")[0], Kind::ours("shift_register"));
@@ -617,7 +631,7 @@ pub(crate) mod tests {
             nearest(query).into_iter().map(|e| e.kind).collect()
         };
         assert_eq!(near("servvo")[0], Kind::ours("servo"));
-        assert_eq!(near("potensiometro").len(), 1);
+        assert!(near("potensiometro")[0].is("potentiometer"));
         assert_eq!(near("bottom")[0], Kind::ours("button"));
         assert!(near("rezistor")[0].is("resistor"));
         assert_eq!(near("zzzzzz"), []);
