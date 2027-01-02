@@ -173,7 +173,7 @@ impl Example {
 }
 
 /// The first is the one that opens by itself.
-pub(crate) const EXAMPLES: [Example; 22] = [
+pub(crate) const EXAMPLES: [Example; 23] = [
     Example {
         name: ["Crossing", "Semáforo com pedestre"],
         about: [
@@ -263,6 +263,16 @@ pub(crate) const EXAMPLES: [Example; 22] = [
         project: include_str!("../../../examples/filter/filter.json"),
         firmware: "filter.hex",
         hex: include_str!("../../../examples/filter/filter.hex"),
+    },
+    Example {
+        name: ["Lamp with a remote", "Luz com controle remoto"],
+        about: [
+            "An infrared receiver and its remote: press >|| to turn the lamp on, + and - to set it",
+            "Um receptor infravermelho e seu controle: aperte >|| para acender, + e - para ajustar",
+        ],
+        project: include_str!("../../../examples/remote/remote.json"),
+        firmware: "remote.hex",
+        hex: include_str!("../../../examples/remote/remote.hex"),
     },
     Example {
         name: ["Level tray", "Bandeja nivelada"],
@@ -398,7 +408,7 @@ pub(crate) const EXAMPLES: [Example; 22] = [
 
 /// What each program that comes with Protobench was made from, by the name
 /// of what it compiles to.
-pub(crate) const SOURCES: [(&str, &str); 20] = [
+pub(crate) const SOURCES: [(&str, &str); 21] = [
     ("blink.hex", include_str!("../../../examples/blink/blink.c")),
     (
         "crossing.hex",
@@ -411,6 +421,10 @@ pub(crate) const SOURCES: [(&str, &str); 20] = [
     (
         "filter.hex",
         include_str!("../../../examples/filter/filter.c"),
+    ),
+    (
+        "remote.hex",
+        include_str!("../../../examples/remote/remote.c"),
     ),
     ("level.hex", include_str!("../../../examples/level/level.c")),
     ("fan.hex", include_str!("../../../examples/fan/fan.c")),
@@ -654,6 +668,7 @@ fn picture(sim: &sim::Sim, size: (u32, u32), day: bool) -> Result<Vec<u8>, Strin
         spins: &sim.spins(),
         screens: &sim.screens(),
         panels: &sim.panels(),
+        pictures: &sim.pictures(),
         focus: &[],
         hidden: &[],
     };

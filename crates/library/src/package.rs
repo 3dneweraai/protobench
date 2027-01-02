@@ -127,6 +127,8 @@ pub struct Package {
     pub reversed: Option<Reversed>,
     /// Who it is on an I²C bus, where it is on one.
     pub i2c: Option<OnBus>,
+    /// Its legs on an SPI bus, if it is on one.
+    pub spi: Option<OnSpi>,
     /// Which of its legs have to be joined for it to do anything.
     pub must_join: Vec<Group>,
     /// What it is there to do, the usual first, and what each takes.
@@ -137,9 +139,8 @@ pub struct Package {
     pub choices: Vec<Choice>,
     /// The branch that a hand closes by pressing it, where it is a button.
     pub presses: Option<usize>,
-    /// What is printed on each of its keys, in the order of its branches,
-    /// where it has keys.
-    pub keys: String,
+    /// Its keys, where it has many.
+    pub keys: Keypad,
     /// The legs that what comes out of it is read by, the first bit first.
     pub bits: Vec<usize>,
     /// What is said of it, where that is its own.
@@ -192,6 +193,70 @@ pub enum Side {
     Minus,
 }
 
+/// The keys of a part that has many: what is printed on each, and where they
+/// are.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Keypad {
+    /// What is printed on each, row after row from the top. Where its code does
+    /// not hear them, each closes the branch in its place.
+    pub names: Vec<String>,
+    /// How many there are in a row.
+    pub across: usize,
+    /// Whether its code hears them, and no branch of it closes.
+    pub is_heard: bool,
+}
+
+impl Keypad {
+    /// The most keys, and the most letters of what is printed on one.
+    pub const MOST: usize = 64;
+    const LETTERS: usize = 6;
+
+    /// How many there are.
+    pub fn len(&self) -> usize {
+        self.names.len()
+    }
+
+    /// Whether it has none, as most parts do.
+    pub fn is_empty(&self) -> bool {
+        self.names.is_empty()
+    }
+
+    /// The key with this printed on it. A letter goes in either case.
+    pub fn named(&self, name: &str) -> Option<usize> {
+        let mut names = self.names.iter();
+        names.position(|key| key.eq_ignore_ascii_case(name))
+    }
+
+    /// Whether each has one letter, so that a line types them one after the other.
+    fn are_letters(&self) -> bool {
+        self.names.iter().all(|name| name.chars().count() == 1)
+    }
+
+    /// One of them, for an example: 5, where there is one.
+    pub fn any(&self) -> &str {
+        let key = self.named("5").unwrap_or(0);
+        self.names.get(key).map_or("", String::as_str)
+    }
+
+    /// The keys of a line that types them. Where each has one letter they go one
+    /// after the other, and with a space between two where any has more. `None`
+    /// if one of them is not here.
+    pub fn typed(&self, line: &str) -> Option<Vec<usize>> {
+        if self.are_letters() {
+            let mut letter = [0; 4];
+            let mut key = |one: char| self.named(one.encode_utf8(&mut letter));
+            return line.chars().map(&mut key).collect();
+        }
+        let names = line.split_whitespace();
+        names.map(|name| self.named(name)).collect()
+    }
+
+    /// The line that types them all.
+    pub fn line(&self) -> String {
+        self.names.join(if self.are_letters() { "" } else { " " })
+    }
+}
+
 /// Who a part is on an I²C bus, and the legs it is on it by.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OnBus {
@@ -212,6 +277,27 @@ impl OnBus {
         let high = self.adds.iter().filter(|(leg, _)| is_high(*leg));
         // Every sum there can be was looked at as it was read.
         high.fold(self.address, |all, (_, adds)| all.wrapping_add(*adds))
+    }
+}
+
+/// The legs a part is on an SPI bus by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OnSpi {
+    /// Its leg for the clock.
+    pub sck: usize,
+    /// Its leg for what it is sent, if it is sent anything.
+    pub mosi: Option<usize>,
+    /// Its leg for what it sends, if it sends anything.
+    pub miso: Option<usize>,
+    /// Its leg that is low while it is the one that is talked to. One with none
+    /// always is.
+    pub cs: Option<usize>,
+}
+
+impl OnSpi {
+    /// The legs it hears: all but the one it sends by.
+    pub fn hears(&self) -> impl Iterator<Item = usize> + use<> {
+        [Some(self.sck), self.mosi, self.cs].into_iter().flatten()
     }
 }
 
@@ -311,6 +397,8 @@ pub enum Shows {
     Text,
     /// How many dots of it are lit.
     Dots,
+    /// How many dots of a picture are not of the color of most of it.
+    Picture,
     /// The color of each of its lights.
     Colors,
     /// Where it points.
@@ -765,6 +853,7 @@ struct Written {
     takes_by: Option<usize>,
     reversed: Option<Reversed>,
     i2c: Option<WrittenBus>,
+    spi: Option<WrittenSpi>,
     #[serde(default)]
     must_join: Vec<WrittenGroup>,
     deeds: Vec<WrittenDeed>,
@@ -774,7 +863,7 @@ struct Written {
     choices: Vec<Choice>,
     presses: Option<usize>,
     #[serde(default)]
-    keys: String,
+    keys: WrittenKeys,
     #[serde(default)]
     shows: Vec<Shows>,
     #[serde(default)]
@@ -807,6 +896,85 @@ struct WrittenBranch {
     closed: Formula,
     #[serde(default)]
     strong: Formula,
+}
+
+/// One letter for each branch that a key closes, or what is printed on each key
+/// of a part whose code hears them.
+#[derive(Deserialize)]
+#[serde(
+    untagged,
+    expecting = "`keys` is a letter for each branch, or `names` and how many are `across`"
+)]
+enum WrittenKeys {
+    Letters(String),
+    Heard(Printed),
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Printed {
+    names: Vec<String>,
+    across: usize,
+}
+
+impl Default for WrittenKeys {
+    fn default() -> Self {
+        Self::Letters(String::new())
+    }
+}
+
+impl WrittenKeys {
+    /// How many keys of a membrane are in a row.
+    const ACROSS: usize = 4;
+
+    fn read(self, branches: &[WrittenBranch], has_code: bool) -> Result<Keypad, String> {
+        let keys = match self {
+            Self::Letters(letters) => Keypad {
+                names: letters.chars().map(String::from).collect(),
+                across: Self::ACROSS,
+                is_heard: false,
+            },
+            Self::Heard(Printed { names, across }) => Keypad {
+                names,
+                across,
+                is_heard: true,
+            },
+        };
+        if !keys.is_heard {
+            if keys.len() > branches.len() {
+                return Err(format!(
+                    "it has more `keys` than its {} branches",
+                    branches.len()
+                ));
+            }
+            return Ok(keys);
+        }
+        if !has_code {
+            return Err("`keys` with `names` are for a part with `code`, which hears them".into());
+        }
+        if branches.iter().any(|branch| branch.how == How::Contact) {
+            return Err("its code hears its `keys`, or they close contacts: not both".into());
+        }
+        if !(1..=Keypad::MOST).contains(&keys.len()) {
+            return Err(format!("`keys` has 1 to {} `names`", Keypad::MOST));
+        }
+        if !(1..=keys.len()).contains(&keys.across) {
+            return Err("`across` is how many `keys` are in a row".into());
+        }
+        for (n, name) in keys.names.iter().enumerate() {
+            let is_short = (1..=Keypad::LETTERS).contains(&name.chars().count());
+            if !is_short || name.chars().any(|c| c.is_whitespace() || c.is_control()) {
+                return Err(format!(
+                    "the name of a key has 1 to {} letters and no space, not `{name}`",
+                    Keypad::LETTERS
+                ));
+            }
+            if keys.named(name) != Some(n) {
+                return Err(format!("two `keys` are called `{name}`"));
+            }
+        }
+        Ok(keys)
+    }
 }
 
 #[derive(Deserialize)]
@@ -870,6 +1038,40 @@ impl WrittenBus {
             sda,
             scl,
         })
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WrittenSpi {
+    sck: Which,
+    mosi: Option<Which>,
+    miso: Option<Which>,
+    cs: Option<Which>,
+}
+
+impl WrittenSpi {
+    fn read(&self, legs: &[Leg]) -> Result<OnSpi, String> {
+        let among = |which: &Option<Which>| {
+            let leg = which.as_ref().map(|which| which.among(legs));
+            leg.transpose()
+        };
+        let bus = OnSpi {
+            sck: self.sck.among(legs)?,
+            mosi: among(&self.mosi)?,
+            miso: among(&self.miso)?,
+            cs: among(&self.cs)?,
+        };
+        if bus.mosi.is_none() && bus.miso.is_none() {
+            return Err("one on `spi` has a `mosi` or a `miso`".into());
+        }
+        let mut all = BTreeSet::new();
+        for leg in bus.hears().chain(bus.miso) {
+            if !all.insert(leg) {
+                return Err(format!("`{}` is two wires of `spi`", legs[leg].name));
+            }
+        }
+        Ok(bus)
     }
 }
 
@@ -1049,11 +1251,19 @@ impl Package {
         if written.presses.is_some_and(|branch| !is_branch(&branch)) {
             return Err(format!("`presses` is one of its {} branches", ends.len()));
         }
-        if written.keys.chars().count() > ends.len() {
+        let keys = written
+            .keys
+            .read(&written.branches, written.code.is_some())?;
+        if keys.is_heard && ![0, keys.len()].contains(&drawing.keys()) {
             return Err(format!(
-                "it has more `keys` than its {} branches",
-                ends.len()
+                "drawing.json: it has {} `keys`, and {} `pressed` with a `key`: all or none",
+                keys.len(),
+                drawing.keys()
             ));
+        }
+        let by_wires = |(_, needs): &(Deed, Vec<Need>)| needs.contains(&Need::Keys);
+        if keys.is_heard && deeds.iter().any(by_wires) {
+            return Err("a need of `keys` is for those between its legs".into());
         }
         let is_banded = |note: &Note| match note {
             Note::Bands(name) => settings.iter().any(|range| range.name == *name),
@@ -1080,8 +1290,13 @@ impl Package {
         let bits = written.bits.iter().map(|leg| leg.among(&legs));
         let bits = bits.collect::<Result<_, _>>()?;
         let i2c = written.i2c.map(|bus| bus.read(&legs)).transpose()?;
+        let spi = written.spi.map(|bus| bus.read(&legs)).transpose()?;
         let code = written.code;
-        let code = code.map(|code| code.read(files.code, &legs, i2c.as_ref()));
+        let code = code.map(|code| {
+            let mut code = code.read(files.code, &legs, i2c.as_ref(), spi.as_ref())?;
+            code.keys = keys.is_heard;
+            Ok::<_, String>(code)
+        });
         let code = code
             .transpose()
             .map_err(|wrong| format!("`code`: {wrong}"))?;
@@ -1132,6 +1347,7 @@ impl Package {
             heavy: (0..legs.len()).filter(|n| legs[*n].heavy).collect(),
             reversed: written.reversed,
             i2c,
+            spi,
             code,
             must_join,
             deeds,
@@ -1140,7 +1356,7 @@ impl Package {
             symbol,
             drawing,
             presses: written.presses.map(|branch| branch - 1),
-            keys: written.keys,
+            keys,
             shows: written.shows,
             bits,
             words: written.words,
@@ -1236,6 +1452,16 @@ impl Package {
     /// Whether it is a contact that a hand closes, and nothing else.
     pub fn is_contact(&self) -> bool {
         matches!(self.branches.as_slice(), [only] if only.how == How::Contact)
+    }
+
+    /// How many things of it a finger holds down: one of a button, and each key
+    /// of what has many.
+    pub fn buttons(&self) -> usize {
+        if self.keys.is_empty() {
+            usize::from(self.presses.is_some())
+        } else {
+            self.keys.len()
+        }
     }
 
     /// Whether it only fills up and gives back.
@@ -1492,10 +1718,92 @@ mod tests {
                 "\"i2c\": {\"address\": \"0x20\", \"sda\": 2, \"scl\": 3, \"adds\": {\"A0\": 1}}, \"stands\"",
                 "no leg is called `A0`",
             ),
+            (
+                "\"stands\"",
+                "\"spi\": {\"sck\": 1, \"cs\": 2}, \"stands\"",
+                "a `mosi` or a `miso`",
+            ),
+            (
+                "\"stands\"",
+                "\"spi\": {\"sck\": 1, \"mosi\": 2, \"miso\": 2}, \"stands\"",
+                "two wires of `spi`",
+            ),
+            ("\"stands\"", "\"spi\": {\"mosi\": 2}, \"stands\"", "`sck`"),
         ] {
             let wrong = with(changed, to).unwrap_err();
             assert!(wrong.contains(told), "{to}: {wrong}");
         }
+    }
+
+    /// A part whose code hears its keys, with one thing of its `part.json` put
+    /// another way.
+    fn heard(changed: &str, to: &str) -> Result<Package, String> {
+        drawn(changed, to, 0)
+    }
+
+    /// The same, with so many of its keys in its drawing.
+    fn drawn(changed: &str, to: &str, keys: usize) -> Result<Package, String> {
+        const PART: &str = include_str!("../tests/remote/parts/remote/part.json");
+        assert!(PART.contains(changed), "{changed}");
+        let key = r#"{"pressed": {"key": [1, 1, 1], "shapes": []}}"#;
+        let shapes = format!("\"shapes\": [{}]", vec![key; keys].join(", "));
+        Package::read(&Files {
+            part: &PART.replacen(changed, to, 1),
+            symbol: include_str!("../tests/remote/parts/remote/symbol.json"),
+            drawing: &DRAWING.replace("\"shapes\": []", &shapes),
+            guide: GUIDE,
+            practice: "void setup() {}",
+            code: Some(include_bytes!("../tests/remote/parts/remote/code.wasm")),
+        })
+    }
+
+    #[test]
+    fn a_key_that_the_code_hears_has_a_name_of_its_own() {
+        let keys = heard("remote", "remote").unwrap().keys;
+        assert!(keys.is_heard);
+        assert_eq!((keys.len(), keys.across), (6, 3));
+        assert_eq!(keys.named("vol+"), Some(4));
+        assert_eq!(keys.named("VOL"), None);
+        // With names of more than one letter, a line has them apart.
+        assert_eq!(keys.typed("2 OK VOL+"), Some(vec![1, 3, 4]));
+        assert_eq!(keys.typed("12"), None);
+        assert_eq!(keys.line(), "1 2 3 OK VOL+ CH-");
+        // And those of a membrane are typed one after the other.
+        let membrane = Keypad {
+            names: ["1", "2", "A"].map(String::from).to_vec(),
+            across: 4,
+            is_heard: false,
+        };
+        assert_eq!(membrane.typed("2a1"), Some(vec![1, 2, 0]));
+        assert_eq!(membrane.typed("2x"), None);
+        assert_eq!(membrane.line(), "12A");
+    }
+
+    #[test]
+    fn keys_that_cannot_be_told_apart_or_found_are_refused() {
+        for (changed, to, told) in [
+            ("\"CH-\"", "\"vol+\"", "two `keys`"),
+            ("\"CH-\"", "\"CHANNEL\"", "1 to 6 letters"),
+            ("\"CH-\"", "\"C -\"", "no space"),
+            ("\"CH-\"", "\"\"", "1 to 6 letters"),
+            ("\"across\": 3", "\"across\": 7", "`across`"),
+            ("\"across\": 3", "\"across\": 0", "`across`"),
+            ("\"across\": 3", "\"down\": 3", "how many are `across`"),
+            ("\"supply\"", "\"contact\"", "not both"),
+            ("\"joined\",", "\"joined\", \"keys\",", "between its legs"),
+        ] {
+            let wrong = heard(changed, to).unwrap_err();
+            assert!(wrong.contains(told), "{to}: {wrong}");
+        }
+        let wrong = with(
+            "\"stands\"",
+            "\"keys\": {\"names\": [\"OK\"], \"across\": 1}, \"stands\"",
+        );
+        assert!(wrong.unwrap_err().contains("with `code`"));
+        // All of them are in the drawing, or none is.
+        assert_eq!(drawn("remote", "remote", 6).unwrap().buttons(), 6);
+        let wrong = drawn("remote", "remote", 5).unwrap_err();
+        assert!(wrong.contains("6 `keys`, and 5 `pressed`"), "{wrong}");
     }
 
     #[test]

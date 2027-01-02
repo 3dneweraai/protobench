@@ -79,6 +79,7 @@ other has it.
 | `press: S1`, `for: 100 ms` | Presses it and lets go. |
 | `press: KP1`, `key: 5` | A key of a keypad, with `for` or until it is released with the same `key`. |
 | `press: KP1`, `keys: 1234` | One after the other, 100 ms each and 100 ms apart. |
+| `press: U1`, `key: VOL+` | The same for any part with keys, by what is printed on each. Where one has more than one letter, `keys` has a space between two: `keys: 1 2 OK`. |
 | `type: on` | Types a line to the board and presses Enter, once the program listens. |
 | `set: R1`, `turn: 80%` | Sets a part at once. |
 | `set: R1`, `turn: 80%`, `over: 2 s` | Takes it there little by little. |
@@ -113,6 +114,7 @@ Everything under one `expect` is true at the same instant.
 | Digit of seven segments | `lit`, `dark` | `shows: 7` |
 | Display of two lines | `lit`, `dark` | `shows: Hello`, on any line, or `shows: [first, second]` |
 | Display of dots | `lit`, `dark` | `dots: above 100`, how many are lit |
+| Display in colours | `lit`, `dark`: the light behind it | `color: blue`, that of most of its dots; `dots: above 100`, how many are of another |
 | Strip of lights | `lit`, `dark` | `colors: [red, any, "#0000ff"]` |
 | Servo | | `angle: 90°` |
 | Motor | `turning`, `stopped` | `speed: above 80%` |

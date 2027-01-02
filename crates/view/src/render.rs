@@ -2,8 +2,11 @@ use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3, Vec4};
 use wgpu::util::DeviceExt;
 
+use protobench_project::Picture;
+
 use crate::{
     Camera, Ghost, Scene, Suffering, Thing,
+    colors::{self, MAX_PICTURES},
     glass::{Glass, Panes},
     harm::{Drawn, Puff},
     lcd::{Dots, MAX_SCREENS},
@@ -56,6 +59,9 @@ pub struct Frame<'a> {
     /// What each display of dots that shine shows, in the order of
     /// [`Scene::panel_of`]. One with nothing here is dark.
     pub panels: &'a [Glow],
+    /// What each display in colours shows, in the order of
+    /// [`Scene::picture_of`]. One with nothing here is dark.
+    pub pictures: &'a [Picture],
     /// What to look at: everything else fades. Nothing fades when empty.
     pub focus: &'a [Thing],
     /// What not to draw: the parts being carried, and the wires that go with
@@ -87,6 +93,7 @@ struct Globals {
     screen_lit: Vec4,
     panels: [[u32; 4]; MAX_PANELS * 64],
     panel_level: Vec4,
+    pictures: [[f32; 4]; MAX_PICTURES],
 }
 
 /// Draws a scene into a texture of its own.
@@ -160,14 +167,15 @@ struct Target {
     panes: Panes,
 }
 
+/// What the GPU runs for each corner and each pixel of the bench.
+const SHADER: &str = concat!(include_str!("shader.wgsl"), include_str!("harm.wgsl"));
+
 impl Renderer {
     /// Gets a scene ready to draw.
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, scene: &Scene) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("bench"),
-            source: wgpu::ShaderSource::Wgsl(
-                concat!(include_str!("shader.wgsl"), include_str!("harm.wgsl")).into(),
-            ),
+            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
         });
         let globals = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("globals"),
@@ -291,6 +299,7 @@ impl Renderer {
             spins: &[],
             screens: &[],
             panels: &[],
+            pictures: &[],
             focus: &[],
             hidden: &[],
         };
@@ -329,6 +338,7 @@ impl Renderer {
         frame: &Frame<'_>,
     ) -> Snapshot {
         self.print.refresh(device, queue);
+        self.print.show(device, queue, frame.pictures);
         let size = (size.0.max(1), size.1.max(1));
         queue.write_buffer(
             &self.globals,
@@ -367,6 +377,7 @@ impl Renderer {
         frame: &Frame<'_>,
     ) -> (&wgpu::TextureView, bool) {
         self.print.refresh(device, queue);
+        self.print.show(device, queue, frame.pictures);
         let size = (size.0.max(1), size.1.max(1));
         let fresh = self.target.as_ref().is_none_or(|t| t.size != size);
         if fresh {
@@ -583,6 +594,7 @@ impl Renderer {
             screen_lit,
             panels,
             panel_level,
+            pictures: colors::sizes(frame.pictures),
         }
     }
 }
@@ -945,4 +957,67 @@ pub fn gpu() -> Result<Gpu, String> {
         backend,
         software: info.device_type == wgpu::DeviceType::Cpu,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use wgpu::naga::{Arena, Expression, Handle, MathFunction, Module, front::wgsl, valid};
+
+    use super::*;
+
+    fn read() -> Module {
+        wgsl::parse_str(SHADER).unwrap_or_else(|wrong| {
+            panic!("{}", wrong.emit_to_string(SHADER));
+        })
+    }
+
+    /// It is only read as a window opens, which takes a GPU: this does not.
+    #[test]
+    fn what_the_gpu_runs_is_read_and_makes_sense() {
+        let all = valid::ValidationFlags::all();
+        valid::Validator::new(all, valid::Capabilities::default())
+            .validate(&read())
+            .unwrap();
+    }
+
+    /// Whether a number has no fraction before it is made an integer.
+    fn is_whole(among: &Arena<Expression>, number: Handle<Expression>) -> bool {
+        match among[number] {
+            Expression::Literal(_) => true,
+            Expression::As { expr, .. } | Expression::Unary { expr, .. } => is_whole(among, expr),
+            Expression::Binary { left, right, .. } => {
+                is_whole(among, left) && is_whole(among, right)
+            }
+            Expression::Math { fun, arg, arg1, .. } => match fun {
+                MathFunction::Floor => true,
+                MathFunction::Max | MathFunction::Min => {
+                    is_whole(among, arg) && arg1.is_some_and(|other| is_whole(among, other))
+                }
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
+    /// Seen on a card of NVIDIA: from the middle of its glass on, a display in
+    /// colours showed what was on the next one.
+    #[test]
+    fn no_layer_of_a_texture_is_left_for_the_driver_to_round() {
+        let module = read();
+        let mut layers = 0;
+        for (_, function) in module.functions.iter() {
+            let among = &function.expressions;
+            for (_, expression) in among.iter() {
+                if let Expression::ImageSample {
+                    array_index: Some(layer),
+                    ..
+                } = expression
+                {
+                    layers += 1;
+                    assert!(is_whole(among, *layer), "{:?}", function.name);
+                }
+            }
+        }
+        assert_eq!(layers, 2);
+    }
 }

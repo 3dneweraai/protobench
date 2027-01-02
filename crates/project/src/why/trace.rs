@@ -1203,6 +1203,12 @@ impl<'a> Trace<'a> {
                 let lit = panel.filter(|panel| panel.is_on()).map_or(0, Panel::count);
                 (lit > 0, Some(Proof::Count(lit)))
             }
+            Some(Shows::Picture) => {
+                let picture = self.built.picture(part);
+                let drawn = picture.and_then(|picture| picture.drawn());
+                let drawn = drawn.map_or(0, |(count, _)| count);
+                (drawn > 0, Some(Proof::Count(drawn)))
+            }
             Some(Shows::Colors) => {
                 let colors = self.built.pixels(part).map(Pixels::colors);
                 let lit = colors.into_iter().flatten().filter(|c| *c != [0; 3]);

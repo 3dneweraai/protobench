@@ -1,7 +1,6 @@
 //! What is done, as it is written: `press: S1`, `wait: 500 ms`.
 
 use protobench_library::{Range, Unit, date};
-use protobench_parts::Keys;
 use protobench_project::{Kind, Pick, Project, build, fill};
 
 use crate::{
@@ -252,12 +251,13 @@ impl<'a> Written<'a> {
     }
 
     /// The keys of a keypad that are named, by `key` or by `keys`.
-    fn named(&self, entry: &'a Entry) -> Result<Vec<usize>, Flaw> {
+    fn named(&self, entry: &'a Entry, kind: Kind) -> Result<Vec<usize>, Flaw> {
         let text = self.text(entry)?;
-        let keys: Option<Vec<usize>> = text.chars().map(Keys::named).collect();
+        let printed = &kind.package().keys;
+        let keys = printed.typed(text);
         let keys = keys.filter(|keys| !keys.is_empty() && keys.len() <= KEYS);
         keys.ok_or_else(|| {
-            let names = String::from_iter(Keys::NAMES);
+            let names = printed.line();
             let said = (self.pick)(
                 "`{text}` is not on the keypad, which has {names}",
                 "`{text}` não está no teclado, que tem {names}",
@@ -273,7 +273,7 @@ impl<'a> Written<'a> {
         let entry = self.get("key");
         let said = match (is_keypad, entry) {
             (false, None) => return Ok(None),
-            (true, Some(entry)) => match self.named(entry)?[..] {
+            (true, Some(entry)) => match self.named(entry, project.parts[part].kind)?[..] {
                 [key] => return Ok(Some(key)),
                 _ => (self.pick)(
                     "`key` is one key; several, one after the other, are `keys`",
@@ -281,8 +281,8 @@ impl<'a> Written<'a> {
                 ),
             },
             (true, None) => (self.pick)(
-                "this is a keypad: say which key, as in `key: 5`",
-                "este é um teclado: diga qual tecla, como em `key: 5`",
+                "it has more than one key: say which key, as in `key: {key}`",
+                "tem mais de uma tecla: diga qual tecla, como em `key: {key}`",
             ),
             (false, Some(_)) => (self.pick)(
                 "only a keypad has keys to name",
@@ -290,7 +290,8 @@ impl<'a> Written<'a> {
             ),
         };
         let line = entry.map_or(self.does.line, |entry| entry.line);
-        Err(Flaw::new(line, said))
+        let any = project.parts[part].kind.package().keys.any();
+        Err(Flaw::new(line, fill(said, &[("key", any)])))
     }
 
     /// Held until it is released, or for a while; or keys typed one by one.
@@ -301,7 +302,7 @@ impl<'a> Written<'a> {
         if let Some(entry) = self.get("keys").filter(|_| is_keypad) {
             self.only(&["keys", "for"])?;
             let held = held.unwrap_or(TYPED);
-            let keys = self.named(entry)?;
+            let keys = self.named(entry, project.parts[part].kind)?;
             let moves = keys.into_iter().flat_map(|key| {
                 [
                     hold(part, Some(key), true),

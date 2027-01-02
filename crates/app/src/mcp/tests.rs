@@ -1117,7 +1117,7 @@ fn a_press_step_names_a_key_of_a_keypad() {
     for step in [json!({"press": "KP1"}), json!({"press": "KP1", "key": "E"})] {
         let (told, wrong) = run(json!([step, {"ms": 10}]));
         assert!(wrong, "{told}");
-        let needs = "KP1 is a keypad: say which key, as {\"press\": \"KP1\", \"key\": \"5\"}. \
+        let needs = "KP1 has keys: say which one, as {\"press\": \"KP1\", \"key\": \"5\"}. \
                      Its keys are 1 2 3 A 4 5 6 B 7 8 9 C * 0 # D";
         assert!(told.contains(needs), "{told}");
     }

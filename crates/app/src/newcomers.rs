@@ -8,8 +8,7 @@ use protobench_contracts::{Element, Engine, Hertz, NodeId, Ohm, PinId, Span, Vol
 use protobench_core::{Bench, EngineId, NetId};
 use protobench_engine_avr::{Atmega328p, parse_hex, pb, pc, pd};
 use protobench_parts::{
-    Card, Disk, Eye, Framing, Glass, Line, Load, Remote, Setting, Spi, Tft, TftChip, UsbSerial,
-    Works, works,
+    Card, Disk, Framing, Glass, Line, Load, Setting, Spi, Tft, TftChip, UsbSerial, Works, works,
 };
 use protobench_project::{Kind, date};
 
@@ -240,36 +239,6 @@ fn the_sd_library_reads_a_file_and_writes_another() {
     let (mut table, line) = slotted(&disk, code);
     table.wait(3_000);
     assert_eq!(printed(&line), "no card\r\n");
-}
-
-/// The remote of the kits, as a sketch that turns things on with it reads it.
-#[test]
-#[ignore = "needs arduino-cli, or the container of tools/avr-tools"]
-fn irremote_tells_the_buttons_of_the_remote() {
-    let code = "#include <IRremote.hpp>\nvoid setup() {\n  Serial.begin(9600);\n  \
-                IrReceiver.begin(2);\n}\nvoid loop() {\n  if (!IrReceiver.decode()) return;\n  if \
-                (IrReceiver.decodedIRData.protocol != NEC) Serial.print(\"other \");\n  \
-                Serial.print(IrReceiver.decodedIRData.command, HEX);\n  \
-                Serial.println(IrReceiver.decodedIRData.flags & IRDATA_FLAGS_IS_REPEAT ? \" \
-                still\" : \"\");\n  IrReceiver.resume();\n}\n";
-    let mut table = Table::new(code);
-    let remote = Remote::default();
-    let eye = Eye::new(remote.clone());
-    table.put(Box::new(eye), [Eye::GND, Eye::VCC], &[(Eye::OUT, pd(2))]);
-    let line = table.cable();
-    table.wait(100);
-    for (name, command) in Remote::BUTTONS {
-        remote.press(command);
-        table.wait(30);
-        remote.release();
-        table.wait(170);
-        assert_eq!(printed(&line), format!("{command:X}\r\n"), "{name}");
-    }
-    remote.press(0x15);
-    table.wait(300);
-    remote.release();
-    table.wait(200);
-    assert_eq!(printed(&line), "15\r\n15 still\r\n15 still\r\n");
 }
 
 /// The displays of 1.8 inches with a black tab and of 2.4, on the pins of the

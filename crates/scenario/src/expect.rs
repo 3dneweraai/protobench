@@ -139,6 +139,7 @@ fn seen(shows: Shows) -> (&'static [&'static str], &'static [&'static str]) {
         Shows::Color => (&[], &["color"]),
         Shows::Text => (&["lit", "dark"], &["shows"]),
         Shows::Dots => (&["lit", "dark"], &["dots"]),
+        Shows::Picture => (&["lit", "dark"], &["color", "dots"]),
         Shows::Colors => (&["lit", "dark"], &["colors"]),
         Shows::Angle => (&[], &["angle"]),
         Shows::Speed => (&["turning", "stopped"], &["speed"]),

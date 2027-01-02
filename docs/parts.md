@@ -8,7 +8,7 @@ circuit that runs the board. They come from
 <!-- The list is written by `library/update.sh`. -->
 
 - **Basics**: Resistor; Potentiometer; Ceramic capacitor; Electrolytic capacitor; Diode 1N4148; NPN transistor 2N2222.
-- **Inputs and sensors**: Push button; Slide switch; Rotary encoder KY-040; Membrane keypad 4 × 4; Light sensor (LDR); Temperature sensor (NTC, 10 kΩ); Distance sensor HC-SR04; Motion sensor HC-SR501; Temperature and humidity sensor DHT11; Temperature and humidity sensor DHT22; Real-time clock DS1307, with battery holder; Real-time clock DS3231, with battery holder; Motion and tilt sensor MPU6050 (GY-521).
+- **Inputs and sensors**: Push button; Slide switch; Rotary encoder KY-040; Membrane keypad 4 × 4; Infrared receiver VS1838B with remote control; Light sensor (LDR); Temperature sensor (NTC, 10 kΩ); Distance sensor HC-SR04; Motion sensor HC-SR501; Temperature and humidity sensor DHT11; Temperature and humidity sensor DHT22; Real-time clock DS1307, with battery holder; Real-time clock DS3231, with battery holder; Motion and tilt sensor MPU6050 (GY-521).
 - **Light and sound**: RGB LED, common cathode; 7-segment display, 1 digit, common cathode; LCD display 16 × 2, with I²C adapter; OLED display 128 × 64, I²C (SSD1306); Light stick, 8 × WS2812B; Active buzzer, 5 V; Passive buzzer; LED.
 - **Movement and power**: Servo motor SG90; Stepper motor 28BYJ-48 with its ULN2003 board; Stepper motor NEMA 17, 1.7 A, 4 wires; Stepper driver A4988, with its heat sink; Power supply; Small DC motor, 5 V; Relay, 5 V coil.
 - **Chips**: Shift register 74HC595.

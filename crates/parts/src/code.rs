@@ -11,6 +11,7 @@ mod block;
 mod face;
 mod globals;
 mod legs;
+mod shift;
 #[cfg(test)]
 mod tests;
 
@@ -29,7 +30,7 @@ use wasmi::{
 
 use self::face::Shown;
 use crate::{
-    Asked, Hours, Knob, Moves, Panel, Pixels, Screen, Steps, Tone,
+    Asked, Hours, Knob, Moves, Panel, Picture, Pixels, Screen, Steps, Tone,
     works::{Setting, Works},
 };
 
@@ -142,6 +143,10 @@ struct Calls {
     take: Option<TypedFunc<(i64, i32), i32>>,
     give: Option<TypedFunc<i64, i32>>,
     released: Option<TypedFunc<i64, ()>>,
+    selected: Option<TypedFunc<i64, i32>>,
+    swap: Option<TypedFunc<(i64, i32), i32>>,
+    deselected: Option<TypedFunc<i64, ()>>,
+    pressed: Option<TypedFunc<(i64, i32, i32), ()>>,
     wake: Option<TypedFunc<i64, ()>>,
     pass: Option<TypedFunc<(i64, f64), ()>>,
 }
@@ -325,12 +330,21 @@ impl Guest {
             take: call_of(&store, instance, "take", hears_i2c)?,
             give: call_of(&store, instance, "give", hears_i2c)?,
             released: call_of(&store, instance, "released", false)?,
+            selected: call_of(&store, instance, "selected", false)?,
+            swap: call_of(
+                &store,
+                instance,
+                "swap",
+                hears(|ear| matches!(ear, Ear::Spi { .. })),
+            )?,
+            deselected: call_of(&store, instance, "deselected", false)?,
             wake: call_of(
                 &store,
                 instance,
                 "wake",
                 hears(|ear| matches!(ear, Ear::Leaves(_))),
             )?,
+            pressed: call_of(&store, instance, "pressed", code.keys)?,
             pass: call_of(&store, instance, "pass", code.passes)?,
         };
         let base = memory.data(&store).to_vec();
@@ -490,6 +504,17 @@ impl Guest {
         let from = usize::try_from(at).ok().and_then(|at| memory.get(at..));
         let from = from.and_then(|from| from.get(..shown.size()));
         shown.show(from.ok_or(Unfit).map_err(wrong)?).map_err(wrong)
+    }
+
+    /// The picture that is in its memory now. One that said nothing of it yet is
+    /// dark.
+    fn picture(&self, [across, down]: [usize; 2]) -> Picture {
+        let memory = self.memory.data(&self.store);
+        let at = i32::from_le_bytes(number(memory, self.block + block::SHOWN));
+        let from = usize::try_from(at).ok().and_then(|at| memory.get(at..));
+        let told = from.filter(|_| self.shows != 0);
+        let told = told.and_then(|from| Picture::read(across, down, from));
+        told.unwrap_or_else(|| Picture::dark(across, down))
     }
 
     /// Calls it, if it is there to be called, and reads what it said.
@@ -752,6 +777,15 @@ impl Works for Coded {
         lock(&self.guest).reached = at;
     }
 
+    fn press(&mut self, at: Time, key: usize, is_down: bool) -> Result<(), EngineError> {
+        self.reach(at);
+        let mut guest = lock(&self.guest);
+        guest.at(at)?;
+        let key = i32::try_from(key).unwrap_or(-1);
+        let with = (ps(at), key, i32::from(is_down));
+        guest.call(|calls| calls.pressed.as_ref(), with).map(drop)
+    }
+
     fn is_restless(&self) -> bool {
         self.code.passes
     }
@@ -784,6 +818,13 @@ impl Works for Coded {
     fn panel(&self) -> Option<&Panel> {
         match &self.shown {
             Some(Shown::Dots(panel)) => Some(panel),
+            _ => None,
+        }
+    }
+
+    fn picture(&self) -> Option<Picture> {
+        match self.shown {
+            Some(Shown::Picture(size)) => Some(lock(&self.guest).picture(size)),
             _ => None,
         }
     }

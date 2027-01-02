@@ -3,7 +3,7 @@
 //! held.
 
 use protobench_contracts::Span;
-use protobench_project::{Built, Keys, Project, Terminal, build};
+use protobench_project::{Built, Kind, Project, Terminal, build};
 
 const PROJECT: &str = r##"{
     "format": 1, "name": "Keys", "license": "CERN-OHL-P-2.0", "author": "Test",
@@ -28,6 +28,11 @@ const PROJECT: &str = r##"{
     ]
 }"##;
 
+fn named(name: char) -> usize {
+    let keys = &Kind::ours("keypad").package().keys;
+    keys.named(&name.to_string()).unwrap()
+}
+
 struct Desk {
     built: Built,
 }
@@ -44,7 +49,7 @@ impl Desk {
     }
 
     fn hold(&mut self, name: char, is_down: bool) {
-        let key = Keys::named(name).unwrap();
+        let key = named(name);
         self.built.press_key(0, key, is_down).unwrap();
         let until = self.built.bench.now() + Span::from_ms(1);
         self.built.run_until(until).unwrap();
@@ -103,7 +108,7 @@ fn three_keys_at_the_corners_of_a_rectangle_read_as_a_fourth() {
     desk.hold('2', true);
     assert_eq!(desk.low(), [true, true, false, false]);
     let read = desk.built.keys(0).unwrap().read();
-    assert!(read.is_held(Keys::named('5').unwrap()));
+    assert!(read.is_held(named('5')));
     // Through three membranes instead of one.
     let volts = desk.columns()[1];
     assert!(volts > 0.1 && volts < 0.2, "{volts}");

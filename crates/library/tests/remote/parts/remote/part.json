@@ -1,0 +1,73 @@
+{
+  "format": 1,
+  "id": "remote",
+  "letter": "U",
+  "shopping": {
+    "name": [
+      "Remote",
+      "Controle"
+    ]
+  },
+  "keys": {
+    "names": [
+      "1",
+      "2",
+      "3",
+      "OK",
+      "VOL+",
+      "CH-"
+    ],
+    "across": 3
+  },
+  "legs": [
+    {
+      "name": "VCC"
+    },
+    {
+      "name": "OUT",
+      "pushes": true
+    },
+    {
+      "name": "GND"
+    }
+  ],
+  "code": {
+    "interface": 1,
+    "fed": {
+      "by": "VCC",
+      "against": "GND",
+      "volts": 4
+    }
+  },
+  "branches": [
+    {
+      "between": [
+        "VCC",
+        "GND"
+      ],
+      "how": "supply",
+      "ohms": 1000
+    }
+  ],
+  "deeds": [
+    {
+      "does": "is-heard",
+      "needs": [
+        "joined",
+        {
+          "power": 4
+        },
+        {
+          "pin": "OUT"
+        },
+        {
+          "read": "OUT"
+        }
+      ]
+    }
+  ],
+  "stands": {
+    "holes": "row",
+    "placed": 5
+  }
+}

@@ -11,7 +11,7 @@ use protobench_contracts::{
 };
 use protobench_library::{Across, Code, Ear, Fed, OnBus, Threshold};
 
-use super::{Guest, Leave, lock, ps};
+use super::{Guest, Leave, lock, ps, shift::Shift};
 use crate::{
     Device, I2c,
     pins::{describe, hear},
@@ -120,7 +120,10 @@ pub(super) struct Legs {
     after: Span,
     /// How far from where it should a leg may be, in volts.
     hair: f64,
+    /// The legs it hears high or low, and those of them its code is told of:
+    /// a mask.
     levels: Vec<(usize, Threshold)>,
+    told: u64,
     volts_of: Vec<usize>,
     /// The voltages it hears leave where they are nothing to it, and when one
     /// of its legs last moved, until it is woken for that.
@@ -137,6 +140,7 @@ pub(super) struct Legs {
     was: f64,
     burst: Option<Burst>,
     bus: Option<(OnBus, I2c<Talk>)>,
+    shift: Option<Shift>,
     /// What each leg does, as the bench knows, and when what it should do last
     /// changed.
     shown: Vec<Drive>,
@@ -193,6 +197,7 @@ impl Legs {
             after: span(code.after),
             hair: code.hair,
             levels: Vec::new(),
+            told: 0,
             volts_of: Vec::new(),
             leaves: Vec::new(),
             moved: None,
@@ -204,6 +209,7 @@ impl Legs {
             was: 0.0,
             burst: None,
             bus: None,
+            shift: None,
             shown: vec![Drive::HighZ; legs],
             changed: Time::ZERO,
             now: Time::ZERO,
@@ -211,7 +217,10 @@ impl Legs {
         };
         for ear in &code.hears {
             match *ear {
-                Ear::Level { leg, at } => all.levels.push((leg, at)),
+                Ear::Level { leg, at } => {
+                    all.levels.push((leg, at));
+                    all.told |= 1 << leg;
+                }
                 Ear::Step { legs, volts } => all.step = Some((legs, volts)),
                 Ear::Volts { leg } => all.volts_of.push(leg),
                 Ear::Leaves(across) => all.leaves.push(across),
@@ -237,6 +246,17 @@ impl Legs {
                     };
                     let name = all.descriptor.name.clone();
                     all.bus = Some((bus.clone(), I2c::new(&name, talk)));
+                }
+                Ear::Spi {
+                    bus,
+                    bits,
+                    at,
+                    gives,
+                } => {
+                    all.descriptor.capabilities.push(Capability::Spi);
+                    let shift = Shift::new(bus, bits, at, gives, all.after);
+                    all.levels.extend(shift.levels());
+                    all.shift = Some(shift);
                 }
             }
         }
@@ -354,14 +374,14 @@ impl Legs {
         let is_fed = self.fed.is_none_or(|fed| self.supply() > fed.volts);
         let turned = is_fed != std::mem::replace(&mut self.is_fed, is_fed);
         let levels = if is_fed { self.levels() } else { 0 };
-        let heard = levels ^ std::mem::replace(&mut self.high, levels);
+        let heard = (levels ^ std::mem::replace(&mut self.high, levels)) & self.told;
         if !self.leaves.is_empty() {
             self.moved = Some(at);
         }
         {
             let mut guest = lock(&self.guest);
             guest.volts[..self.volts.len()].copy_from_slice(&self.volts);
-            guest.levels = levels;
+            guest.levels = levels & self.told;
             self.tell_leaves(&mut guest);
             if turned || (is_fed && heard != 0) {
                 guest.at(at)?;
@@ -373,6 +393,9 @@ impl Legs {
                 // A mask of 40 legs at most.
                 let with = (ps(at), heard.cast_signed());
                 guest.call(|calls| calls.heard.as_ref(), with)?;
+            }
+            if let Some(shift) = &mut self.shift {
+                shift.hears(at, levels, is_fed, &mut guest)?;
             }
             // One with no such ear holds none.
             let holds = if is_fed { self.holds.now } else { 0 };
@@ -475,7 +498,8 @@ impl Engine for Legs {
         let now = self.now.max(guest.reached);
         drop(guest);
         let bus = self.bus.as_ref().and_then(|(_, talk)| talk.next_event());
-        let all = [pulls, wakes, left, bus, self.rests_at()];
+        let sends = self.shift.as_ref().and_then(Shift::moves);
+        let all = [pulls, wakes, left, bus, sends, self.rests_at()];
         all.into_iter().flatten().min().map(|at| at.max(now))
     }
 
@@ -493,6 +517,18 @@ impl Engine for Legs {
                     }
                 }
                 if out.len() > first {
+                    return Ok(Stop::Output);
+                }
+                continue;
+            }
+            if let Some(shift) = &mut self.shift
+                && shift.moves().is_some_and(|moves| moves <= at)
+            {
+                let ground = self.fed.map_or(0.0, |fed| self.volts[fed.against]);
+                let supply = self.fed.map_or(0.0, |fed| self.volts[fed.by]) - ground;
+                if let Some((leg, drive)) = shift.turns(ground, supply) {
+                    let pin = PinId(u16::try_from(leg).unwrap_or(u16::MAX));
+                    out.push(Output::Drive { pin, drive });
                     return Ok(Stop::Output);
                 }
                 continue;
@@ -568,6 +604,9 @@ impl Engine for Legs {
         if let Some((_, talk)) = &mut self.bus {
             talk.reset();
         }
+        if let Some(shift) = &mut self.shift {
+            shift.reset();
+        }
         self.shown = vec![Drive::HighZ; legs];
         (self.changed, self.now) = (Time::ZERO, Time::ZERO);
         let mut guest = lock(&self.guest);
@@ -604,6 +643,9 @@ impl Engine for Legs {
             talk.device().wired.to_state(to);
             talk.device().address.to_state(to);
         }
+        if let Some(shift) = &self.shift {
+            shift.save(to);
+        }
         self.shown.to_state(to);
         self.changed.to_state(to);
         self.now.to_state(to);
@@ -636,6 +678,9 @@ impl Engine for Legs {
             talk.device_mut().wired = Value::from_state(from)?;
             talk.device_mut().address = Value::from_state(from)?;
         }
+        if let Some(shift) = &mut self.shift {
+            shift.restore(from)?;
+        }
         self.shown = Value::from_state(from)?;
         self.changed = Value::from_state(from)?;
         self.now = Value::from_state(from)?;
@@ -645,7 +690,7 @@ impl Engine for Legs {
         // The memory of its code is kept by whoever has the part.
         let mut guest = lock(&self.guest);
         guest.volts[..legs].copy_from_slice(&self.volts);
-        guest.levels = self.high;
+        guest.levels = self.high & self.told;
         guest.reached = self.now;
         self.tell_leaves(&mut guest);
         Ok(())

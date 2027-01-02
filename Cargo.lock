@@ -3327,7 +3327,6 @@ dependencies = [
  "protobench-engine-avr",
  "protobench-instruments",
  "protobench-library",
- "protobench-parts",
  "protobench-project",
  "saphyr-parser",
  "serde_json",

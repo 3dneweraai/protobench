@@ -451,6 +451,13 @@ impl App {
                 self.values(ui, part, range, at);
             }
         }
+        // Keys there is nowhere on the bench to press.
+        let drawn = self.sim.scene.keys_of.get(part).copied().flatten();
+        if !package.keys.is_empty() && drawn.is_none() {
+            ui.add_space(4.0);
+            let title = self.sim.opened.project.parts[part].titled();
+            ui.scope(|ui| self.keys(ui, part, kind, &title));
+        }
     }
 
     /// One of a few, by its color where that shows it.

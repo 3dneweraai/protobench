@@ -15,7 +15,8 @@ use protobench_engine_avr::{AnyAvr, FlashError};
 use protobench_engine_esp::ChipError;
 use protobench_library::{Element as Is, How, OPEN};
 use protobench_parts::{
-    Asked, Hours, Keys, Knob, Line, Load, Panel, Pixels, Screen, Steps, Tone, UsbSerial, Works,
+    Asked, Hours, Keys, Knob, Line, Load, Panel, Picture, Pixels, Screen, Steps, Tone, UsbSerial,
+    Works,
 };
 
 pub use protobench_parts::Moves;
@@ -433,13 +434,20 @@ impl Built {
     }
 
     fn push_key(&mut self, part: usize, key: usize, pressed: bool) -> Result<(), BenchError> {
+        let now = self.bench.now();
         let made = self.parts.get_mut(part).ok_or(BenchError::UnknownPin)?;
-        let (Some(keys), Some(branch)) = (&mut made.keys, made.branches.get(key).copied()) else {
-            return Err(BenchError::UnknownPin);
-        };
-        if !keys.press(key, pressed) {
+        let printed = &made.kind.package().keys;
+        let keys = made.keys.as_mut().filter(|_| key < printed.len());
+        if !keys.ok_or(BenchError::UnknownPin)?.press(key, pressed) {
             return Ok(());
         }
+        if printed.is_heard {
+            let works = made.works.as_mut().ok_or(BenchError::UnknownPin)?;
+            let heard = works.press(now, key, pressed);
+            return heard.map_err(|error| broken(made.kind, error));
+        }
+        let branch = made.branches.get(key).copied();
+        let branch = branch.ok_or(BenchError::UnknownPin)?;
         let to = contact(made.kind, key, pressed);
         self.bench.set_resistance(branch, to)
     }
@@ -452,6 +460,11 @@ impl Built {
     /// The glass of a display of dots that shine: what it shows now.
     pub fn panel(&self, part: usize) -> Option<&Panel> {
         self.works(part)?.panel()
+    }
+
+    /// The glass of a display in colours: what it shows now.
+    pub fn picture(&self, part: usize) -> Option<Picture> {
+        self.works(part)?.picture()
     }
 
     /// The lights of a strip: what each shows now.

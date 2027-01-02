@@ -40,6 +40,7 @@ Só `interface` é obrigatório.
   | `step` | A tensão entre duas pernas, `between`, andou tantos `volts` | `stepped` |
   | `pulses` | Quanto durou cada pulso numa perna, todos de uma vez quando o fio fica baixo por `rests` segundos; `volts` ou `share` como acima | `burst` |
   | `i2c` | Uma conversa no barramento, no endereço que está no `i2c` da peça | `called`, `take`, `give`, `released` |
+  | `spi` | As palavras num barramento SPI, pelas pernas que estão no `spi` da peça; `volts` ou `share` como acima | `selected`, `swap`, `deselected` |
   | `held` | Algo passou a segurar uma perna, `leg`, ou soltou. Uma que nada segura não está em tensão nenhuma, o que o bloco diz como 0. Quantos quiser; todas começam soltas, e são ditas de novo quando a energia chega. | `held` |
   | `leaves` | Uma tensão não está entre as duas que a peça disse por último, onde ela não é nada pra peça: a de uma perna, `leg`; a que há entre duas, `between`; ou a de um `pull`, quanto aquela perna fica abaixo de onde a peça a puxa, que pelos ohms disso é quanto sai por ela. Quem compara é a bancada, e a peça não é chamada, por mais que a tensão ande. Até 8 deles; uma chamada só para tudo o que andou junto. | `wake` |
   | `volts` | A tensão de uma perna mudou, por pouco que seja | `moved` |
@@ -60,6 +61,29 @@ Só `interface` é obrigatório.
   código só é chamado no endereço dele. Até 6 pernas; uma peça é recusada se dois
   jeitos de ligá-las dão o mesmo endereço, ou se um deles dá um endereço fora de
   0x08 a 0x77.
+  As pernas de uma peça num barramento SPI são o `spi` do `part.json`, ao lado de
+  `code`:
+
+  ```json
+  "spi": {"sck": "SCK", "mosi": "SDI", "miso": "SDO", "cs": "CS"}
+  ```
+
+  Uma que só ouve não tem `miso`, uma que só fala não tem `mosi`, e com uma sem
+  `cs` se fala enquanto ela tiver energia. O ouvido,
+  `{"spi": {"bits": 8, "volts": [0.8, 2], "gives": 3.3}}`, diz quantos `bits`
+  fazem uma palavra, de 1 a 16, e 8 quando não diz; e em quantos volts ela manda
+  um 1: a alimentação dela, quando não diz. Com `bits` em 1 a peça diz cada bit
+  que manda sabendo tudo o que veio antes dele, como faz um conversor que ouve o
+  que medir na mesma palavra em que responde; e é chamada tantas vezes mais.
+
+  A bancada pega um bit quando o relógio sobe e manda o seguinte quando ele
+  desce, o mais alto primeiro, que são os modos 0 e 3 do SPI. Os modos 1 e 2 ela
+  não ouve. O que a peça manda muda `after` segundos depois do relógio, então uma
+  que recebe um relógio mais rápido do que consegue responder é lida errado, como
+  uma de verdade. A bancada segura `miso` enquanto a peça está selecionada e solta
+  depois; o código não mexe nessa perna. As pernas que ela ouve não precisam de
+  `level`, e um é recusado; outra perna, como a que separa um comando do que vai
+  com ele, é um `level` como qualquer outro, dito antes da palavra que vai com ele.
 - `passes`: ela faz algo conforme o tempo passa, uma vez por milissegundo. O que
   os ramos dela resistem só muda ali.
 - `after`: quantos segundos depois de algo mudar as pernas dela mexem, como um
@@ -71,7 +95,26 @@ Só `interface` é obrigatório.
 - `told_as`: como a peça é chamada numa simulação que ela interrompe, quando não é
   pelo `id`.
 - `shows`: o que ela tem para se ver ou ouvir: `characters`, `dots`, `lights`,
-  `tone`, `asked`, `knob`, `steps` ou `hours`.
+  `tone`, `asked`, `knob`, `steps` ou `hours`, ou uma tela colorida, como
+  `{"picture": {"across": 128, "down": 160}}`, com até 320 pontos de lado.
+
+Uma peça com muitas teclas, como um controle remoto, diz quais são no `keys` do
+`part.json`, ao lado de `code`:
+
+```json
+"keys": {"names": ["1", "2", "3", "OK", "VOL+", "CH-"], "across": 3}
+```
+
+São o que está impresso em cada uma, fileira por fileira, e quantas há numa
+fileira. Uma mão, um cenário e o assistente apertam uma tecla pelo nome, e o
+código a ouve em `pressed`, que então precisa exportar: sempre apertada e depois
+solta, por mais curto que seja o toque. Por quanto tempo um toque vale é a peça
+que diz. Até 64 teclas, cada nome com até 6 letras e sem espaço, e todos
+diferentes, sendo `a` e `A` o mesmo. O desenho tem um `pressed` com `key` para
+cada uma, na mesma ordem, ou nenhum: aí elas são apertadas no inspetor. Um
+desenho com só algumas é recusado, com quantas há de cada. Nenhum ramo de uma
+peça assim é um `contact`: para uma membrana cujas teclas fecham contatos, `keys`
+é uma linha com uma letra para cada ramo, e nenhum código as ouve.
 
 ## O que ele exporta
 
@@ -93,6 +136,10 @@ para outra diz isso antes de rodar. O resto pode ficar de fora, menos o que
 | `take(at: i64, byte: i32) -> i32` | Chegou um byte; 0 recusa |
 | `give(at: i64) -> i32` | O próximo byte para quem lê |
 | `released(at: i64)` | Quem o chamou terminou |
+| `selected(at: i64) -> i32` | O `cs` dela desceu: a primeira palavra que ela manda. Sem isto, manda uns. |
+| `swap(at: i64, word: i32) -> i32` | Veio uma palavra: a próxima que ela manda |
+| `deselected(at: i64)` | O `cs` dela subiu. Uma palavra cortada no meio é esquecida. |
+| `pressed(at: i64, key: i32, is_down: i32)` | Uma mão aperta uma das teclas dela, `keys`, ou solta; dita pelo lugar que tem entre elas, a partir do 0 |
 | `wake(at: i64)` | Chegou a hora que ele pediu, ou uma tensão de que ele ouve o `leaves` saiu de onde estava antes dela. O que ele pediu já não vale: ele pede de novo. |
 | `pass(span: i64, volts: f64)` | Passou tanto tempo, com tantos volts sobre o primeiro dos ramos dele |
 
@@ -135,12 +182,21 @@ qualquer outra coisa a simulação para.
 | --- | --- |
 | `characters` | 40 `u32`, um bit para cada um de 80 por 16 pontos; 32 bytes, o caractere de cada lugar; um byte, se a luz de trás está acesa |
 | `dots` | 256 `u32`, um bit para cada um de 128 por 64 pontos; um `u32`, o brilho, até 256, ou 0 para apagado |
+| `picture` | Um `u32`, o brilho da luz de trás, até 256; outro, como ela é mostrada; depois um `u16` para cada ponto |
 | `lights` | 8 `u32`, `0xRRGGBB`; três `u32`, quantas vezes foram mostradas, quantos pulsos não eram bit nenhum, e quanto durou o último desses, em nanossegundos |
 | `tone` | Três `u64`, quantas vezes a tensão subiu, quando subiu por último e quanto depois da vez anterior; um `u32`, em quantos milivolts |
 | `asked` | Três `u32`: quantas vezes respondeu, foi perguntada rápido demais, e cedo demais |
 | `knob` | Dois `i64`, onde está em quartos de clique e o clique para onde é girado; um `u64`, há quanto tempo espera |
 | `steps` | Um `f64`, quantos passos mandaram um motor dar e ele não deu, menos que zero quando era para voltar; um `u32`, se bobinas dele que se anulam estão ligadas juntas |
 | `hours` | Um `f64`, a hora que um relógio marca, em segundos desde 2000, ou abaixo de 0 enquanto está parado; depois os três `u32` de `asked` |
+
+Os pontos de uma `picture` vão linha por linha a partir do alto à esquerda, como a
+tela é vista: cinco bits de vermelho, seis de verde e cinco de azul. Como ela é
+mostrada é uma soma de bits: 1 para os pontos aparecerem, sem o que a tela fica
+toda branca; 2 para o oposto de cada cor; 4 para vermelho e azul trocados; 8
+para tudo ou nada de cada uma das três. Ela é lida quando alguém olha, e não quando o código diz que mostra algo novo: depois de
+dizer isso a primeira vez, ele só mantém a memória certa, e um byte que chega não
+custa cópia nenhuma.
 
 ## Até onde ele vai
 

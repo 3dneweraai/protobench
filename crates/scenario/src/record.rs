@@ -3,7 +3,6 @@
 use std::fmt::Write as _;
 
 use protobench_library::{Unit, date};
-use protobench_parts::Keys;
 use protobench_project::{Kind, Project};
 
 use crate::{Act, amount::lasting, step::between};
@@ -65,13 +64,14 @@ impl Recorder {
             match &did.act {
                 Act::Type(line) => step = format!("type: {}", quoted(line)),
                 Act::Hold { part, key, down } => {
-                    let Some(id) = project.parts.get(*part).map(|part| &part.id) else {
+                    let Some(there) = project.parts.get(*part) else {
                         continue;
                     };
+                    let (id, printed) = (&there.id, &there.kind.package().keys);
                     let does = if *down { "press" } else { "release" };
                     step = format!("{does}: {}", quoted(id));
-                    if let Some(key) = key.and_then(|key| Keys::NAMES.get(key)) {
-                        let _ = write!(step, "\n    key: {}", quoted(&key.to_string()));
+                    if let Some(key) = key.and_then(|key| printed.names.get(key)) {
+                        let _ = write!(step, "\n    key: {}", quoted(key));
                     }
                     let up = Act::Hold {
                         part: *part,
@@ -297,7 +297,7 @@ steps:
         let mut recorder = Recorder::default();
         let (done, _) = played(&project, &recorder.write("Nothing", &project, 0));
         assert_eq!(done, [] as [(u64, Act); 0]);
-        let star = Keys::NAMES.iter().position(|name| *name == '*');
+        let star = Kind::ours("keypad").package().keys.named("*");
         let done = [(10, hold(pad, star, true)), (60, hold(pad, star, false))];
         for (ms, act) in done.clone() {
             recorder.note(ms, act);

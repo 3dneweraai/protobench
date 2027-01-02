@@ -334,16 +334,15 @@ fn step(
             let part = find(project, id)?;
             let named = told.get("key");
             if sim.is_keypad(part) {
-                let key = named.and_then(Value::as_str).and_then(|name| {
-                    let mut letters = name.chars();
-                    let key = Keys::named(letters.next()?)?;
-                    letters.next().is_none().then_some(key)
-                });
+                let keys = &project.parts[part].kind.package().keys;
+                let key = named.and_then(Value::as_str);
+                let key = key.and_then(|name| keys.named(name));
                 let key = key.ok_or_else(|| {
-                    let all: String = Keys::NAMES.iter().flat_map(|name| [' ', *name]).collect();
+                    let all = keys.names.join(" ");
+                    let any = keys.any();
                     format!(
-                        "{id} is a keypad: say which key, as {{\"{does}\": \"{id}\", \"key\": \
-                         \"5\"}}. Its keys are{all}"
+                        "{id} has keys: say which one, as {{\"{does}\": \"{id}\", \"key\": \
+                         \"{any}\"}}. Its keys are {all}"
                     )
                 })?;
                 return Ok(Step::Key(part, key, does == "press"));
@@ -760,6 +759,7 @@ fn did(sim: &Sim, part: usize, read: &Now, all: f64, counted: &Counted) -> Strin
             None => format!(", its outputs let go by {let_go_by}"),
         },
         Now::Dots => shining(sim, part),
+        Now::Picture => pictured(sim, part),
         Now::Time => keeping(sim, part),
         Now::Pixels => colored(sim, part),
         Now::Answers { after } => answered(sim, part, after),
@@ -844,15 +844,16 @@ fn colored(sim: &Sim, part: usize) -> String {
 /// reads when that is more.
 fn keyed(sim: &Sim, part: usize) -> String {
     let keys = sim.built.keys(part).unwrap_or_default();
+    let printed = &sim.opened.project.parts[part].kind.package().keys;
     let names = |keys: Keys| {
-        let all: Vec<String> = keys.held().map(|k| Keys::NAMES[k].to_string()).collect();
-        all.join(" ")
+        let all = keys.held().filter_map(|key| printed.names.get(key));
+        all.map(String::as_str).collect::<Vec<_>>().join(" ")
     };
     if keys == Keys::default() {
         return ", no key held".to_owned();
     }
     let mut told = format!(", holding {}", names(keys));
-    if keys.read() != keys {
+    if !printed.is_heard && keys.read() != keys {
         let _ = write!(
             told,
             ": a scan reads {}, for keys at three corners of a rectangle join the fourth's \
@@ -929,6 +930,32 @@ fn shining(sim: &Sim, part: usize) -> String {
         Some([left, top, right, bottom]) => format!(
             ", its glass is on, {} dots lit, from x {left} to {right} and y {top} to {bottom}",
             panel.count()
+        ),
+    }
+}
+
+/// What a display in colours shows, in a few words: how it looks is for a
+/// picture of the bench to tell.
+fn pictured(sim: &Sim, part: usize) -> String {
+    let Some(picture) = sim.built.picture(part) else {
+        return String::new();
+    };
+    if !picture.is_lit() {
+        return ", no light behind its glass".to_owned();
+    }
+    if !picture.is_on() {
+        return ", its glass is white: no program turned it on".to_owned();
+    }
+    let [red, green, blue] = picture.ground();
+    let ground = format!(
+        ", its glass is on, {} x {} dots, most of them #{red:02x}{green:02x}{blue:02x}",
+        picture.across(),
+        picture.down()
+    );
+    match picture.drawn() {
+        None => format!("{ground} and no other"),
+        Some((count, [left, top, right, bottom])) => format!(
+            "{ground}, {count} of other colours, from x {left} to {right} and y {top} to {bottom}"
         ),
     }
 }

@@ -461,13 +461,13 @@ fn what_it_costs_every_example_is_little_enough_to_be_always_on() {
     for (name, project, hex) in all::EXAMPLES {
         let (project, program) = (Project::read(project).unwrap(), parse_hex(hex).unwrap());
         let mut run = Run::new(&project, &program, LEAST);
-        let before = run.built.avr().unwrap().cycles();
         for n in 1..=ms {
             run.built.run_until(at(n)).unwrap();
             run.built.did();
         }
         let past = run.built.past().unwrap();
-        let cycles = run.built.avr().unwrap().cycles() - before;
+        // Of its clock: one that sleeps goes through none of its own.
+        let cycles = 16_000 * ms;
         // The first state is whole, and there is one of it.
         let first = run.built.tape.as_ref().unwrap().kept[0].first.len();
         let each = (past.bytes - first) * 1_000 / usize::try_from(ms).unwrap();

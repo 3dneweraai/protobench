@@ -8,7 +8,7 @@ use protobench_library::{
 use protobench_project::{Board, Kind, LedColor};
 
 use crate::{
-    Body, Scene, decal, lcd,
+    Body, Scene, colors, decal, lcd,
     mesh::{Paint, WHITE},
     oled,
     place::{beside, terminal, top_of},
@@ -378,6 +378,7 @@ impl Scene {
                 let count = match shows {
                     Glass::Characters => &mut self.screens,
                     Glass::Dots => &mut self.panels,
+                    Glass::Picture => &mut self.pictures,
                 };
                 let screen = *count;
                 *count += 1;
@@ -387,6 +388,7 @@ impl Scene {
                     match shows {
                         Glass::Characters => lcd::on_glass(screen, across, down),
                         Glass::Dots => oled::on_glass(screen, across, down),
+                        Glass::Picture => colors::on_glass(screen, across, down),
                     }
                 });
                 let corners = corners.map(|(right, front)| {

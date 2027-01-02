@@ -11,7 +11,7 @@ use std::iter;
 use protobench_contracts::{Span, Time};
 use protobench_core::{BenchError, ProbeId};
 use protobench_project::{
-    Along, Answer, Built, Did, Facts, Finding, Harm, Keys, Kind, Paths, Record, Severity, Shows,
+    Along, Answer, Built, Did, Facts, Finding, Harm, Kind, Paths, Picture, Record, Severity, Shows,
     Terminal, Wish, findings, why,
 };
 use protobench_scenario::{Act, Play, Recorder, Stage, View};
@@ -217,11 +217,7 @@ impl Sim {
         let mut buttons = 0;
         let button_of = opened.project.parts.iter().map(|part| {
             let package = part.kind.package();
-            let count = if package.keys.is_empty() {
-                usize::from(package.presses.is_some())
-            } else {
-                Keys::COUNT
-            };
+            let count = package.buttons();
             (count > 0).then(|| {
                 buttons += count;
                 buttons - count
@@ -515,8 +511,15 @@ impl Sim {
     /// Whether it is held down: of a keypad, any of its keys.
     pub(crate) fn is_held(&self, part: usize) -> bool {
         let first = self.button_of.get(part).copied().flatten();
-        let count = if self.is_keypad(part) { Keys::COUNT } else { 1 };
+        let count = self.keys_of(part);
         first.is_some_and(|first| self.pressed[first..first + count].contains(&true))
+    }
+
+    /// How many things of it a finger holds down: one of a button, and each key
+    /// of what has many.
+    pub(crate) fn keys_of(&self, part: usize) -> usize {
+        let part = self.opened.project.parts.get(part);
+        part.map_or(0, |part| part.kind.package().buttons())
     }
 
     /// Whether it has keys, each held by itself.
@@ -538,8 +541,7 @@ impl Sim {
                 continue;
             };
             let is_keypad = self.is_keypad(part);
-            let count = if is_keypad { Keys::COUNT } else { 1 };
-            for key in 0..count {
+            for key in 0..self.keys_of(part) {
                 let down = held == Some(part) && (!is_keypad || key == self.key);
                 if self.pressed[first + key] == down {
                     continue;
@@ -577,7 +579,7 @@ impl Sim {
     /// Presses or lets go of one key of a keypad, whatever the others do.
     pub(crate) fn press_key(&mut self, part: usize, key: usize, down: bool) {
         let first = self.button_of.get(part).copied().flatten();
-        let Some(first) = first.filter(|_| self.is_keypad(part) && key < Keys::COUNT) else {
+        let Some(first) = first.filter(|_| self.is_keypad(part) && key < self.keys_of(part)) else {
             return;
         };
         self.pressed[first + key] = down;
@@ -1013,6 +1015,19 @@ impl Sim {
                 lit: glass.dots(),
                 level: glass.brightness(),
             };
+        }
+        all
+    }
+
+    /// What each display in colours shows now.
+    pub(crate) fn pictures(&self) -> Vec<Picture> {
+        let mut all = Vec::new();
+        for (part, at) in self.scene.picture_of.iter().enumerate() {
+            let (Some(at), Some(picture)) = (*at, self.built.picture(part)) else {
+                continue;
+            };
+            all.resize_with(all.len().max(at + 1), Picture::default);
+            all[at] = picture;
         }
         all
     }
@@ -1636,10 +1651,10 @@ mod tests {
         let parts = &sim.opened.project.parts;
         let place = |id: &str| parts.iter().position(|p| p.id == id).unwrap();
         let (keypad, green, red) = (place("KP1"), place("D1"), place("D2"));
+        let printed = &parts[keypad].kind.package().keys;
         // A finger on each key for a tenth of a second, one after another.
         let tap = |sim: &mut Sim, keys: &str| {
-            for name in keys.chars() {
-                let key = Keys::named(name).unwrap();
+            for key in printed.typed(keys).unwrap() {
                 sim.press_key(keypad, key, true);
                 sim.run_for(Span::from_ms(100));
                 sim.press_key(keypad, key, false);

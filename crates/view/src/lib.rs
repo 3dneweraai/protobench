@@ -9,6 +9,7 @@
 mod board;
 mod cable;
 mod camera;
+mod colors;
 mod decal;
 mod desk;
 mod drawn;

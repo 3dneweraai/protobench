@@ -22,7 +22,7 @@ macro_rules! sketch {
     };
 }
 
-pub(crate) const SKETCHES: [Sketch; 17] = [
+pub(crate) const SKETCHES: [Sketch; 18] = [
     sketch!("fan", "fan", "Servo"),
     sketch!("turntable", "turntable", "Stepper"),
     sketch!("conveyor", "conveyor", "AccelStepper"),
@@ -37,6 +37,7 @@ pub(crate) const SKETCHES: [Sketch; 17] = [
     sketch!("plotter", "plotter-u8g2", "U8g2"),
     sketch!("thermometer", "thermometer", "LiquidCrystal I2C"),
     sketch!("level", "level", "Adafruit MPU6050 and Servo"),
+    sketch!("remote", "remote", "IRremote"),
     sketch!("melody", "melody", "tone()"),
     sketch!("chaser", "chaser", "SPI"),
     sketch!("dimmer", "dimmer", "analogWrite() and millis()"),
@@ -54,7 +55,7 @@ mod tests {
     use protobench_arrange::change_board;
     use protobench_contracts::Span;
     use protobench_engine_avr::parse_hex;
-    use protobench_project::{Board, Built, Keys, Kind, Project, Terminal, build};
+    use protobench_project::{Board, Built, Kind, Project, Terminal, build};
 
     use super::*;
     use crate::{EXAMPLES, firmware};
@@ -115,6 +116,17 @@ mod tests {
 
         fn wait(&mut self, ms: u64) {
             self.wait_us(ms * 1_000);
+        }
+
+        /// The share of the time its one lamp shines, over 20 turns of the
+        /// timer of a pin.
+        fn shines(&mut self) -> f64 {
+            let mut on = 0;
+            for _ in 0..1_000 {
+                self.wait_us(41);
+                on += self.lit(1).len();
+            }
+            f64::from(u32::try_from(on).unwrap()) / 1_000.0
         }
 
         fn set(&mut self, id: &str, kind: Kind) {
@@ -481,8 +493,8 @@ mod tests {
             let mut table = Table::of(on, "safe", "Keypad");
             let keypad = table.part("KP1");
             let type_in = |table: &mut Table, keys: &str| {
-                for name in keys.chars() {
-                    let key = Keys::named(name).unwrap();
+                let printed = &table.project.parts[keypad].kind.package().keys;
+                for key in printed.typed(keys).unwrap() {
                     table.built.press_key(keypad, key, true).unwrap();
                     table.wait(80);
                     table.built.press_key(keypad, key, false).unwrap();
@@ -802,15 +814,6 @@ mod tests {
     fn analog_write_dims_the_led_as_the_knob_says() {
         on_both(|on| {
             let mut table = Table::of(on, "dimmer", "analogWrite() and millis()");
-            // The share of the time it shines, over 20 turns of its timer.
-            let shines = |table: &mut Table| {
-                let mut on = 0;
-                for _ in 0..1_000 {
-                    table.wait_us(41);
-                    on += table.lit(1).len();
-                }
-                f64::from(u32::try_from(on).unwrap()) / 1_000.0
-            };
             table.wait(50);
             for turn in [0.3, 0.8] {
                 table.set(
@@ -820,7 +823,7 @@ mod tests {
                         .with("turn", turn),
                 );
                 table.wait(50);
-                let share = shines(&mut table);
+                let share = table.shines();
                 assert!((share - turn).abs() < 0.03, "{share}, not {turn}");
             }
             // It breathes: up to the top, and down past where the knob is.
@@ -829,7 +832,7 @@ mod tests {
             table.wait(60);
             table.built.press(button, false).unwrap();
             table.wait(820);
-            let share = shines(&mut table);
+            let share = table.shines();
             assert!(share < 0.7, "{share}");
             table.is_safe();
         });
@@ -1015,6 +1018,75 @@ mod tests {
                 assert_eq!(table.built.screen(lcd).unwrap().lines(), shows);
                 table.is_safe();
             }
+        });
+    }
+
+    /// A button of the remote goes down, and up again after so long.
+    fn push(table: &mut Table, key: &str, ms: u64) {
+        let receiver = table.part("U1");
+        let keys = &table.project.parts[receiver].kind.package().keys;
+        let key = keys.named(key).unwrap();
+        table.built.press_key(receiver, key, true).unwrap();
+        table.wait(ms);
+        table.built.press_key(receiver, key, false).unwrap();
+        table.wait(200);
+    }
+
+    /// On an Uno alone: on a Mega the timer of pin 9 is the one `IRremote` takes,
+    /// there as on a real one.
+    #[test]
+    #[ignore = "needs arduino-cli, or the container of tools/avr-tools"]
+    fn irremote_turns_the_lamp_on_and_sets_it() {
+        let mut table = Table::of(Board::default(), "remote", "IRremote");
+        table.wait(100);
+        let is_about = |table: &mut Table, share: f64| {
+            let shines = table.shines();
+            assert!((shines - share).abs() < 0.03, "{shines}, not {share}");
+        };
+        is_about(&mut table, 0.0);
+        push(&mut table, ">||", 60);
+        is_about(&mut table, 0.5);
+        // Held, it says so again and again: brighter until it can no more.
+        push(&mut table, "+", 700);
+        is_about(&mut table, 1.0);
+        push(&mut table, "-", 60);
+        is_about(&mut table, 7.0 / 8.0);
+        push(&mut table, ">||", 60);
+        is_about(&mut table, 0.0);
+        table.is_safe();
+    }
+
+    /// Every button of the remote of the kits, by what its guide says it sends.
+    #[test]
+    #[ignore = "needs arduino-cli, or the container of tools/avr-tools"]
+    fn irremote_tells_the_buttons_of_the_remote() {
+        let code = "#include <IRremote.hpp>\nvoid setup() {\n  Serial.begin(9600);\n  \
+                    IrReceiver.begin(2);\n}\nvoid loop() {\n  if (!IrReceiver.decode()) return;\n  if \
+                    (IrReceiver.decodedIRData.protocol != NEC) Serial.print(\"other \");\n  \
+                    Serial.print(IrReceiver.decodedIRData.command, HEX);\n  \
+                    Serial.println(IrReceiver.decodedIRData.flags & IRDATA_FLAGS_IS_REPEAT ? \" \
+                    still\" : \"\");\n  IrReceiver.resume();\n}\n";
+        on_both(|on| {
+            let mut table = Table::new(on, circuit("remote"), code);
+            table.wait(100);
+            let sent = [
+                0x45, 0x46, 0x47, 0x44, 0x40, 0x43, 0x07, 0x15, 0x09, 0x16, 0x19, 0x0d, 0x0c, 0x18,
+                0x5e, 0x08, 0x1c, 0x5a, 0x42, 0x52, 0x4a,
+            ];
+            let receiver = table.part("U1");
+            let names = table.project.parts[receiver]
+                .kind
+                .package()
+                .keys
+                .names
+                .clone();
+            assert_eq!(names.len(), sent.len());
+            for (name, command) in names.iter().zip(sent) {
+                push(&mut table, name, 30);
+                assert_eq!(table.said(), [format!("{command:X}")], "{name}");
+            }
+            push(&mut table, "+", 300);
+            assert_eq!(table.said(), ["15", "15 still", "15 still"]);
         });
     }
 }

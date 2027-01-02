@@ -138,6 +138,8 @@ pub enum Now {
     Pixels,
     /// How many of its dots are lit.
     Dots,
+    /// What a glass in colors shows: whether it is on, and how much is drawn.
+    Picture,
     /// Which of its lights are on, by the names of their legs.
     Segments,
     /// The date and the time it keeps, and how often it was asked.

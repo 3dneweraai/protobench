@@ -14,7 +14,6 @@ protobench-contracts.workspace = true
 protobench-core.workspace = true
 protobench-instruments.workspace = true
 protobench-library.workspace = true
-protobench-parts.workspace = true
 protobench-project.workspace = true
 saphyr-parser.workspace = true
 serde_json.workspace = true

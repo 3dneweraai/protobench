@@ -386,6 +386,7 @@ fn read_now(read: &'static Now, n: usize, kind: Kind, sim: &Sim) -> Vec<Line> {
         Now::Time => time_now(n, sim),
         Now::Pixels => pixels_now(n, sim),
         Now::Dots => dots_now(n, sim),
+        Now::Picture => picture_now(n, sim),
         Now::Outputs { let_go_by } => {
             let told = match outputs(sim, n, let_go_by) {
                 None => format!("{} {let_go_by}", tr("let go by", "soltas pelo")),
@@ -422,9 +423,10 @@ fn lines_now(n: usize, sim: &Sim) -> Vec<Line> {
 
 fn keys_now(n: usize, sim: &Sim) -> Vec<Line> {
     let keys = sim.built.keys(n).unwrap_or_default();
+    let printed = &sim.opened.project.parts[n].kind.package().keys;
     let names = |keys: Keys| {
-        let all: Vec<String> = keys.held().map(|k| Keys::NAMES[k].to_string()).collect();
-        all.join(" ")
+        let all = keys.held().filter_map(|key| printed.names.get(key));
+        all.map(String::as_str).collect::<Vec<_>>().join(" ")
     };
     let held = names(keys);
     let mut now = vec![(
@@ -578,6 +580,30 @@ fn dots_now(n: usize, sim: &Sim) -> Vec<Line> {
         ),
         (tr("Brightness", "Brilho"), format!("{:.0}%", level * 100.0)),
     ]
+}
+
+fn picture_now(n: usize, sim: &Sim) -> Vec<Line> {
+    let Some(picture) = sim.built.picture(n) else {
+        return Vec::new();
+    };
+    let glass = if !picture.is_lit() {
+        tr("no light behind it", "sem luz atrás")
+    } else if picture.is_on() {
+        tr("on", "ligada")
+    } else {
+        tr("white: nothing woke it", "branca: nada a acordou")
+    };
+    let mut now = vec![(tr("Glass", "Tela"), glass.to_owned())];
+    if picture.is_on() {
+        let [red, green, blue] = picture.ground();
+        let ground = format!("#{red:02x}{green:02x}{blue:02x}");
+        now.push((tr("Background", "Fundo"), ground));
+        let drawn = picture.drawn().map_or(0, |(count, _)| count);
+        let all = picture.across() * picture.down();
+        let drawn = format!("{drawn} {} {all}", tr("of", "de"));
+        now.push((tr("Dots drawn on it", "Pontos desenhados"), drawn));
+    }
+    now
 }
 
 fn stored_now(n: usize, kind: Kind, sim: &Sim) -> Vec<Line> {
