@@ -1,0 +1,16 @@
+name: The tray turns back by as much as its base is tilted
+steps:
+  - expect:
+      M1: { angle: 90° ± 1 }
+    within: 1 s
+  - set: U1
+    roll: 30
+  - expect:
+      M1: { angle: 60° ± 1 }
+    within: 1 s
+  - set: U1
+    roll: -45
+    over: 500 ms
+  - expect:
+      M1: { angle: 135° ± 1 }
+    within: 2 s

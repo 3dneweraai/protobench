@@ -1,6 +1,6 @@
 //! A part as its folder tells it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
 
@@ -113,8 +113,12 @@ pub struct Package {
     pub branches: Vec<Branch>,
     /// Where each of them goes, from one leg to another.
     pub ends: Vec<(usize, usize)>,
-    /// How many of them, from the first, shine.
+    /// How many of them, from the first, shine. For what is there to shine: a
+    /// module with lights on it is no light.
     pub lights: usize,
+    /// Which of them shine: the first ones, or the ones right after what a
+    /// module takes for itself.
+    pub shining: std::ops::Range<usize>,
     /// How many of them, from the first, add up to the current it takes.
     pub taking: usize,
     /// The legs by which it takes more than a pin of the board gives.
@@ -189,14 +193,26 @@ pub enum Side {
 }
 
 /// Who a part is on an I²C bus, and the legs it is on it by.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OnBus {
-    /// The address it answers at.
+    /// The address it answers at, with none of [`OnBus::adds`] high.
     pub address: u8,
+    /// The legs that change its address, and what each adds to it while it is
+    /// high: above half the supply, as the bus starts.
+    pub adds: Vec<(usize, u8)>,
     /// Its leg for the data.
     pub sda: usize,
     /// Its leg for the clock.
     pub scl: usize,
+}
+
+impl OnBus {
+    /// The address it answers at with these legs high.
+    pub fn address_with(&self, is_high: impl Fn(usize) -> bool) -> u8 {
+        let high = self.adds.iter().filter(|(leg, _)| is_high(*leg));
+        // Every sum there can be was looked at as it was read.
+        high.fold(self.address, |all, (_, adds)| all.wrapping_add(*adds))
+    }
 }
 
 /// Legs that have to be joined: every one of some, and any one of others.
@@ -800,7 +816,13 @@ struct WrittenBus {
     address: String,
     sda: Which,
     scl: Which,
+    /// What each leg that changes the address adds to it, by its name.
+    #[serde(default)]
+    adds: BTreeMap<String, u8>,
 }
+
+/// The most legs that change an address: seven would make more than there are.
+const ADDS: usize = 6;
 
 impl WrittenBus {
     fn read(&self, legs: &[Leg]) -> Result<OnBus, String> {
@@ -812,10 +834,41 @@ impl WrittenBus {
                 self.address
             ));
         };
+        let (sda, scl) = (self.sda.among(legs)?, self.scl.among(legs)?);
+        if self.adds.len() > ADDS {
+            return Err(format!("{ADDS} legs at most add to an address on I²C"));
+        }
+        let mut adds: Vec<(usize, u8)> = Vec::new();
+        for (name, more) in &self.adds {
+            let leg = Which::Name(name.clone()).among(legs)?;
+            if leg == sda || leg == scl {
+                return Err(format!(
+                    "`{name}` is a wire of the bus, and adds to no address"
+                ));
+            }
+            adds.push((leg, *more));
+        }
+        // Each leg high or low, in all the ways there are.
+        let mut all = BTreeSet::new();
+        for high in 0_u32..1 << adds.len() {
+            let legs = adds.iter().enumerate();
+            let more = legs.filter(|(n, _)| high >> n & 1 == 1);
+            let sum: u32 = more.map(|(_, (_, more))| u32::from(*more)).sum();
+            let sum = u32::from(address) + sum;
+            if !(0x08..0x78).contains(&sum) {
+                return Err(format!(
+                    "an address on I²C is from 0x08 to 0x77, and `adds` takes it to 0x{sum:02X}"
+                ));
+            }
+            if !all.insert(sum) {
+                return Err(format!("`adds` makes the address 0x{sum:02X} in two ways"));
+            }
+        }
         Ok(OnBus {
             address,
-            sda: self.sda.among(legs)?,
-            scl: self.scl.among(legs)?,
+            adds,
+            sda,
+            scl,
         })
     }
 }
@@ -937,11 +990,8 @@ impl Package {
             }
             ends.push((from, to));
         }
-        let is_light = |branch: &WrittenBranch| branch.how == How::Light;
-        let lights = written.branches.iter().filter(|b| is_light(b)).count();
-        if !written.branches.iter().take(lights).all(is_light) {
-            return Err("the branches that shine come before the others".into());
-        }
+        let shining = shining(&written.branches)?;
+        let lights = if shining.start == 0 { shining.end } else { 0 };
         let taking = written.takes_by.unwrap_or(lights.max(1));
         if !ends.is_empty() && !(1..=ends.len()).contains(&taking) {
             return Err(format!(
@@ -969,9 +1019,9 @@ impl Package {
         let (settings, choices) = (written.settings, written.choices);
         settings.iter().try_for_each(Range::check_hand)?;
         let is_written = |name: &str| {
-            let mut measured = settings.iter().filter(|range| range.is_measured());
-            measured.any(|range| range.name == name)
-                || choices.iter().any(|choice| choice.name == name)
+            let is_told = |range: &Range| range.is_measured() || range.unit == Some(Unit::Ampere);
+            let mut told = settings.iter().filter(|range| is_told(range));
+            told.any(|range| range.name == name) || choices.iter().any(|choice| choice.name == name)
         };
         let symbol = Symbol::read(files.symbol, &legs, &is_written)
             .map_err(|wrong| format!("symbol.json: {wrong}"))?;
@@ -1031,7 +1081,7 @@ impl Package {
         let bits = bits.collect::<Result<_, _>>()?;
         let i2c = written.i2c.map(|bus| bus.read(&legs)).transpose()?;
         let code = written.code;
-        let code = code.map(|code| code.read(files.code, &legs, i2c));
+        let code = code.map(|code| code.read(files.code, &legs, i2c.as_ref()));
         let code = code
             .transpose()
             .map_err(|wrong| format!("`code`: {wrong}"))?;
@@ -1101,6 +1151,7 @@ impl Package {
             branches,
             ends,
             lights,
+            shining,
             taking,
             limits: written.limits,
             stands: written.stands,
@@ -1285,6 +1336,22 @@ impl Package {
     }
 }
 
+/// Which branches shine: the first ones, or in a module the ones right after
+/// what it takes for itself.
+fn shining(branches: &[WrittenBranch]) -> Result<std::ops::Range<usize>, String> {
+    let is_light = |branch: &WrittenBranch| branch.how == How::Light;
+    let is_module = branches.first().is_some_and(|b| b.how == How::Supply);
+    let many = branches.iter().filter(|b| is_light(b)).count();
+    let shining = usize::from(is_module)..usize::from(is_module) + many;
+    if branches[shining.clone()].iter().all(is_light) {
+        Ok(shining)
+    } else if is_module {
+        Err("the branches that shine come right after the `supply`".into())
+    } else {
+        Err("the branches that shine come before the others".into())
+    }
+}
+
 /// A name for as long as the program runs.
 fn kept(name: &str) -> &'static str {
     if name.is_empty() {
@@ -1345,8 +1412,17 @@ mod tests {
         assert_eq!(lamp.ends, [(0, 1), (1, 2)]);
         assert_eq!(lamp.names, ["+", "-", "-"]);
         assert_eq!((lamp.lights, lamp.taking), (1, 1));
+        assert_eq!(lamp.shining, 0..1);
         assert_eq!(lamp.ways(|branch| branch.how == How::Metal), [(1, 2)]);
         assert_eq!(lamp.amperes(&[]), None);
+    }
+
+    #[test]
+    fn a_module_has_lights_right_after_its_supply_and_is_no_light() {
+        let takes = "\"supply\", \"ohms\": 1000}, {\"between\": [1, 3], \"how\": \"light\"";
+        let module = with("\"light\"", takes).unwrap();
+        assert_eq!((module.lights, module.taking), (0, 1));
+        assert_eq!(module.shining, 1..2);
     }
 
     #[test]
@@ -1366,6 +1442,12 @@ mod tests {
                 "\"light\"",
                 "\"metal\"}, {\"between\": [1, 3], \"how\": \"light\"",
                 "shine come before",
+            ),
+            (
+                "\"light\"",
+                "\"supply\", \"ohms\": 1000}, {\"between\": [1, 2], \"how\": \"metal\"}, \
+                 {\"between\": [1, 3], \"how\": \"light\"",
+                "right after",
             ),
             ("\"stands\"", "\"takes_by\": 3, \"stands\"", "`takes_by`"),
             ("\"Lamp\"", "\"{ohms} lamp\"", "ohms"),
@@ -1390,10 +1472,40 @@ mod tests {
                 "\"i2c\": {\"address\": \"0x80\", \"sda\": 1, \"scl\": 2}, \"stands\"",
                 "0x77",
             ),
+            (
+                "\"stands\"",
+                "\"i2c\": {\"address\": \"0x77\", \"sda\": 2, \"scl\": 3, \"adds\": {\"+\": 1}}, \"stands\"",
+                "takes it to 0x78",
+            ),
+            (
+                "\"stands\"",
+                "\"i2c\": {\"address\": \"0x20\", \"sda\": 2, \"scl\": 3, \"adds\": {\"+\": 0}}, \"stands\"",
+                "0x20 in two ways",
+            ),
+            (
+                "\"stands\"",
+                "\"i2c\": {\"address\": \"0x20\", \"sda\": 1, \"scl\": 2, \"adds\": {\"+\": 1}}, \"stands\"",
+                "a wire of the bus",
+            ),
+            (
+                "\"stands\"",
+                "\"i2c\": {\"address\": \"0x20\", \"sda\": 2, \"scl\": 3, \"adds\": {\"A0\": 1}}, \"stands\"",
+                "no leg is called `A0`",
+            ),
         ] {
             let wrong = with(changed, to).unwrap_err();
             assert!(wrong.contains(told), "{to}: {wrong}");
         }
+    }
+
+    #[test]
+    fn a_leg_that_is_high_adds_to_the_address() {
+        let bus = "\"i2c\": {\"address\": \"0x68\", \"sda\": 2, \"scl\": 3, \"adds\": {\"+\": 1}}";
+        let lamp = with("\"stands\"", &format!("{bus}, \"stands\"")).unwrap();
+        let bus = lamp.i2c.unwrap();
+        assert_eq!(bus.adds, [(0, 1)]);
+        assert_eq!(bus.address_with(|_| false), 0x68);
+        assert_eq!(bus.address_with(|leg| leg == 0), 0x69);
     }
 
     #[test]

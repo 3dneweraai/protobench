@@ -21,12 +21,19 @@ use crate::{
 #[derive(Debug)]
 struct Talk {
     guest: Arc<Mutex<Guest>>,
+    /// The address its legs give it now, and the one they did as the bus last
+    /// started, which is the one it goes by until the next time.
+    wired: u8,
     address: u8,
     /// It is awake above this, in volts.
     least: f64,
 }
 
 impl Device for Talk {
+    fn started(&mut self) {
+        self.address = self.wired;
+    }
+
     fn answers(&self, address: u8) -> bool {
         address == self.address
     }
@@ -75,10 +82,11 @@ impl Device for Talk {
         self.least
     }
 
-    // That power came or went is told by what listens at all its legs.
+    // That power came or went is told by what listens at all its legs, and
+    // what they give its address is asked of them at each change.
     fn reset(&mut self) {}
 
-    // And so is its memory kept.
+    // And so is its memory kept, and its address.
     fn snapshot(&self, _: &mut Vec<u8>) -> Result<(), EngineError> {
         Ok(())
     }
@@ -228,15 +236,16 @@ impl Legs {
                         is_open: false,
                     });
                 }
-                Ear::I2c(bus) => {
+                Ear::I2c(ref bus) => {
                     all.descriptor.capabilities.push(Capability::I2c);
                     let talk = Talk {
                         guest: Arc::clone(&all.guest),
+                        wired: bus.address,
                         address: bus.address,
                         least: code.fed.map_or(0.0, |fed| fed.volts),
                     };
                     let name = all.descriptor.name.clone();
-                    all.bus = Some((bus, I2c::new(&name, talk)));
+                    all.bus = Some((bus.clone(), I2c::new(&name, talk)));
                 }
             }
         }
@@ -400,7 +409,13 @@ impl Legs {
             }
         }
         self.pulse(at)?;
+        let half = self.supply() / 2.0;
+        let ground = self.fed.map_or(0.0, |fed| self.volts[fed.against]);
         if let Some((bus, talk)) = &mut self.bus {
+            if !bus.adds.is_empty() {
+                let is_high = |leg: usize| self.volts[leg] - ground > half;
+                talk.device_mut().wired = bus.address_with(is_high);
+            }
             let fed = self.fed.map(|fed| (fed.by, fed.against));
             let pin = match leg {
                 leg if leg == bus.sda => Some(I2c::<Talk>::SDA),
@@ -594,6 +609,10 @@ impl Engine for Legs {
         if !self.leaves.is_empty() {
             self.moved.to_state(to);
         }
+        if let Some((_, talk)) = self.bus.as_ref().filter(|(bus, _)| !bus.adds.is_empty()) {
+            talk.device().wired.to_state(to);
+            talk.device().address.to_state(to);
+        }
         self.shown.to_state(to);
         self.changed.to_state(to);
         self.now.to_state(to);
@@ -621,6 +640,10 @@ impl Engine for Legs {
         }
         if !self.leaves.is_empty() {
             self.moved = Value::from_state(from)?;
+        }
+        if let Some((_, talk)) = self.bus.as_mut().filter(|(bus, _)| !bus.adds.is_empty()) {
+            talk.device_mut().wired = Value::from_state(from)?;
+            talk.device_mut().address = Value::from_state(from)?;
         }
         self.shown = Value::from_state(from)?;
         self.changed = Value::from_state(from)?;

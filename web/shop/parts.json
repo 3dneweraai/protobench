@@ -24,6 +24,7 @@
   "temperature_sensor": {"name": ["Temperature sensor (NTC, 10 kΩ)", "Sensor de temperatura (NTC de 10 kΩ)"], "search": ["ntc thermistor 10k", "termistor ntc 10k"], "picture": "temperature_sensor.png"},
   "distance_sensor": {"name": ["Distance sensor HC-SR04", "Sensor de distância HC-SR04"], "search": ["hc-sr04 ultrasonic sensor", "sensor ultrassônico hc-sr04"], "picture": "distance_sensor.png"},
   "motion_sensor": {"name": ["Motion sensor HC-SR501", "Sensor de movimento HC-SR501"], "search": ["hc-sr501 pir motion sensor", "sensor de movimento pir hc-sr501"], "picture": "motion_sensor.png"},
+  "mpu6050": {"name": ["Motion and tilt sensor MPU6050 (GY-521)", "Sensor de movimento e inclinação MPU6050 (GY-521)"], "search": ["mpu6050 gy-521 module", "módulo mpu6050 gy-521"], "picture": "mpu6050.png"},
   "rgb_led": {"name": ["RGB LED, common cathode", "LED RGB, catodo comum"], "search": ["rgb led 5mm common cathode", "led rgb 5mm catodo comum"], "picture": "rgb_led.png"},
   "seven_segment": {"name": ["7-segment display, 1 digit, common cathode", "Display de 7 segmentos, 1 dígito, catodo comum"], "search": ["7 segment display 1 digit common cathode", "display 7 segmentos 1 dígito catodo comum"], "picture": "seven_segment.png"},
   "servo": {"name": ["Servo motor SG90", "Servo motor SG90"], "search": ["servo motor sg90", "servo motor sg90"], "picture": "servo.png"},
