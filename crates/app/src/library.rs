@@ -6,7 +6,7 @@ use protobench_project::{Kind, Unit, guide::Shelf};
 
 use crate::{
     guide::{alike, say, words_of},
-    text::{describe, tr},
+    text::{Language, describe, language, tr},
 };
 
 /// One line of the list.
@@ -168,6 +168,17 @@ pub(crate) fn title(kind: Kind) -> String {
         describe(kind)
     } else {
         whole(kind)
+    }
+}
+
+/// What it is called in the language the window does not speak.
+pub(crate) fn whole_elsewhere(kind: Kind) -> String {
+    let guide = &kind.package().guide;
+    let title = guide.title.clone();
+    let [english, portuguese] = title.unwrap_or_else(|| kind.named(&guide.name));
+    match language() {
+        Language::English => portuguese,
+        Language::Portuguese => english,
     }
 }
 
