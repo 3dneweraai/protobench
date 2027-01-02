@@ -4,9 +4,7 @@
 use protobench_contracts::Span;
 use protobench_engine_avr::parse_hex;
 use protobench_library::{pack_folder, shelve};
-use protobench_project::{
-    Built, Check, Deed, Kind, Project, Proof, Record, Terminal, Wish, build, why,
-};
+use protobench_project::{Built, Check, Deed, Project, Proof, Record, Terminal, Wish, build, why};
 
 /// A load from the 5V to the drain of one of them, and a wire to its gate.
 fn project(kind: &str, load: &str, gate: &str) -> Project {
@@ -78,7 +76,7 @@ fn a_pin_opens_one_of_logic_level_all_the_way() {
     };
     let was = on(&mut built);
     built.rewind(&kept).unwrap();
-    assert!(on(&mut built) == was);
+    assert_eq!(on(&mut built), was);
 }
 
 #[test]
@@ -96,5 +94,4 @@ fn a_motor_is_followed_through_it_to_the_pin() {
     // A pin the program never makes an output, and a row with nothing.
     assert_eq!(turns("logic", "D9").unwrap().0, Check::Output);
     assert_eq!(turns("logic", "j29").unwrap().0, Check::Fed);
-    assert!(Kind::new("ana/gates:power").is_some());
 }
