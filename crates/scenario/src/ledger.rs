@@ -372,6 +372,7 @@ impl Ledger {
             sums.amps += did.current.sum;
             sums.volts += volts.sum;
             sums.on += volts.on.as_secs_f64();
+            let on = sums.on;
             track.push(sums);
             track.last = *volts;
             track.peak = track.peak.max(did.current.most);
@@ -380,7 +381,7 @@ impl Ledger {
                     first,
                     last,
                     count: volts.rises,
-                    on: sums.on,
+                    on,
                 });
             }
         }
