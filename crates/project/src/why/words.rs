@@ -107,7 +107,14 @@ impl Step {
         let names: Vec<String> = parts.iter().map(|part| name(part).to_owned()).collect();
         let part = names.first().cloned().unwrap_or_default();
         let others = listed(names.get(1..).unwrap_or_default(), pick);
-        let leg = self.leg_name(kind, pick);
+        let leg = match self.check {
+            Check::OneOnPin(some) => {
+                let names = kind.map(Kind::legs).unwrap_or_default();
+                let some: Vec<&str> = some.iter().filter_map(|n| names.get(*n).copied()).collect();
+                some.join(pick(" or ", " ou "))
+            }
+            _ => self.leg_name(kind, pick),
+        };
         let at = self
             .at
             .first()
@@ -224,7 +231,7 @@ impl Step {
                 "{part} gets the voltage it works from.",
                 "{part} recebe a tensão de que precisa.",
             ),
-            Check::OnPin => (
+            Check::OnPin | Check::OneOnPin(_) => (
                 "{part} ({leg}) is on pin {pin}.",
                 "{part} ({leg}) está no pino {pin}.",
             ),
@@ -363,6 +370,10 @@ impl Step {
             Check::OnPin => (
                 "{part} ({leg}) is not on any pin of the board.",
                 "{part} ({leg}) não está em nenhum pino da placa.",
+            ),
+            Check::OneOnPin(_) => (
+                "No pin of the board is on {leg} of {part}.",
+                "Nenhum pino da placa está em {leg} de {part}.",
             ),
             Check::Crossed => (
                 "TRIG and ECHO of {part} are swapped: the program asks on {last}, where it \
@@ -548,6 +559,10 @@ impl Step {
             Check::OnPin => (
                 "Take a wire from the same row of that leg to a pin of the board.",
                 "Leve um fio da mesma fileira dessa perna até um pino da placa.",
+            ),
+            Check::OneOnPin(_) => (
+                "Take a wire from {leg}, whichever the program uses, to a pin of the board.",
+                "Leve um fio de {leg}, o que o programa usar, até um pino da placa.",
             ),
             Check::Crossed => (
                 "Swap the two wires, or the two numbers in the program.",
