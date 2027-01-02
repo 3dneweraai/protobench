@@ -2,7 +2,10 @@
 
 use protobench_contracts::Time;
 use protobench_library::Shows;
-use protobench_project::{Built, Finding, Kind, Pick, Project, Record, Severity, Terminal, fill};
+use protobench_project::{
+    Built, Finding, Kind, Pick, Pixels, Project, Record, Severity, Terminal, fill, is_mark, mark,
+    read_on,
+};
 
 use crate::{
     amount::Unit,
@@ -67,52 +70,6 @@ fn look(amps: f64) -> Look {
     } else {
         Look::Glowing
     }
-}
-
-/// The segments that make each mark, A in the lowest bit. Where there is more
-/// than one way to draw it, all of them.
-const MARKS: [(char, &[u8]); 18] = [
-    ('0', &[0x3f]),
-    ('1', &[0x06, 0x30]),
-    ('2', &[0x5b]),
-    ('3', &[0x4f]),
-    ('4', &[0x66]),
-    ('5', &[0x6d]),
-    ('6', &[0x7d, 0x7c]),
-    ('7', &[0x07, 0x27]),
-    ('8', &[0x7f]),
-    ('9', &[0x6f, 0x67]),
-    ('A', &[0x77, 0x5f]),
-    ('B', &[0x7c]),
-    ('C', &[0x39, 0x58]),
-    ('D', &[0x5e]),
-    ('E', &[0x79]),
-    ('F', &[0x71]),
-    ('-', &[0x40]),
-    (' ', &[0x00]),
-];
-
-/// Whether these segments, with the point in the highest bit, are that mark.
-fn is_mark(segments: u8, text: &str) -> bool {
-    let (mark, point) = text
-        .strip_suffix('.')
-        .map_or((text, 0), |mark| (mark, 0x80));
-    let mark = mark.chars().next().unwrap_or(' ');
-    let found = MARKS.iter().find(|(known, _)| *known == mark);
-    segments & 0x80 == point && found.is_some_and(|(_, ways)| ways.contains(&(segments & 0x7f)))
-}
-
-/// What a digit shows, for a person: the mark, or its segments.
-fn mark(segments: u8) -> String {
-    let shown = segments & 0x7f;
-    let point = if segments & 0x80 == 0 { "" } else { "." };
-    let found = MARKS.iter().find(|(_, ways)| ways.contains(&shown));
-    if let Some((mark, _)) = found {
-        return format!("{mark}{point}");
-    }
-    let lit = "ABCDEFG".chars().enumerate();
-    let lit = lit.filter(|(n, _)| shown >> n & 1 == 1);
-    lit.map(|(_, name)| name).collect::<String>() + point
 }
 
 /// What a check goes by, all of it as it is now.
@@ -181,10 +138,28 @@ impl Sight<'_> {
     /// The colors of a strip, from its first light.
     fn colors(&self) -> Vec<[u8; 3]> {
         let pixels = self.part().and_then(|part| self.view.built.pixels(part));
-        pixels.map_or_else(Vec::new, |pixels| pixels.colors().to_vec())
+        pixels.map_or_else(Vec::new, Pixels::colors)
+    }
+
+    /// What is read on its digits, where it has more than the one that
+    /// [`Self::ways`] is of.
+    fn digits(&self) -> Option<String> {
+        let digits = &self.kind()?.package().digits;
+        if digits.is_empty() {
+            return None;
+        }
+        let colors = self.colors();
+        let is_lit = |light: usize| match colors.get(light) {
+            Some(color) => *color != [0; 3],
+            None => self.of(|ledger, track| ledger.way(track, light)) > LIT,
+        };
+        Some(read_on(digits, is_lit))
     }
 
     fn lines(&self) -> Vec<String> {
+        if let Some(text) = self.digits() {
+            return vec![text];
+        }
         let screen = self.part().and_then(|part| self.view.built.screen(part));
         screen.map_or_else(Vec::new, |screen| screen.lines().to_vec())
     }
@@ -207,7 +182,7 @@ impl Sight<'_> {
             screen.is_some_and(protobench_project::Screen::is_lit)
         } else if self.shows(Shows::Dots) {
             self.dots() > 0
-        } else if self.shows(Shows::Colors) {
+        } else if !self.colors().is_empty() {
             self.colors().iter().any(|color| *color != [0; 3])
         } else {
             return look(self.light());
@@ -698,30 +673,5 @@ impl Check {
             )
         };
         fill(text, &[("volts", &Unit::Volts.tell(volts))])
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_digit_is_known_by_any_way_of_drawing_it() {
-        for (segments, text, is) in [
-            (0x4f, "3", true),
-            (0x7c, "6", true),
-            (0x7d, "6", true),
-            (0xcf, "3.", true),
-            (0xcf, "3", false),
-            (0x4f, "3.", false),
-            (0x00, "", true),
-            (0x80, ".", true),
-            (0x40, "-", true),
-            (0x40, "8", false),
-        ] {
-            assert_eq!(is_mark(segments, text), is, "{segments:x} {text:?}");
-        }
-        assert_eq!(mark(0xcf), "3.");
-        assert_eq!(mark(0x01), "A");
     }
 }

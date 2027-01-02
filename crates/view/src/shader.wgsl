@@ -42,6 +42,9 @@ struct Globals {
     panels: array<vec4<u32>, 128>,
     // How bright each of them shines, from 0 to 1.
     panel_level: vec4<f32>,
+    // The light each of those the codes of the parts show gives now, a byte a
+    // color, of 1.5.
+    lights: array<vec4<u32>, 256>,
 }
 
 @group(0) @binding(0) var<uniform> g: Globals;
@@ -316,6 +319,17 @@ fn fs_main(in: Varying) -> @location(0) vec4<f32> {
         light += (lit.rgb * 1.15 + vec3(0.03) * lit.a) * heart * lit.a;
         // Colored plastic lets some light through even when it is off.
         light += color * g.above.rgb * 0.35 * (1.0 - lit.a);
+    }
+    if in.extra.y < -1.5 {
+        // Lit by a light of its own, which reaches nothing else by itself.
+        let shown = u32(-1.5 - in.extra.y);
+        if shown < 1024u {
+            let lit = unpack4x8unorm(g.lights[shown / 4u][shown % 4u]).rgb * 1.5;
+            let most = min(max(lit.r, max(lit.g, lit.b)), 1.0);
+            let heart = 0.55 + 0.75 * pow(max(dot(n, v), 0.0), 1.5);
+            light += (lit * 1.15 + vec3(0.03) * most) * heart * most;
+            light += color * g.above.rgb * 0.35 * (1.0 - most);
+        }
     }
     if is_panel {
         // Each dot is a light of its own, a little blue.

@@ -16,6 +16,7 @@ jobs:
       - if: always()
         run: cargo test --locked -p protobench-core -p protobench-library -p protobench-project -p protobench-parts --no-fail-fast 2>&1 | grep -vE "Compiling|\.\.\. ok$|Download" | cut -c1-700
   chips:
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

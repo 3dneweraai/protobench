@@ -426,6 +426,7 @@ impl Scene {
             }
             if lamp {
                 self.lamps.push(Lamp {
+                    of: None,
                     at: at + Vec3::Y * 0.9,
                     color: light(protobench_project::LedColor::Yellow),
                     reach: 3.2,

@@ -116,6 +116,8 @@ struct Slot {
     /// it was asked.
     next: Option<Time>,
     is_stale: bool,
+    /// The parts it opens and closes, by the number it knows each by.
+    lent: Vec<(u16, PartId)>,
 }
 
 #[derive(Clone)]
@@ -296,6 +298,7 @@ impl Bench {
             count,
             next: None,
             is_stale: true,
+            lent: Vec::new(),
         });
         self.wired = false;
         EngineId(self.slots.len() - 1)
@@ -457,6 +460,20 @@ impl Bench {
         self.circuit.change(change).map_err(BenchError::Circuit)?;
         self.touch(self.parts[part.0].element.nodes().0);
         self.settle()
+    }
+
+    /// Lends a resistor to an engine, which says how much it resists by this
+    /// number: a contact that a chip closes by itself.
+    pub fn lend(&mut self, engine: EngineId, branch: u16, part: PartId) -> Result<(), BenchError> {
+        let element = self.parts.get(part.0).map(|part| &part.element);
+        if !matches!(element, Some(Element::Resistor { .. })) {
+            return Err(BenchError::UnknownPin);
+        }
+        let slot = self.slots.get_mut(engine.0);
+        slot.ok_or(BenchError::UnknownPin)?
+            .lent
+            .push((branch, part));
+        Ok(())
     }
 
     /// Opens a part now, as one that burned: nothing goes through it. Or makes
@@ -862,8 +879,13 @@ impl Bench {
         self.meter()?;
         // Every pin first, then the circuit: the pins of a port change together.
         for at in 0..self.out.len() {
-            let Output::Drive { pin, drive } = self.out[at] else {
-                return Err(self.broke(index, "an output this bench does not know"));
+            let (pin, drive) = match self.out[at] {
+                Output::Drive { pin, drive } => (pin, drive),
+                Output::Resists { branch, resistance } => {
+                    self.change(index, branch, resistance)?;
+                    continue;
+                }
+                _ => return Err(self.broke(index, "an output this bench does not know")),
             };
             if !drive.is_valid() {
                 return Err(self.broke(index, "a source needs a positive, finite resistance"));
@@ -879,6 +901,28 @@ impl Bench {
             self.touch(node);
         }
         self.settle()
+    }
+
+    /// Changes a part that an engine was lent, for the circuit to be solved.
+    fn change(&mut self, index: usize, branch: u16, to: Ohm) -> Result<(), BenchError> {
+        let lent = self.slots[index].lent.iter();
+        let part = lent.copied().find(|(known, _)| *known == branch);
+        let Some((_, part)) = part else {
+            return Err(self.broke(index, "it changes only what it was lent"));
+        };
+        if to.0.is_nan() || to.0 <= 0.0 {
+            return Err(self.broke(index, "a contact needs a positive resistance"));
+        }
+        if let Element::Resistor { resistance, .. } = &mut self.parts[part.0].element {
+            *resistance = to;
+        }
+        let change = Change::Resistance {
+            element: element_id(part.0),
+            resistance: to,
+        };
+        self.circuit.change(change).map_err(BenchError::Circuit)?;
+        self.touch(self.parts[part.0].element.nodes().0);
+        Ok(())
     }
 
     /// Solves the circuit after a change and tells the pins it moved.
@@ -1234,6 +1278,80 @@ mod tests {
                 last = volts;
             }
             assert!((last - paper(Time::ZERO + Span::from_ms(300))).abs() < 0.15);
+        }
+    }
+
+    /// Closes the part it was lent as number 7 after a microsecond, and says
+    /// what it resists.
+    struct Hand(Probe, f64);
+
+    impl Engine for Hand {
+        fn descriptor(&self) -> &Descriptor {
+            self.0.descriptor()
+        }
+
+        fn now(&self) -> Time {
+            self.0.now
+        }
+
+        fn next_event(&self) -> Option<Time> {
+            let at = Time::ZERO + Span::from_us(1);
+            (!self.0.is_on).then_some(at)
+        }
+
+        fn advance(&mut self, deadline: Time, out: &mut Vec<Output>) -> Result<Stop, EngineError> {
+            let Some(at) = self.next_event().filter(|at| *at <= deadline) else {
+                self.0.now = deadline;
+                return Ok(Stop::Deadline);
+            };
+            (self.0.now, self.0.is_on) = (at, true);
+            out.push(Output::Resists {
+                branch: 7,
+                resistance: Ohm(self.1),
+            });
+            Ok(Stop::Output)
+        }
+
+        fn apply(&mut self, at: Time, input: Input) -> Result<(), EngineError> {
+            self.0.apply(at, input)
+        }
+
+        fn reset(&mut self) {
+            self.0.reset();
+        }
+    }
+
+    #[test]
+    fn a_part_that_is_lent_changes_when_who_has_it_says() {
+        let closes = |number, ohms| {
+            let mut bench = Bench::new();
+            let (top, ground) = (bench.add(Probe::new(5.0)), bench.add(Probe::new(0.0)));
+            let hand = Hand(Probe::new(0.0), ohms);
+            let heard = hand.0.heard.clone();
+            let hand = bench.add(hand);
+            let [high, middle, low] = ["high", "middle", "low"].map(|name| bench.net(name));
+            bench.connect(high, top, Probe::OUT).unwrap();
+            bench.connect(low, ground, Probe::OUT).unwrap();
+            bench.connect(middle, hand, Probe::EAR).unwrap();
+            let (a, b) = (NodeId(0), NodeId(0));
+            let [contact, load] = [1e9, 950.0].map(|ohms| {
+                let resistance = Ohm(ohms);
+                Element::Resistor { a, b, resistance }
+            });
+            let contact = bench.part(contact, high, middle).unwrap();
+            bench.part(load, middle, low).unwrap();
+            bench.lend(hand, number, contact).unwrap();
+            bench.run_until(Time::ZERO + Span::from_us(5))?;
+            let heard = heard.lock().unwrap().clone();
+            Ok::<_, BenchError>(heard)
+        };
+        let heard = closes(7, 1_000.0).unwrap();
+        // 5 V over 25 + 1000 + 950 + 25 Ω, at that very moment.
+        let (at, volts) = heard[heard.len() - 1];
+        assert_eq!(at, Time::ZERO + Span::from_us(1));
+        assert!((volts - 2.4375).abs() < 1e-3, "{volts}");
+        for (number, ohms) in [(6, 1_000.0), (7, 0.0), (7, f64::NAN), (7, -1.0)] {
+            assert!(closes(number, ohms).is_err(), "{number} {ohms}");
         }
     }
 }
