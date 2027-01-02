@@ -113,6 +113,7 @@ impl App {
                 continue;
             };
             if is_heard(action.heard)
+                && (action.there)(self)
                 && (action.when)(self, ctx)
                 && ctx.input_mut(|i| take(i, held, key))
             {
