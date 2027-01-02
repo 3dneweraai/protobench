@@ -360,8 +360,15 @@ impl<L: Link> Host<L> {
 
     /// Takes a connection somebody asks this program for, on a port.
     pub(crate) fn taken(&mut self, port: u16) -> usize {
-        let heard = self.hear_segment(Span::from_ms(100)).expect("it calls");
-        assert_eq!((heard.flags, heard.data.len()), (SYN, 0));
+        let heard = loop {
+            let heard = self.hear_segment(Span::from_ms(100)).expect("it calls");
+            if heard.flags == SYN {
+                break heard;
+            }
+            // The last words of the one before.
+            self.accept(&heard);
+        };
+        assert_eq!(heard.data, []);
         self.sockets.push(Socket {
             port,
             to: heard.from,
