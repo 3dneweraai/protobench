@@ -175,13 +175,19 @@ pub(crate) fn name(thing: Thing, sim: &Sim) -> String {
         Thing::Pin(at) | Thing::Hole(at) => points::told(at, sim),
         Thing::OtherPin(name) => other_pin(name).to_owned(),
         Thing::Board => board_name(project.board).to_owned(),
-        Thing::Chip => of_chip(project.board, fixed(thing).0),
-        _ => fixed(thing).0.to_owned(),
+        _ => {
+            let [name, _] = fixed_of(project.board, thing);
+            name
+        }
     }
 }
 
 pub(crate) fn explain(thing: Thing, sim: &Sim) -> Explanation {
     let project = &sim.opened.project;
+    let about_fixed = || {
+        let [_, about] = fixed_of(project.board, thing);
+        about
+    };
     let (about, now) = match thing {
         Thing::Part(n) => match project.parts.get(n) {
             Some(part) => (guide::about(part.kind), part_now(n, part.kind, sim)),
@@ -229,16 +235,16 @@ pub(crate) fn explain(thing: Thing, sim: &Sim) -> Explanation {
             let bench = &sim.built.bench;
             let current = bench.part_current(part).map_or(0.0, |i| i.0);
             let now = vec![(tr("Current", "Corrente"), quantity(current, "A"))];
-            (fixed(thing).1.to_owned(), now)
+            (about_fixed(), now)
         }
         Thing::Chip => {
             let now = vec![(
                 tr("Running for", "Rodando há"),
                 format!("{:.2} s", sim.seconds()),
             )];
-            (of_chip(project.board, fixed(thing).1), now)
+            (about_fixed(), now)
         }
-        _ => (fixed(thing).1.to_owned(), Vec::new()),
+        _ => (about_fixed(), Vec::new()),
     };
     Explanation {
         name: name(thing, sim),
@@ -682,13 +688,44 @@ fn net_now(terminal: Terminal, sim: &Sim) -> Vec<(&'static str, String)> {
     now
 }
 
+/// Puts in a text what a pin of a board gives when it is high, `{high}`, and
+/// the number it measures that as, `{most}`.
+fn of_pins(board: Board, words: &str) -> String {
+    let (high, most) = if is_at_five(board) {
+        ("5 V", "1023")
+    } else {
+        (tr("3.3 V", "3,3 V"), "4095")
+    };
+    words.replace("{high}", high).replace("{most}", most)
+}
+
+/// Whether the pins of a board are at 5 V, as those of an Uno.
+fn is_at_five(board: Board) -> bool {
+    board.logic().0 > 4.0
+}
+
 fn about_pin(board: Board, pin: Terminal) -> String {
-    let general = tr(
-        "A pin the program controls. As an output it gives 5 V or 0 V, up to about 20 mA. As an \
-         input it tells whether what is on it is high or low.",
-        "Um pino que o programa controla. Como saída, dá 5 V ou 0 V, até uns 20 mA. Como \
-         entrada, diz se o que está ligado nele está em nível alto ou baixo.",
-    );
+    of_pins(board, &about_pin_of_any(board, pin))
+}
+
+fn about_pin_of_any(board: Board, pin: Terminal) -> String {
+    let general = if is_at_five(board) {
+        tr(
+            "A pin the program controls. As an output it gives {high} or 0 V, up to about 20 mA. \
+             As an input it tells whether what is on it is high or low.",
+            "Um pino que o programa controla. Como saída, dá {high} ou 0 V, até uns 20 mA. Como \
+             entrada, diz se o que está ligado nele está em nível alto ou baixo.",
+        )
+    } else {
+        tr(
+            "A pin the program controls. As an output it gives {high} or 0 V, up to about 20 mA. \
+             As an input it tells whether what is on it is high or low. It takes no more than \
+             {high}: 5 V on it would damage a real one.",
+            "Um pino que o programa controla. Como saída, dá {high} ou 0 V, até uns 20 mA. Como \
+             entrada, diz se o que está ligado nele está em nível alto ou baixo. Não aguenta mais \
+             que {high}: 5 V nele estragaria um de verdade.",
+        )
+    };
     match pin {
         Terminal::Ground | Terminal::GroundAlso(_) => {
             return tr(
@@ -725,19 +762,19 @@ fn about_pin(board: Board, pin: Terminal) -> String {
     };
     if !chip.is_digital(its) {
         return tr(
-            "Measures a voltage from 0 to 5 V, as the other analog pins do, and nothing else: it \
+            "Measures a voltage from 0 to {high}, as the other analog pins do, and nothing else: it \
              is no digital pin.",
-            "Mede uma tensão de 0 a 5 V, como os outros pinos analógicos, e mais nada: não \
+            "Mede uma tensão de 0 a {high}, como os outros pinos analógicos, e mais nada: não \
              funciona como pino digital.",
         )
         .to_owned();
     }
     let mut told = vec![if matches!(pin, Terminal::Analog(_)) {
         tr(
-            "Measures a voltage from 0 to 5 V, as a number from 0 to 1023: a knob, a light \
+            "Measures a voltage from 0 to {high}, as a number from 0 to {most}: a knob, a light \
              sensor. It also works as a digital pin.",
-            "Mede uma tensão de 0 a 5 V, como um número de 0 a 1023: um potenciômetro, um sensor \
-             de luz. Também funciona como pino digital.",
+            "Mede uma tensão de 0 a {high}, como um número de 0 a {most}: um potenciômetro, um \
+             sensor de luz. Também funciona como pino digital.",
         )
     } else {
         general
@@ -750,7 +787,21 @@ fn about_pin(board: Board, pin: Terminal) -> String {
 fn also(board: Board, pin: Terminal, its: PinId) -> Vec<&'static str> {
     let chip = board.chip();
     let mut told = Vec::new();
-    if [board.listens(), board.prints()].contains(&pin) {
+    if board.measures(pin) && !matches!(pin, Terminal::Analog(_)) {
+        told.push(tr(
+            "This one can also measure a voltage from 0 to {high}, as a number from 0 to {most}.",
+            "Este também mede uma tensão de 0 a {high}, como um número de 0 a {most}.",
+        ));
+    }
+    let talks = [board.listens(), board.prints()].contains(&pin);
+    if talks && board.is_usb_inside() {
+        told.push(tr(
+            "This one is also Serial0, for a module that talks by a serial port. What Serial \
+             prints goes by the USB, and is on no pin.",
+            "Este também é a Serial0, pra um módulo que conversa por uma porta serial. O que a \
+             Serial imprime vai pelo USB, e não está em pino nenhum.",
+        ));
+    } else if talks {
         told.push(tr(
             "This one is also the serial port, which talks to the computer: best left free.",
             "Este também é a porta serial, que conversa com o computador: melhor deixar livre.",
@@ -787,7 +838,12 @@ fn also(board: Board, pin: Terminal, its: PinId) -> Vec<&'static str> {
             "Este também faz parte do barramento SPI, de cartões de memória e telas.",
         ));
     }
-    if board.light() == pin {
+    if board.light() == pin && board.lights_low() {
+        told.push(tr(
+            "This one also has the board's own LED on it, which lights while the pin is low.",
+            "Neste também está o LED da própria placa, que acende com o pino em nível baixo.",
+        ));
+    } else if board.light() == pin {
         told.push(tr(
             "This one also has the board's own LED on it, marked L.",
             "Neste também está o LED da própria placa, marcado com L.",
@@ -879,14 +935,59 @@ fn about_hole(hole: Terminal) -> String {
     }
 }
 
-/// What is told of the chip of a board, with its name and how much it holds.
-fn of_chip(board: Board, words: &str) -> String {
+/// What is told of something of a board, with the name of its chip, how much
+/// that holds and how fast it goes.
+fn of_board(board: Board, words: &str) -> String {
     let chip = board.chip();
-    let name = crate::board::way_to(board).chip.to_string();
     words
-        .replace("{chip}", &name)
+        .replace("{chip}", chip.called())
         .replace("{flash}", &(chip.flash() / 1024).to_string())
         .replace("{ram}", &(chip.ram() / 1024).to_string())
+        .replace("{steps}", &(board.clock().0.get() / 1_000_000).to_string())
+        .replace("{light}", board.light().to_string().trim_start_matches('D'))
+}
+
+/// What is always on the desk, as it is of a board: where one of 3.3 V is not
+/// as an Uno, it has words of its own.
+fn fixed_of(board: Board, thing: Thing) -> [String; 2] {
+    let (name, about) = (!is_at_five(board))
+        .then_some(thing)
+        .and_then(of_three_volts)
+        .unwrap_or_else(|| fixed(thing));
+    [name, about].map(|words| of_board(board, words))
+}
+
+/// What is not on a board of 3.3 V as it is on an Uno.
+fn of_three_volts(thing: Thing) -> Option<(&'static str, &'static str)> {
+    Some(match thing {
+        Thing::Crystal => (
+            tr("Crystal", "Cristal"),
+            tr(
+                "Vibrates 40 million times a second, always at the same pace. From that beat the \
+                 chip makes its own, and the one its radio needs.",
+                "Vibra 40 milhões de vezes por segundo, sempre no mesmo ritmo. Dessa batida o \
+                 chip faz a dele, e a que o rádio precisa.",
+            ),
+        ),
+        Thing::Regulator => (
+            tr("Voltage regulator", "Regulador de tensão"),
+            tr(
+                "Brings the 5 V of the USB down to the 3.3 V the chip and the 3V3 pin run on. \
+                 What is left over becomes heat.",
+                "Baixa o 5 V do USB para os 3,3 V do chip e do pino 3V3. O que sobra vira calor.",
+            ),
+        ),
+        Thing::BoardLed => (
+            tr("LED on pin {light}", "LED no pino {light}"),
+            tr(
+                "The board's own LED. It is joined to 3.3 V and not to GND: it lights while the \
+                 program has pin {light} low, and is out while it has it high.",
+                "O LED da própria placa. Ele está ligado no 3,3 V e não no GND: acende enquanto o \
+                 programa deixa o pino {light} em nível baixo, e apaga em nível alto.",
+            ),
+        ),
+        _ => return None,
+    })
 }
 
 /// The name and the explanation of what is always on the desk.
@@ -895,10 +996,10 @@ fn fixed(thing: Thing) -> (&'static str, &'static str) {
         Thing::Chip => (
             tr("{chip} microcontroller", "Microcontrolador {chip}"),
             tr(
-                "The brain. It runs your program, about 16 million steps a second, reading and \
+                "The brain. It runs your program, about {steps} million steps a second, reading and \
                  driving the pins. It holds {flash} KB of program and {ram} KB of memory. Here it \
                  runs the same compiled program a real one would.",
-                "O cérebro. Roda o seu programa, uns 16 milhões de passos por segundo, lendo e \
+                "O cérebro. Roda o seu programa, uns {steps} milhões de passos por segundo, lendo e \
                  acionando os pinos. Guarda {flash} KB de programa e {ram} KB de memória. Aqui ele \
                  roda o mesmo programa compilado que rodaria num de verdade.",
             ),
